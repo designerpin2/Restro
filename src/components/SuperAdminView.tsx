@@ -11,13 +11,30 @@ import {
   Store,
   Activity,
   BarChart3,
+  Pencil,
+  Mail,
+  Link2,
+  Copy,
+  Check,
+  ShieldCheck,
+  Trash2,
+  Save,
+  X,
 } from 'lucide-react';
 import { DISH_IMAGE_PRESETS } from '../data/menu';
+import {
+  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  getRestaurantLoginUrl,
+  getRestaurantPublicUrl,
+  LIVE_APP_URL,
+} from '../firebase';
 import { formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
 import { SalesReportPanel } from './SalesReportPanel';
 import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
 import type {
+  AdminEmailGrant,
+  AuthRole,
   Order,
   OrderStatus,
   Restaurant,
@@ -25,12 +42,21 @@ import type {
   VenueMode,
 } from '../types/order';
 
-type SuperSubTab = 'restaurants' | 'reports' | 'live_ops' | 'dish_publisher';
+type SuperSubTab = 'restaurants' | 'access' | 'reports' | 'live_ops' | 'dish_publisher';
 
 interface SuperAdminViewProps {
   restaurants: Restaurant[];
   orders: Order[];
+  adminEmailGrants: AdminEmailGrant[];
   onCreateRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
+  onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
+  onAddAdminEmailGrant: (input: {
+    email: string;
+    role: AuthRole;
+    restaurantId?: string;
+    displayName?: string;
+  }) => Promise<void>;
+  onRemoveAdminEmailGrant: (email: string) => Promise<void>;
   onAddDish: (restaurantId: string, input: AddDishInput) => Promise<Restaurant>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
   onPingCustomer: (orderId: string) => Promise<unknown>;
@@ -42,7 +68,11 @@ interface SuperAdminViewProps {
 export function SuperAdminView({
   restaurants,
   orders,
+  adminEmailGrants,
   onCreateRestaurant,
+  onUpdateRestaurant,
+  onAddAdminEmailGrant,
+  onRemoveAdminEmailGrant,
   onAddDish,
   onUpdateOrderStatus,
   onPingCustomer,
@@ -52,18 +82,38 @@ export function SuperAdminView({
 }: SuperAdminViewProps) {
   const [subTab, setSubTab] = useState<SuperSubTab>('restaurants');
 
-  // Add Restaurant state
+  // Add / Edit Restaurant state
   const [showAddRestro, setShowAddRestro] = useState(false);
+  const [editingRestroId, setEditingRestroId] = useState<string | null>(null);
   const [rName, setRName] = useState('');
   const [rSubtitle, setRSubtitle] = useState('');
   const [rAddress, setRAddress] = useState('');
   const [rPhone, setRPhone] = useState('');
   const [rOwnerName, setROwnerName] = useState('');
+  const [rOwnerPhone, setROwnerPhone] = useState('');
+  const [rHeadOfChef, setRHeadOfChef] = useState('');
   const [rChefName, setRChefName] = useState('');
+  const [rChefSpecialty, setRChefSpecialty] = useState('');
+  const [rHygieneNote, setRHygieneNote] = useState('');
+  const [rRestaurantEmail, setRRestaurantEmail] = useState('');
+  const [rAdminEmail, setRAdminEmail] = useState('');
+  const [rCustomUrl, setRCustomUrl] = useState('');
   const [rMode, setRMode] = useState<VenueMode>('hybrid');
   const [rPrep, setRPrep] = useState('10');
+  const [rIsActive, setRIsActive] = useState(true);
   const [rBusy, setRBusy] = useState(false);
   const [rNotice, setRNotice] = useState<string | null>(null);
+  const [rError, setRError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Admin email grants manager state
+  const [grantEmail, setGrantEmail] = useState('');
+  const [grantName, setGrantName] = useState('');
+  const [grantRole, setGrantRole] = useState<AuthRole>('restro_admin');
+  const [grantRestroId, setGrantRestroId] = useState<string>(restaurants[0]?.id ?? 'swad-41');
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [grantNotice, setGrantNotice] = useState<string | null>(null);
+  const [grantError, setGrantError] = useState<string | null>(null);
 
   // Sales report outlet filter
   const [reportRestaurantId, setReportRestaurantId] = useState<string>('all');
@@ -128,35 +178,149 @@ export function SuperAdminView({
     });
   }, [orders, filterRestaurantId, filterStatus]);
 
-  const handleCreateRestaurant = async (e: React.FormEvent) => {
+  const resetRestaurantForm = () => {
+    setEditingRestroId(null);
+    setRName('');
+    setRSubtitle('');
+    setRAddress('');
+    setRPhone('');
+    setROwnerName('');
+    setROwnerPhone('');
+    setRHeadOfChef('');
+    setRChefName('');
+    setRChefSpecialty('');
+    setRHygieneNote('');
+    setRRestaurantEmail('');
+    setRAdminEmail('');
+    setRCustomUrl('');
+    setRMode('hybrid');
+    setRPrep('10');
+    setRIsActive(true);
+    setRError(null);
+  };
+
+  const openEditRestaurant = (restro: Restaurant) => {
+    setEditingRestroId(restro.id);
+    setRName(restro.name);
+    setRSubtitle(restro.subtitle);
+    setRAddress(restro.address);
+    setRPhone(restro.phoneNumbers[0] ?? '');
+    setROwnerName(restro.ownerName);
+    setROwnerPhone(restro.ownerPhone);
+    setRHeadOfChef(restro.headOfChefName ?? '');
+    setRChefName(restro.chefName);
+    setRChefSpecialty(restro.chefSpecialty);
+    setRHygieneNote(restro.kitchenHygieneNote);
+    setRRestaurantEmail(restro.restaurantEmail ?? '');
+    setRAdminEmail(restro.adminEmail ?? '');
+    setRCustomUrl(restro.customUrl ?? getRestaurantPublicUrl(undefined, restro.id));
+    setRMode(restro.venueMode);
+    setRPrep(String(restro.estimatedPrepMinutes));
+    setRIsActive(restro.isActive !== false);
+    setRError(null);
+    setShowAddRestro(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCopyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const handleSaveRestaurant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rName.trim()) return;
     setRBusy(true);
     setRNotice(null);
+    setRError(null);
     try {
-      const created = await onCreateRestaurant({
-        name: rName.trim(),
-        subtitle: rSubtitle.trim() || undefined,
-        address: rAddress.trim() || undefined,
-        phone: rPhone.trim() || undefined,
-        ownerName: rOwnerName.trim() || undefined,
-        ownerPhone: rPhone.trim() || undefined,
-        chefName: rChefName.trim() || undefined,
-        venueMode: rMode,
-        estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
-      });
-      setRName('');
-      setRSubtitle('');
-      setRAddress('');
-      setRPhone('');
-      setROwnerName('');
-      setRChefName('');
-      setShowAddRestro(false);
-      setTargetRestroId(created.id);
-      setRNotice(`Onboarded "${created.name}" live. You can now add dishes or open its QR kit.`);
+      if (editingRestroId) {
+        const updated = await onUpdateRestaurant(editingRestroId, {
+          name: rName.trim(),
+          subtitle: rSubtitle.trim() || 'Freshly prepared Indian kitchen · Live QR Ordering',
+          venueMode: rMode,
+          estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
+          address: rAddress.trim() || 'New Delhi, India',
+          phoneNumbers: rPhone.trim() ? [rPhone.trim()] : [],
+          ownerName: rOwnerName.trim() || 'Outlet Owner',
+          ownerPhone: rOwnerPhone.trim() || rPhone.trim() || '—',
+          headOfChefName: rHeadOfChef.trim() || undefined,
+          chefName: rChefName.trim() || 'Head Kitchen Chef',
+          chefSpecialty: rChefSpecialty.trim() || 'Fresh Indian Tawa Kitchen',
+          kitchenHygieneNote: rHygieneNote.trim() || 'Open Hygienic Kitchen · Prepared Fresh on Order',
+          restaurantEmail: rRestaurantEmail.trim(),
+          adminEmail: rAdminEmail.trim(),
+          customUrl: rCustomUrl.trim(),
+          isActive: rIsActive,
+        });
+        setShowAddRestro(false);
+        resetRestaurantForm();
+        setRNotice(
+          `Saved changes for "${updated.name}" (emails, URL & kitchen profile synced live).`
+        );
+      } else {
+        const created = await onCreateRestaurant({
+          name: rName.trim(),
+          subtitle: rSubtitle.trim() || undefined,
+          address: rAddress.trim() || undefined,
+          phone: rPhone.trim() || undefined,
+          ownerName: rOwnerName.trim() || undefined,
+          ownerPhone: rOwnerPhone.trim() || rPhone.trim() || undefined,
+          headOfChefName: rHeadOfChef.trim() || undefined,
+          chefName: rChefName.trim() || undefined,
+          chefSpecialty: rChefSpecialty.trim() || undefined,
+          kitchenHygieneNote: rHygieneNote.trim() || undefined,
+          restaurantEmail: rRestaurantEmail.trim() || undefined,
+          adminEmail: rAdminEmail.trim() || undefined,
+          customUrl: rCustomUrl.trim() || undefined,
+          venueMode: rMode,
+          estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
+        });
+        setShowAddRestro(false);
+        resetRestaurantForm();
+        setTargetRestroId(created.id);
+        setRNotice(
+          `Onboarded "${created.name}" live${created.adminEmail ? ` with admin login ${created.adminEmail}` : ''}.`
+        );
+      }
       window.setTimeout(() => setRNotice(null), 5000);
+    } catch (err) {
+      setRError(err instanceof Error ? err.message : 'Unable to save restaurant changes.');
     } finally {
       setRBusy(false);
+    }
+  };
+
+  const handleAddGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grantEmail.trim()) return;
+    setGrantBusy(true);
+    setGrantNotice(null);
+    setGrantError(null);
+    try {
+      await onAddAdminEmailGrant({
+        email: grantEmail.trim(),
+        role: grantRole,
+        restaurantId: grantRole === 'restro_admin' ? grantRestroId : undefined,
+        displayName: grantName.trim() || undefined,
+      });
+      setGrantNotice(
+        `Authorized ${grantEmail.trim().toLowerCase()} as ${
+          grantRole === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
+        }.`
+      );
+      setGrantEmail('');
+      setGrantName('');
+      window.setTimeout(() => setGrantNotice(null), 4000);
+    } catch (err) {
+      setGrantError(err instanceof Error ? err.message : 'Could not authorize email.');
+    } finally {
+      setGrantBusy(false);
     }
   };
 
@@ -221,7 +385,12 @@ export function SuperAdminView({
           type="button"
           onClick={() => {
             setSubTab('restaurants');
-            setShowAddRestro((v) => !v);
+            if (showAddRestro && !editingRestroId) {
+              setShowAddRestro(false);
+            } else {
+              resetRestaurantForm();
+              setShowAddRestro(true);
+            }
           }}
           className="min-h-[44px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
         >
@@ -280,6 +449,7 @@ export function SuperAdminView({
         {(
           [
             { id: 'restaurants', label: `All Restaurants (${restaurants.length})`, icon: Building2 },
+            { id: 'access', label: `Admin Emails & URLs (${adminEmailGrants.length + 1})`, icon: Mail },
             { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
             {
               id: 'live_ops',
@@ -313,31 +483,96 @@ export function SuperAdminView({
         </div>
       )}
 
-      {/* ── SUB-TAB 1: ALL RESTAURANTS & ONBOARDING ────────────────────── */}
+      {/* ── SUB-TAB 1: ALL RESTAURANTS & FULL SUPER ADMIN EDITOR ────────── */}
       {subTab === 'restaurants' && (
         <div className="space-y-6">
           {showAddRestro && (
             <form
-              onSubmit={handleCreateRestaurant}
-              className="bg-white rounded-2xl border border-[#166534]/40 p-5 sm:p-6 space-y-4"
+              onSubmit={handleSaveRestaurant}
+              className="bg-white rounded-2xl border border-[#166534]/40 p-5 sm:p-6 space-y-5"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-start justify-between gap-4">
                 <div>
                   <h2 className="font-display text-xl font-semibold text-[#141413]">
-                    Onboard New Restaurant
+                    {editingRestroId ? `Edit Restaurant · ${rName}` : 'Onboard New Restaurant'}
                   </h2>
                   <p className="text-xs text-[#6B6B65] mt-0.5">
-                    Creates a live outlet with its own QR ordering menu, Kitchen screen, and daily
-                    P&amp;L ledger.
+                    Configure restaurant profile, contact email, Restaurant Admin login email, and
+                    custom storefront URL.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowAddRestro(false)}
-                  className="text-xs font-medium text-[#575752] hover:text-[#141413] cursor-pointer"
+                  onClick={() => {
+                    setShowAddRestro(false);
+                    resetRestaurantForm();
+                  }}
+                  className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-medium text-[#575752] hover:text-[#141413] inline-flex items-center gap-1 cursor-pointer"
                 >
+                  <X className="w-3.5 h-3.5" />
                   Cancel
                 </button>
+              </div>
+
+              {rError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]"
+                >
+                  {rError}
+                </div>
+              )}
+
+              {/* Primary Access, Emails & Restaurant URL Section */}
+              <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0] space-y-3">
+                <p className="text-xs font-semibold text-[#141413] flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-[#166534]" />
+                  Emails &amp; Restaurant Portal URL
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#575752] mb-1">
+                      Restaurant Contact Email
+                    </label>
+                    <input
+                      type="email"
+                      value={rRestaurantEmail}
+                      onChange={(e) => setRRestaurantEmail(e.target.value)}
+                      placeholder="contact@restaurant.com"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#575752] mb-1">
+                      Restaurant Admin Login Email
+                    </label>
+                    <input
+                      type="email"
+                      value={rAdminEmail}
+                      onChange={(e) => setRAdminEmail(e.target.value)}
+                      placeholder="owner@restaurant.com"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm"
+                    />
+                    <p className="mt-1 text-[11px] text-[#6B6B65]">
+                      Authorized to log in via Password or Email OTP.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#575752] mb-1">
+                      Restaurant URL
+                    </label>
+                    <input
+                      type="url"
+                      value={rCustomUrl}
+                      onChange={(e) => setRCustomUrl(e.target.value)}
+                      placeholder={`${LIVE_APP_URL}/?restaurant=my-outlet`}
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
+                    />
+                    <p className="mt-1 text-[11px] text-[#6B6B65]">
+                      Base URL for QR stickers &amp; restaurant partner login link.
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -394,7 +629,7 @@ export function SuperAdminView({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Phone
+                      Outlet Phone
                     </label>
                     <input
                       type="tel"
@@ -430,9 +665,33 @@ export function SuperAdminView({
                     className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Head Chef Name
+                    Owner Phone
+                  </label>
+                  <input
+                    type="tel"
+                    value={rOwnerPhone}
+                    onChange={(e) => setROwnerPhone(e.target.value)}
+                    placeholder="+91 98110 XXXXX"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Head of Chef
+                  </label>
+                  <input
+                    type="text"
+                    value={rHeadOfChef}
+                    onChange={(e) => setRHeadOfChef(e.target.value)}
+                    placeholder="e.g. Master Chef Harish"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Head Chef on Duty
                   </label>
                   <input
                     type="text"
@@ -442,14 +701,57 @@ export function SuperAdminView({
                     className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Chef Specialty
+                  </label>
+                  <input
+                    type="text"
+                    value={rChefSpecialty}
+                    onChange={(e) => setRChefSpecialty(e.target.value)}
+                    placeholder="e.g. Desi Ghee Tawa & Rolls"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Kitchen Standard Note
+                  </label>
+                  <input
+                    type="text"
+                    value={rHygieneNote}
+                    onChange={(e) => setRHygieneNote(e.target.value)}
+                    placeholder="e.g. Open Hygienic Live Kitchen"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                  />
+                </div>
               </div>
+
+              {editingRestroId && (
+                <label className="flex items-center gap-2.5 text-xs font-medium text-[#141413] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rIsActive}
+                    onChange={(e) => setRIsActive(e.target.checked)}
+                    className="w-4 h-4 accent-[#166534]"
+                  />
+                  Restaurant is active &amp; visible to public QR customers
+                </label>
+              )}
 
               <button
                 type="submit"
                 disabled={rBusy}
-                className="min-h-[44px] px-6 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] px-6 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
               >
-                {rBusy ? 'Creating Restaurant...' : 'Create & Activate Restaurant'}
+                {editingRestroId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {rBusy
+                  ? editingRestroId
+                    ? 'Saving Changes...'
+                    : 'Creating Restaurant...'
+                  : editingRestroId
+                    ? 'Save Restaurant Changes'
+                    : 'Create & Activate Restaurant'}
               </button>
             </form>
           )}
@@ -466,13 +768,15 @@ export function SuperAdminView({
               const rOpsCost = restro.expenses.reduce((s, e) => s + e.amount, 0);
               const rProfit = rRevenue - rFoodCost - rOpsCost;
               const activeKitchen = rOrders.filter((o) => o.status !== 'completed').length;
+              const publicUrl = getRestaurantPublicUrl(restro.customUrl, restro.id);
+              const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id);
 
               return (
                 <article
                   key={restro.id}
                   className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 flex flex-col justify-between gap-5"
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="text-xs text-[#6B6B65]">
@@ -481,16 +785,84 @@ export function SuperAdminView({
                             : 'Dine-In Tables + Takeaway'}
                           <span aria-hidden="true"> · </span>
                           {restro.menu.length} dishes
+                          {!restro.isActive && (
+                            <span className="ml-2 text-[#B91C1C] font-semibold">· Paused</span>
+                          )}
                         </p>
                         <h3 className="mt-1 font-display text-2xl font-semibold text-[#141413]">
                           {restro.name}
                         </h3>
                       </div>
-                      <span className="font-mono tabular-nums text-xs font-semibold text-[#B45309] shrink-0 pt-1">
-                        {activeKitchen} active in kitchen
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono tabular-nums text-xs font-semibold text-[#B45309]">
+                          {activeKitchen} active
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openEditRestaurant(restro)}
+                          className="min-h-[34px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      </div>
                     </div>
                     <p className="text-xs text-[#575752]">{restro.address}</p>
+
+                    {/* Emails & Portal URL Summary */}
+                    <div className="p-3 rounded-xl bg-[#FAF9F7] border border-[#ECECE7] space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#6B6B65]">Restaurant Email</span>
+                        <span className="font-mono text-[#141413] truncate">
+                          {restro.restaurantEmail || 'Not set'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#6B6B65]">Admin Login Email</span>
+                        <span className="font-mono font-semibold text-[#166534] truncate">
+                          {restro.adminEmail || 'Not assigned yet'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ECECE7]">
+                        <span className="text-[#6B6B65] inline-flex items-center gap-1 shrink-0">
+                          <Link2 className="w-3 h-3" />
+                          Storefront URL
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(`pub-${restro.id}`, publicUrl)}
+                          className="font-mono text-[#141413] hover:text-[#166534] truncate inline-flex items-center gap-1 cursor-pointer"
+                          title={publicUrl}
+                        >
+                          <span className="truncate max-w-[200px]">{publicUrl}</span>
+                          {copiedKey === `pub-${restro.id}` ? (
+                            <Check className="w-3 h-3 text-[#166534] shrink-0" />
+                          ) : (
+                            <Copy className="w-3 h-3 shrink-0" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#6B6B65] shrink-0">Partner Login Link</span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(`login-${restro.id}`, loginUrl)}
+                          className="font-semibold text-[#166534] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedKey === `login-${restro.id}` ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              Copied Login URL
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Copy Login Link
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-3 py-4 border-y border-[#ECECE7]">
@@ -547,6 +919,196 @@ export function SuperAdminView({
                 </article>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 1A: ADMIN EMAILS & PORTAL URLS ─────────────────────── */}
+      {subTab === 'access' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Authorize New Admin Email */}
+          <form
+            onSubmit={handleAddGrant}
+            className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
+          >
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#141413]">
+                Authorize Admin Email
+              </h2>
+              <p className="text-xs text-[#6B6B65] mt-0.5">
+                Add any Restaurant Admin or Super Admin email address. Once added, they can log in
+                using Email + Password or Email OTP.
+              </p>
+            </div>
+
+            {grantError && (
+              <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]">
+                {grantError}
+              </div>
+            )}
+            {grantNotice && (
+              <div className="p-3 rounded-xl bg-[#166534]/10 border border-[#166534]/25 text-xs text-[#14532D]">
+                {grantNotice}
+              </div>
+            )}
+
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-[#575752] mb-1">
+                  Admin Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={grantEmail}
+                  onChange={(e) => setGrantEmail(e.target.value)}
+                  placeholder="partner@restaurant.com"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#575752] mb-1">
+                  Display Name (optional)
+                </label>
+                <input
+                  type="text"
+                  value={grantName}
+                  onChange={(e) => setGrantName(e.target.value)}
+                  placeholder="e.g. Rajeev Sharma"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">Role</label>
+                  <select
+                    value={grantRole}
+                    onChange={(e) => setGrantRole(e.target.value as AuthRole)}
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
+                  >
+                    <option value="restro_admin">Restaurant Admin</option>
+                    <option value="super_admin">Super Admin</option>
+                  </select>
+                </div>
+
+                {grantRole === 'restro_admin' && (
+                  <div>
+                    <label className="block text-xs font-medium text-[#575752] mb-1">
+                      Assigned Restaurant
+                    </label>
+                    <select
+                      value={grantRestroId}
+                      onChange={(e) => setGrantRestroId(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
+                    >
+                      {restaurants.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={grantBusy}
+              className="w-full min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {grantBusy ? 'Authorizing...' : 'Grant Email Access'}
+            </button>
+
+            <div className="pt-4 border-t border-[#ECECE7] space-y-2 text-xs">
+              <p className="font-semibold text-[#141413]">Live Super Admin Login URL</p>
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0]">
+                <span className="font-mono text-[11px] text-[#575752] truncate">
+                  {LIVE_APP_URL}/super-admin-login
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('super-url', `${LIVE_APP_URL}/super-admin-login`)}
+                  className="text-[#166534] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedKey === 'super-url' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Right: Active Authorized Emails List */}
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#141413]">
+                Authorized Admin Emails ({adminEmailGrants.length + 1})
+              </h2>
+              <p className="text-xs text-[#6B6B65] mt-0.5">
+                Every listed email can sign in with Password or Email OTP and is strictly scoped to
+                its assigned role.
+              </p>
+            </div>
+
+            <div className="divide-y divide-[#ECECE7]">
+              {/* Primary Bootstrapped Super Admin */}
+              <div className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="font-mono font-semibold text-[#141413] truncate">
+                    {BOOTSTRAPPED_SUPER_ADMIN_EMAIL}
+                  </p>
+                  <p className="text-[11px] text-[#166534] font-medium">
+                    Primary Platform Owner · Super Admin
+                  </p>
+                </div>
+                <span className="text-[11px] text-[#6B6B65] shrink-0">Protected</span>
+              </div>
+
+              {adminEmailGrants.map((grant) => {
+                const restro = grant.restaurantId
+                  ? restaurants.find((r) => r.id === grant.restaurantId)
+                  : undefined;
+                return (
+                  <div
+                    key={grant.email}
+                    className="py-3 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-mono font-semibold text-[#141413] truncate">
+                        {grant.email}
+                      </p>
+                      <p className="text-[11px] text-[#575752]">
+                        {grant.displayName} ·{' '}
+                        {grant.role === 'super_admin'
+                          ? 'Super Admin (All Outlets)'
+                          : `Restaurant Admin (${restro?.name ?? grant.restaurantId ?? 'Assigned'})`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveAdminEmailGrant(grant.email)}
+                      aria-label={`Revoke ${grant.email}`}
+                      className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-[#8E8E87] hover:text-[#B91C1C] hover:border-[#FECACA] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Revoke
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

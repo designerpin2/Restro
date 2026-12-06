@@ -2,7 +2,7 @@
   "entities": {
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Trusted admin role assignment for Restaurant Admins and Super Admins.",
+      "description": "Trusted UID-keyed admin role assignment for Restaurant Admins and Super Admins.",
       "type": "object",
       "properties": {
         "uid": {
@@ -35,9 +35,44 @@
       },
       "required": ["uid", "email", "role", "displayName", "createdAt"]
     },
+    "AdminEmailGrant": {
+      "title": "AdminEmailGrant",
+      "description": "Email-keyed access grant managed by Super Admin so Restaurant Admins and Super Admins can sign in with Email + Password or Email OTP/Link.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["restro_admin", "super_admin"]
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "displayName", "createdAt", "updatedAt"]
+    },
     "Restaurant": {
       "title": "Restaurant",
-      "description": "Publicly readable restaurant outlet profile, chef and owner details, and live menu.",
+      "description": "Publicly readable restaurant outlet profile, chef and owner details, custom storefront URL, and live menu (PII emails isolated in private subcollection).",
       "type": "object",
       "properties": {
         "id": {
@@ -99,6 +134,11 @@
           "type": "string",
           "maxLength": 180
         },
+        "customUrl": {
+          "type": "string",
+          "maxLength": 240,
+          "pattern": "^https?://[a-zA-Z0-9.\\-:/?&=_%+#~]+$"
+        },
         "isActive": {
           "type": "boolean"
         },
@@ -134,6 +174,33 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RestaurantPrivateSettings": {
+      "title": "RestaurantPrivateSettings",
+      "description": "Admin-only PII document storing restaurant contact email and authorized restaurant admin login email.",
+      "type": "object",
+      "properties": {
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["restaurantId", "updatedAt"]
     },
     "DailyExpense": {
       "title": "DailyExpense",
@@ -341,11 +408,19 @@
   "firestore": {
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Trusted admin role registry managed by Super Admin."
+      "description": "Trusted UID-keyed admin role registry managed by Super Admin."
+    },
+    "/adminEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmailGrant" },
+      "description": "Email-keyed admin authorization registry for Restaurant Admin and Super Admin login."
     },
     "/restaurants/{restaurantId}": {
       "schema": { "$ref": "#/entities/Restaurant" },
-      "description": "Publicly readable restaurant outlet configuration, chef/owner details, and menu."
+      "description": "Publicly readable restaurant outlet configuration, custom storefront URL, chef/owner details, and menu."
+    },
+    "/restaurants/{restaurantId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/RestaurantPrivateSettings" },
+      "description": "Isolated restaurant email and assigned admin email accessible only to authorized admins."
     },
     "/restaurants/{restaurantId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/DailyExpense" },

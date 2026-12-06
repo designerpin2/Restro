@@ -12,6 +12,23 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 160 &&
+        email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidOptionalEmail(val) {
+      return val is string &&
+        (val.size() == 0 || (val.size() >= 5 && val.size() <= 160 && val.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$')));
+    }
+
+    function isValidHttpUrl(val) {
+      return val is string &&
+        (val.size() == 0 || (val.size() >= 8 && val.size() <= 240 && val.matches('^https?://[a-zA-Z0-9.\\-:/?&=_%+#~]+$')));
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -28,8 +45,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function authEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
     function isBootstrappedOwner() {
-      return isVerifiedUser() && request.auth.token.email == 'designerpin2@gmail.com';
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        authEmailLower() == 'designerpin2@gmail.com';
     }
 
     function hasAdminDoc() {
@@ -37,10 +60,19 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    function hasEmailGrant() {
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        isValidEmailId(authEmailLower()) &&
+        exists(/databases/$(database)/documents/adminEmails/$(authEmailLower()));
+    }
+
     function isSuperAdmin() {
       return isBootstrappedOwner() ||
         (hasAdminDoc() &&
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin');
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin') ||
+        (hasEmailGrant() &&
+          get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.role == 'super_admin');
     }
 
     function isRestroAdminFor(restaurantId) {
@@ -50,11 +82,17 @@ service cloud.firestore {
           (
             !('restaurantId' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.restaurantId == restaurantId
+          )) ||
+        (hasEmailGrant() &&
+          get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.role == 'restro_admin' &&
+          (
+            !('restaurantId' in get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data) ||
+            get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.restaurantId == restaurantId
           ));
     }
 
     function isAnyAdmin() {
-      return isSuperAdmin() || hasAdminDoc();
+      return isSuperAdmin() || hasAdminDoc() || hasEmailGrant();
     }
 
     function restaurantExistsOrSeeded(restaurantId) {
@@ -77,6 +115,18 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidAdminEmailGrant(data, emailId) {
+      return data.keys().hasAll(['email', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'role', 'restaurantId', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.email == emailId &&
+        isValidEmailId(data.email) &&
+        data.role in ['restro_admin', 'super_admin'] &&
+        (!('restaurantId' in data) || isValidId(data.restaurantId)) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidRestaurant(data, restaurantId) {
       return data.keys().hasAll([
           'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
@@ -88,7 +138,7 @@ service cloud.firestore {
           'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-          'kitchenHygieneNote', 'isActive', 'menu', 'createdAt', 'updatedAt'
+          'kitchenHygieneNote', 'customUrl', 'isActive', 'menu', 'createdAt', 'updatedAt'
         ]) &&
         data.id == restaurantId &&
         isValidId(data.id) &&
@@ -107,10 +157,21 @@ service cloud.firestore {
         data.chefName is string && data.chefName.size() >= 1 && data.chefName.size() <= 100 &&
         data.chefSpecialty is string && data.chefSpecialty.size() <= 180 &&
         data.kitchenHygieneNote is string && data.kitchenHygieneNote.size() <= 180 &&
+        (!('customUrl' in data) || isValidHttpUrl(data.customUrl)) &&
         data.isActive is bool &&
         data.menu is list && data.menu.size() <= 120 &&
         (data.menu.size() == 0 || data.menu[0] is map) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRestaurantPrivateSettings(data, restaurantId) {
+      return data.keys().hasAll(['restaurantId', 'updatedAt']) &&
+        data.keys().hasOnly(['restaurantId', 'restaurantEmail', 'adminEmail', 'updatedAt']) &&
+        data.restaurantId == restaurantId &&
+        isValidId(data.restaurantId) &&
+        (!('restaurantEmail' in data) || isValidOptionalEmail(data.restaurantEmail)) &&
+        (!('adminEmail' in data) || isValidOptionalEmail(data.adminEmail)) &&
         data.updatedAt is timestamp;
     }
 
@@ -204,6 +265,26 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(uid) && isSuperAdmin();
     }
 
+    // ── 1B. Email-Keyed Admin Grants (/adminEmails/{emailId}) ─────────────
+    match /adminEmails/{emailId} {
+      allow get: if isVerifiedUser() && isValidEmailId(emailId) &&
+        (authEmailLower() == emailId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser() && isValidEmailId(emailId) &&
+        isValidAdminEmailGrant(incoming(), emailId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isSuperAdmin();
+      allow update: if isVerifiedUser() && isValidEmailId(emailId) &&
+        isValidAdminEmailGrant(incoming(), emailId) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'restaurantId', 'displayName', 'updatedAt']) &&
+        isSuperAdmin();
+      allow delete: if isVerifiedUser() && isValidEmailId(emailId) && isSuperAdmin();
+    }
+
     // ── 2. Restaurants & Live Menus (/restaurants/{restaurantId}) ─────────
     match /restaurants/{restaurantId} {
       allow get: if isValidId(restaurantId);
@@ -218,13 +299,49 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
-          'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
-          'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'isActive', 'menu', 'updatedAt'
-        ]) &&
-        isRestroAdminFor(restaurantId);
+        (
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
+              'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
+              'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
+              'kitchenHygieneNote', 'customUrl', 'isActive', 'menu', 'updatedAt'
+            ])
+          ) ||
+          (
+            isRestroAdminFor(restaurantId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
+              'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
+              'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'menu', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isVerifiedUser() && isValidId(restaurantId) && isSuperAdmin();
+
+      // Isolated Restaurant PII settings (restaurantEmail & adminEmail)
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(restaurantId) && docId == 'settings' &&
+          isRestroAdminFor(restaurantId) &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow create: if isVerifiedUser() && isValidId(restaurantId) && docId == 'settings' &&
+          isValidRestaurantPrivateSettings(incoming(), restaurantId) &&
+          incoming().updatedAt == request.time &&
+          isSuperAdmin() &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow update: if isVerifiedUser() && isValidId(restaurantId) && docId == 'settings' &&
+          isValidRestaurantPrivateSettings(incoming(), restaurantId) &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'restaurantEmail', 'adminEmail', 'updatedAt'
+          ]) &&
+          isSuperAdmin() &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow delete: if isVerifiedUser() && isValidId(restaurantId) && docId == 'settings' &&
+          isSuperAdmin();
+      }
 
       // Admin-only daily operating expenses subcollection (Master Gate)
       match /expenses/{expenseId} {

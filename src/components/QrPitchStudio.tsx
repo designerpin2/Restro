@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Copy, Check, Printer, ExternalLink, Save } from 'lucide-react';
+import { getRestaurantPublicUrl } from '../firebase';
 import type { FulfillmentType, VenueMode, VenueSettings } from '../types/order';
 
 interface QrPitchStudioProps {
   restaurantId?: string;
+  customUrl?: string;
   settings: VenueSettings;
   onUpdateSettings: (patch: Partial<VenueSettings>) => Promise<VenueSettings>;
   onSimulateScan: (fulfillment: FulfillmentType, tableNumber?: string) => void;
@@ -12,6 +14,7 @@ interface QrPitchStudioProps {
 
 export function QrPitchStudio({
   restaurantId,
+  customUrl,
   settings,
   onUpdateSettings,
   onSimulateScan,
@@ -36,10 +39,11 @@ export function QrPitchStudio({
   const effectiveQrTarget = venueMode === 'street_counter' && qrTarget === 'table' ? 'street' : qrTarget;
 
   const qrUrl = useMemo(() => {
-    if (typeof window === 'undefined') return 'https://swad41.app/';
-    const url = new URL(window.location.origin);
-    if (restaurantId) {
-      url.searchParams.set('restaurant', restaurantId);
+    const resolvedId = restaurantId || 'swad-41';
+    const base = getRestaurantPublicUrl(customUrl, resolvedId);
+    const url = new URL(base);
+    if (!url.searchParams.get('restaurant') && !url.pathname.startsWith('/r/')) {
+      url.searchParams.set('restaurant', resolvedId);
     }
     if (effectiveQrTarget === 'table') {
       url.searchParams.set('table', tableNumber.trim() || '1');
@@ -49,7 +53,7 @@ export function QrPitchStudio({
       url.searchParams.set('mode', 'takeaway');
     }
     return url.toString();
-  }, [restaurantId, effectiveQrTarget, tableNumber]);
+  }, [restaurantId, customUrl, effectiveQrTarget, tableNumber]);
 
   const handleSaveVenue = async (e: React.FormEvent) => {
     e.preventDefault();

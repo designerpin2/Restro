@@ -50,29 +50,46 @@ function readInitialQueryParams(): {
   restaurantId: string | null;
   fulfillment: FulfillmentType;
   table: string;
+  openRestroLogin: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { tab: 'menu', restaurantId: null, fulfillment: 'dine_in', table: '3' };
+    return {
+      tab: 'menu',
+      restaurantId: null,
+      fulfillment: 'dine_in',
+      table: '3',
+      openRestroLogin: false,
+    };
   }
+  const pathname = window.location.pathname.replace(/\/+$/, '');
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view');
   const table = params.get('table');
   const mode = params.get('mode');
-  const restaurantId = params.get('restaurant');
+  const pathMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)/);
+  const restaurantId = params.get('restaurant') || (pathMatch ? pathMatch[1] : null);
+  const openRestroLogin =
+    params.get('portal') === 'restro-admin' || pathname === '/restro-login';
 
   // Public visitors can open menu, track, or kitchen directly; admin views require authentication
   const tab: AppTab = view === 'kitchen' || view === 'track' ? view : 'menu';
 
   if (mode === 'street') {
-    return { tab, restaurantId, fulfillment: 'street_queue', table: '' };
+    return { tab, restaurantId, fulfillment: 'street_queue', table: '', openRestroLogin };
   }
   if (mode === 'takeaway') {
-    return { tab, restaurantId, fulfillment: 'takeaway', table: '' };
+    return { tab, restaurantId, fulfillment: 'takeaway', table: '', openRestroLogin };
   }
   if (table) {
-    return { tab, restaurantId, fulfillment: 'dine_in', table: table.slice(0, 12) };
+    return {
+      tab,
+      restaurantId,
+      fulfillment: 'dine_in',
+      table: table.slice(0, 12),
+      openRestroLogin,
+    };
   }
-  return { tab, restaurantId, fulfillment: 'dine_in', table: '3' };
+  return { tab, restaurantId, fulfillment: 'dine_in', table: '3', openRestroLogin };
 }
 
 export default function App() {
@@ -91,7 +108,9 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(
+    initialParams.openRestroLogin
+  );
   const [postLoginTargetTab, setPostLoginTargetTab] = useState<AppTab>('restro_admin');
 
   const [customerName, setCustomerName] = useState<string>(() => {
@@ -172,6 +191,15 @@ export default function App() {
     restaurants,
     orders,
     authSession,
+    adminEmailGrants,
+    pendingEmailLinkInfo,
+    signInWithEmailPassword,
+    verifyCurrentEmailAndContinue,
+    resendVerificationEmail,
+    sendPasswordReset,
+    sendEmailOtpLink,
+    completeEmailOtpSignIn,
+    clearPendingEmailLink,
     signInWithGoogle,
     logout,
     lookupOrdersByPhone,
@@ -180,6 +208,8 @@ export default function App() {
     pingCustomer,
     createRestaurant,
     updateRestaurant,
+    addAdminEmailGrant,
+    removeAdminEmailGrant,
     addDish,
     updateDish,
     deleteDish,
@@ -206,6 +236,32 @@ export default function App() {
     }
     return false;
   }, [isSuperAdmin, isRestroAdmin, authSession?.restaurantId, activeRestaurant.id]);
+
+  // Auto-open the right login surface if user landed via an email OTP sign-in link on another device
+  useEffect(() => {
+    if (!pendingEmailLinkInfo || authSession) return;
+    if (pendingEmailLinkInfo.role === 'super_admin') {
+      setIsSuperAdminRoute(true);
+    } else {
+      if (pendingEmailLinkInfo.restaurantId) {
+        setActiveRestaurantId(pendingEmailLinkInfo.restaurantId);
+      }
+      setIsLoginModalOpen(true);
+    }
+  }, [pendingEmailLinkInfo, authSession]);
+
+  // If an already-authenticated admin opens a direct ?portal=restro-admin link, route them cleanly
+  useEffect(() => {
+    if (authSession && isLoginModalOpen) {
+      setIsLoginModalOpen(false);
+      if (authSession.restaurantId) {
+        setActiveRestaurantId(authSession.restaurantId);
+      }
+      if (activeTab === 'menu') {
+        setActiveTab(authSession.role === 'super_admin' ? 'super_admin' : postLoginTargetTab);
+      }
+    }
+  }, [authSession, isLoginModalOpen, activeTab, postLoginTargetTab]);
 
   // If user logs out while on a protected tab, return cleanly to Menu
   useEffect(() => {
@@ -410,6 +466,16 @@ export default function App() {
     if (session.restaurantId) {
       setActiveRestaurantId(session.restaurantId);
     }
+    try {
+      const current = new URL(window.location.href);
+      if (current.searchParams.has('portal') || current.pathname === '/restro-login') {
+        current.searchParams.delete('portal');
+        const nextSearch = current.searchParams.toString();
+        window.history.replaceState({}, '', nextSearch ? `/?${nextSearch}` : '/');
+      }
+    } catch {
+      // Ignore history errors
+    }
     setActiveTab(postLoginTargetTab);
   };
 
@@ -434,6 +500,14 @@ export default function App() {
   if (isSuperAdminRoute && !isSuperAdmin) {
     return (
       <SuperAdminLoginView
+        pendingEmailLinkInfo={pendingEmailLinkInfo}
+        onEmailPasswordSignIn={signInWithEmailPassword}
+        onVerifyEmailContinue={verifyCurrentEmailAndContinue}
+        onResendVerification={resendVerificationEmail}
+        onSendPasswordReset={sendPasswordReset}
+        onSendEmailOtp={sendEmailOtpLink}
+        onCompleteEmailOtp={completeEmailOtpSignIn}
+        onClearPendingEmailLink={clearPendingEmailLink}
         onGoogleSignIn={signInWithGoogle}
         onSuccess={handleSuperAdminLoginSuccess}
         onExit={handleExitSuperAdminRoute}
@@ -676,7 +750,11 @@ export default function App() {
           <SuperAdminView
             restaurants={restaurants}
             orders={orders}
+            adminEmailGrants={adminEmailGrants}
             onCreateRestaurant={createRestaurant}
+            onUpdateRestaurant={updateRestaurant}
+            onAddAdminEmailGrant={addAdminEmailGrant}
+            onRemoveAdminEmailGrant={removeAdminEmailGrant}
             onAddDish={addDish}
             onUpdateOrderStatus={updateOrderStatus}
             onPingCustomer={pingCustomer}
@@ -787,8 +865,16 @@ export default function App() {
       {/* Restaurant Admin Login Modal */}
       <AuthLoginModal
         isOpen={isLoginModalOpen}
-        restaurants={restaurants}
+        restaurantName={activeRestaurant.name}
         defaultRestaurantId={activeRestaurant.id}
+        pendingEmailLinkInfo={pendingEmailLinkInfo}
+        onEmailPasswordSignIn={signInWithEmailPassword}
+        onVerifyEmailContinue={verifyCurrentEmailAndContinue}
+        onResendVerification={resendVerificationEmail}
+        onSendPasswordReset={sendPasswordReset}
+        onSendEmailOtp={sendEmailOtpLink}
+        onCompleteEmailOtp={completeEmailOtpSignIn}
+        onClearPendingEmailLink={clearPendingEmailLink}
         onGoogleSignIn={signInWithGoogle}
         onSuccess={handleRestroLoginSuccess}
         onClose={() => setIsLoginModalOpen(false)}

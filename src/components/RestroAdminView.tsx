@@ -1199,6 +1199,7 @@ export function RestroAdminView({
       {subTab === 'qr' && (
         <QrPitchStudio
           restaurantId={activeRestaurant.id}
+          customUrl={activeRestaurant.customUrl}
           settings={qrSettingsAdapter}
           onUpdateSettings={async (patch) => {
             const updated = await onUpdateRestaurant(activeRestaurant.id, {

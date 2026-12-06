@@ -148,10 +148,22 @@ export interface Restaurant {
   chefName: string;
   chefSpecialty: string;
   kitchenHygieneNote: string;
+  customUrl?: string;
+  restaurantEmail?: string;
+  adminEmail?: string;
   isActive: boolean;
   createdAt: string;
   menu: MenuItem[];
   expenses: DailyExpense[];
+}
+
+export interface AdminEmailGrant {
+  email: string;
+  role: AuthRole;
+  restaurantId?: string;
+  displayName: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AuthSession {

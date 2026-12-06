@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  isSignInWithEmailLink,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  sendSignInLinkToEmail,
+  signInWithEmailAndPassword,
+  signInWithEmailLink,
   signInWithPopup,
   signOut,
   type User,
@@ -24,13 +31,17 @@ import {
   auth,
   BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
   db,
+  FIREBASE_API_KEY,
   googleProvider,
   handleFirestoreError,
+  LIVE_APP_URL,
   OperationType,
+  sanitizeHttpUrl,
 } from '../firebase';
 import { buildPlateSizeModifier, buildStandardModifiers } from '../data/menu';
 import { createSeedPlatformState } from '../data/seedData';
 import type {
+  AdminEmailGrant,
   AuthRole,
   AuthSession,
   AuthStatus,
@@ -48,6 +59,21 @@ import type {
   SpiceLevel,
   VenueMode,
 } from '../types/order';
+
+const EMAIL_OTP_STORAGE_KEY = 'swad_pending_email_otp';
+const PORTAL_PREF_STORAGE_KEY = 'swad_portal_pref';
+const EMAIL_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+
+export type EmailPasswordAuthResult =
+  | { status: 'authenticated'; session: AuthSession }
+  | { status: 'verification_sent' | 'needs_verification'; email: string };
+
+export interface PendingEmailLinkInfo {
+  href: string;
+  suggestedEmail?: string;
+  role: AuthRole;
+  restaurantId?: string;
+}
 
 export interface CreateOrderInput {
   restaurantId: string;
@@ -67,9 +93,14 @@ export interface CreateRestaurantInput {
   phone?: string;
   ownerName?: string;
   ownerPhone?: string;
+  headOfChefName?: string;
   chefName?: string;
   chefSpecialty?: string;
+  kitchenHygieneNote?: string;
   estimatedPrepMinutes?: number;
+  restaurantEmail?: string;
+  adminEmail?: string;
+  customUrl?: string;
 }
 
 export interface AddDishInput {
@@ -183,6 +214,14 @@ function sanitizeImageUrl(raw: unknown): string {
   return '/assets/dishes/special.jpg';
 }
 
+function normalizeEmail(raw?: string): string {
+  return (raw ?? '').trim().toLowerCase().slice(0, 160);
+}
+
+function isValidEmail(email: string): boolean {
+  return EMAIL_REGEX.test(email);
+}
+
 function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     id: r.id,
@@ -206,6 +245,10 @@ function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<
   if (r.headOfChefName && r.headOfChefName.trim()) {
     payload.headOfChefName = r.headOfChefName.trim().slice(0, 100);
   }
+  const safeCustomUrl = sanitizeHttpUrl(r.customUrl);
+  if (safeCustomUrl) {
+    payload.customUrl = safeCustomUrl.slice(0, 240);
+  }
   if (isNew) {
     payload.createdAt = serverTimestamp();
   }
@@ -219,11 +262,18 @@ export function useLiveOrders(options?: {
   const initialSeed = useRef(createSeedPlatformState()).current;
 
   const [cloudRestaurants, setCloudRestaurants] = useState<Restaurant[] | null>(null);
+  const [privateSettingsByRestro, setPrivateSettingsByRestro] = useState<
+    Record<string, { restaurantEmail?: string; adminEmail?: string }>
+  >({});
+  const [adminEmailGrants, setAdminEmailGrants] = useState<AdminEmailGrant[]>([]);
   const [expensesByRestaurant, setExpensesByRestaurant] = useState<Record<string, DailyExpense[]>>({});
   const [rawOrders, setRawOrders] = useState<Order[]>([]);
   const [orderContactsMap, setOrderContactsMap] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isConnected, setIsConnected] = useState(true);
+  const [pendingEmailLinkInfo, setPendingEmailLinkInfo] = useState<PendingEmailLinkInfo | null>(
+    null
+  );
 
   // Firebase Auth state
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -232,7 +282,14 @@ export function useLiveOrders(options?: {
   const [preferredPortal, setPreferredPortal] = useState<{
     role: AuthRole;
     restaurantId?: string;
-  } | null>(null);
+  } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(PORTAL_PREF_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as { role: AuthRole; restaurantId?: string }) : null;
+    } catch {
+      return null;
+    }
+  });
 
   const authSessionRef = useRef<AuthSession | null>(authSession);
   authSessionRef.current = authSession;
@@ -240,6 +297,20 @@ export function useLiveOrders(options?: {
   preferredPortalRef.current = preferredPortal;
   const cloudRestaurantsRef = useRef(cloudRestaurants);
   cloudRestaurantsRef.current = cloudRestaurants;
+
+  const setPortalPreference = useCallback((pref: { role: AuthRole; restaurantId?: string } | null) => {
+    setPreferredPortal(pref);
+    preferredPortalRef.current = pref;
+    try {
+      if (pref) {
+        sessionStorage.setItem(PORTAL_PREF_STORAGE_KEY, JSON.stringify(pref));
+      } else {
+        sessionStorage.removeItem(PORTAL_PREF_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const onNewOrderRef = useRef(options?.onNewOrder);
   const onOrderPingedRef = useRef(options?.onOrderPinged);
@@ -250,17 +321,22 @@ export function useLiveOrders(options?: {
   const knownPingCountsRef = useRef<Map<string, number>>(new Map());
   const seededCloudRef = useRef(false);
 
-  // Combine cloud restaurants (or initial seed fallback before first admin seed) + admin expenses
+  // Combine cloud restaurants + admin-only isolated private email settings + admin expenses
   const restaurants = useMemo<Restaurant[]>(() => {
     const base =
       cloudRestaurants && cloudRestaurants.length > 0
         ? cloudRestaurants
         : initialSeed.restaurants;
-    return base.map((r) => ({
-      ...r,
-      expenses: expensesByRestaurant[r.id] ?? r.expenses ?? [],
-    }));
-  }, [cloudRestaurants, expensesByRestaurant, initialSeed.restaurants]);
+    return base.map((r) => {
+      const priv = privateSettingsByRestro[r.id];
+      return {
+        ...r,
+        restaurantEmail: priv?.restaurantEmail ?? r.restaurantEmail,
+        adminEmail: priv?.adminEmail ?? r.adminEmail,
+        expenses: expensesByRestaurant[r.id] ?? r.expenses ?? [],
+      };
+    });
+  }, [cloudRestaurants, privateSettingsByRestro, expensesByRestaurant, initialSeed.restaurants]);
 
   const restaurantsRef = useRef(restaurants);
   restaurantsRef.current = restaurants;
@@ -288,7 +364,7 @@ export function useLiveOrders(options?: {
         return null;
       }
 
-      const email = (user.email ?? '').toLowerCase();
+      const email = normalizeEmail(user.email ?? '');
       const isOwner = email === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
 
       let assignedRole: AuthRole | null = isOwner ? 'super_admin' : null;
@@ -296,23 +372,47 @@ export function useLiveOrders(options?: {
       let displayName = user.displayName || user.email || 'Admin';
 
       if (!isOwner) {
-        try {
-          const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-          if (adminSnap.exists()) {
-            const data = adminSnap.data() as {
-              role?: AuthRole;
-              restaurantId?: string;
-              displayName?: string;
-            };
-            if (data.role === 'super_admin' || data.role === 'restro_admin') {
-              assignedRole = data.role;
-              assignedRestaurantId = data.restaurantId;
-              if (data.displayName) displayName = data.displayName;
+        // 1. Check email-keyed admin grant set by Super Admin (/adminEmails/{email})
+        if (isValidEmail(email)) {
+          try {
+            const grantSnap = await getDoc(doc(db, 'adminEmails', email));
+            if (grantSnap.exists()) {
+              const data = grantSnap.data() as {
+                role?: AuthRole;
+                restaurantId?: string;
+                displayName?: string;
+              };
+              if (data.role === 'super_admin' || data.role === 'restro_admin') {
+                assignedRole = data.role;
+                assignedRestaurantId = data.restaurantId;
+                if (data.displayName) displayName = data.displayName;
+              }
             }
+          } catch (err) {
+            console.warn('Could not read email admin grant:', err);
           }
-        } catch (err) {
-          console.warn('Could not read admin profile:', err);
-          return null;
+        }
+
+        // 2. Fallback to UID-keyed admin registry (/admins/{uid})
+        if (!assignedRole) {
+          try {
+            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+            if (adminSnap.exists()) {
+              const data = adminSnap.data() as {
+                role?: AuthRole;
+                restaurantId?: string;
+                displayName?: string;
+              };
+              if (data.role === 'super_admin' || data.role === 'restro_admin') {
+                assignedRole = data.role;
+                assignedRestaurantId = data.restaurantId;
+                if (data.displayName) displayName = data.displayName;
+              }
+            }
+          } catch (err) {
+            console.warn('Could not read admin profile:', err);
+            return null;
+          }
         }
       }
 
@@ -354,7 +454,7 @@ export function useLiveOrders(options?: {
     []
   );
 
-  // 1. Track Firebase Auth state
+  // 1. Track Firebase Auth state & auto-complete Email OTP sign-in links on return
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
@@ -362,6 +462,8 @@ export function useLiveOrders(options?: {
         setAuthSession(null);
         setOrderContactsMap({});
         setExpensesByRestaurant({});
+        setPrivateSettingsByRestro({});
+        setAdminEmailGrants([]);
         setAuthReady(true);
         return;
       }
@@ -374,10 +476,71 @@ export function useLiveOrders(options?: {
     return unsub;
   }, [resolveAdminSessionForUser]);
 
-  // 2. Live Firestore subscription for active restaurants & menus (works for public QR guests + admins)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const currentHref = window.location.href;
+    if (!isSignInWithEmailLink(auth, currentHref)) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const portalParam = params.get('portal');
+    const restaurantParam = params.get('restaurant') ?? undefined;
+    let saved: { email?: string; role?: AuthRole; restaurantId?: string } = {};
+    try {
+      const raw = localStorage.getItem(EMAIL_OTP_STORAGE_KEY);
+      if (raw) saved = JSON.parse(raw) as typeof saved;
+    } catch {
+      // Ignore storage errors
+    }
+
+    const role: AuthRole =
+      portalParam === 'super-admin'
+        ? 'super_admin'
+        : saved.role ?? 'restro_admin';
+    const restaurantId = restaurantParam || saved.restaurantId;
+
+    if (saved.email && isValidEmail(normalizeEmail(saved.email))) {
+      const savedEmail = normalizeEmail(saved.email);
+      setPortalPreference({ role, restaurantId });
+      signInWithEmailLink(auth, savedEmail, currentHref)
+        .then(async (cred) => {
+          localStorage.removeItem(EMAIL_OTP_STORAGE_KEY);
+          const session = await resolveAdminSessionForUser(cred.user, role, restaurantId);
+          if (session) {
+            setAuthSession(session);
+            authSessionRef.current = session;
+          } else {
+            await signOut(auth);
+          }
+          const cleanUrl = new URL(window.location.href);
+          ['apiKey', 'oobCode', 'mode', 'lang', 'continueUrl', 'emailOtp'].forEach((k) =>
+            cleanUrl.searchParams.delete(k)
+          );
+          window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search);
+        })
+        .catch(() => {
+          setPendingEmailLinkInfo({
+            href: currentHref,
+            suggestedEmail: savedEmail,
+            role,
+            restaurantId,
+          });
+        });
+    } else {
+      setPendingEmailLinkInfo({
+        href: currentHref,
+        role,
+        restaurantId,
+      });
+    }
+  }, [resolveAdminSessionForUser, setPortalPreference]);
+
+  // 2. Live Firestore subscription for restaurants & menus (Super Admin sees active & paused)
+  const isSuperAdminActive = authSession?.role === 'super_admin';
   useEffect(() => {
     const path = 'restaurants';
-    const q = query(collection(db, path), where('isActive', '==', true), limit(30));
+    const q = isSuperAdminActive
+      ? query(collection(db, path), limit(50))
+      : query(collection(db, path), where('isActive', '==', true), limit(30));
     const unsub = onSnapshot(
       q,
       (snapshot) => {
@@ -399,6 +562,7 @@ export function useLiveOrders(options?: {
             chefName: String(d.chefName || 'Head Chef'),
             chefSpecialty: String(d.chefSpecialty || ''),
             kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
+            customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
             isActive: d.isActive !== false,
             createdAt: toIsoString(d.createdAt),
             menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -416,7 +580,7 @@ export function useLiveOrders(options?: {
       }
     );
     return unsub;
-  }, []);
+  }, [isSuperAdminActive]);
 
   // 3. One-time cloud seeding of initial outlets when bootstrapped owner signs in and /restaurants is empty
   useEffect(() => {
@@ -620,6 +784,79 @@ export function useLiveOrders(options?: {
     };
   }, [authReady, adminUid, adminRole, adminRestaurantId, restaurantIdsKey]);
 
+  // 7. Admin-only isolated restaurant email settings (/restaurants/{id}/private/settings)
+  useEffect(() => {
+    if (!authReady || !adminUid || !adminRole) {
+      setPrivateSettingsByRestro({});
+      return;
+    }
+
+    const targetIds =
+      adminRole === 'restro_admin' && adminRestaurantId
+        ? [adminRestaurantId]
+        : restaurantIdsKey.split(',').filter(Boolean);
+
+    const unsubs = targetIds.map((restroId) => {
+      const ref = doc(db, 'restaurants', restroId, 'private', 'settings');
+      return onSnapshot(
+        ref,
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const d = docSnap.data();
+            setPrivateSettingsByRestro((prev) => ({
+              ...prev,
+              [restroId]: {
+                restaurantEmail:
+                  typeof d.restaurantEmail === 'string' && d.restaurantEmail
+                    ? d.restaurantEmail
+                    : undefined,
+                adminEmail:
+                  typeof d.adminEmail === 'string' && d.adminEmail ? d.adminEmail : undefined,
+              },
+            }));
+          }
+        },
+        () => {
+          // Ignore if parent restaurant is not persisted yet
+        }
+      );
+    });
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [authReady, adminUid, adminRole, adminRestaurantId, restaurantIdsKey]);
+
+  // 8. Super Admin email grants listener (/adminEmails)
+  useEffect(() => {
+    if (!authReady || !adminUid || adminRole !== 'super_admin') {
+      setAdminEmailGrants([]);
+      return;
+    }
+    const q = query(collection(db, 'adminEmails'), limit(100));
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const grants: AdminEmailGrant[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            email: String(d.email || docSnap.id),
+            role: d.role === 'super_admin' ? 'super_admin' : 'restro_admin',
+            restaurantId: typeof d.restaurantId === 'string' ? d.restaurantId : undefined,
+            displayName: String(d.displayName || d.email || docSnap.id),
+            createdAt: toIsoString(d.createdAt),
+            updatedAt: toIsoString(d.updatedAt),
+          };
+        });
+        setAdminEmailGrants(grants);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'adminEmails');
+      }
+    );
+    return unsub;
+  }, [authReady, adminUid, adminRole]);
+
   // Helper: ensure a seeded restaurant exists in Firestore before updating it
   const ensureRestaurantPersisted = useCallback(async (restaurantId: string): Promise<Restaurant> => {
     const ref = doc(db, 'restaurants', restaurantId);
@@ -638,11 +875,289 @@ export function useLiveOrders(options?: {
     return localTarget;
   }, [initialSeed.restaurants]);
 
-  // ── Auth Actions (Google Sign-In via Firebase Auth) ────────────────────
+  // Helper: upsert/revoke an email admin grant in /adminEmails/{email}
+  const syncRestaurantAdminGrant = useCallback(
+    async (params: {
+      restaurantId: string;
+      restaurantName: string;
+      newAdminEmail?: string;
+      previousAdminEmail?: string;
+    }) => {
+      const nextEmail = normalizeEmail(params.newAdminEmail);
+      const prevEmail = normalizeEmail(params.previousAdminEmail);
+
+      if (nextEmail && isValidEmail(nextEmail) && nextEmail !== BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase()) {
+        const grantRef = doc(db, 'adminEmails', nextEmail);
+        const existingGrant = await getDoc(grantRef);
+        if (existingGrant.exists()) {
+          const currentRole = existingGrant.data().role as AuthRole | undefined;
+          // Preserve super_admin role if already granted super_admin
+          if (currentRole !== 'super_admin') {
+            await updateDoc(grantRef, {
+              role: 'restro_admin',
+              restaurantId: params.restaurantId,
+              displayName: `${params.restaurantName.slice(0, 80)} Admin`,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } else {
+          await setDoc(grantRef, {
+            email: nextEmail,
+            role: 'restro_admin',
+            restaurantId: params.restaurantId,
+            displayName: `${params.restaurantName.slice(0, 80)} Admin`,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      if (
+        prevEmail &&
+        prevEmail !== nextEmail &&
+        isValidEmail(prevEmail) &&
+        prevEmail !== BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase()
+      ) {
+        const prevRef = doc(db, 'adminEmails', prevEmail);
+        const prevSnap = await getDoc(prevRef);
+        if (
+          prevSnap.exists() &&
+          prevSnap.data().role === 'restro_admin' &&
+          prevSnap.data().restaurantId === params.restaurantId
+        ) {
+          await deleteDoc(prevRef);
+        }
+      }
+    },
+    []
+  );
+
+  // ── Auth Actions: Email + Password, Email OTP / Sign-In Link, & Google ──
+  const buildAuthContinueUrl = (role: AuthRole, restaurantId?: string): string => {
+    const baseOrigin =
+      typeof window !== 'undefined' && window.location.origin.startsWith('http')
+        ? window.location.origin
+        : LIVE_APP_URL;
+    const url = new URL(baseOrigin);
+    if (role === 'super_admin') {
+      url.searchParams.set('portal', 'super-admin');
+    } else {
+      url.searchParams.set('portal', 'restro-admin');
+      if (restaurantId) {
+        url.searchParams.set('restaurant', restaurantId);
+      }
+    }
+    return url.toString();
+  };
+
+  const signInWithEmailPassword = useCallback(
+    async (input: {
+      email: string;
+      password: string;
+      role: AuthRole;
+      restaurantId?: string;
+      isRegister?: boolean;
+    }): Promise<EmailPasswordAuthResult> => {
+      const email = normalizeEmail(input.email);
+      if (!isValidEmail(email)) {
+        throw new Error('Please enter a valid email address.');
+      }
+      if (input.password.length < 6) {
+        throw new Error('Password must be at least 6 characters long.');
+      }
+
+      setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
+
+      if (input.isRegister) {
+        const cred = await createUserWithEmailAndPassword(auth, email, input.password);
+        await sendEmailVerification(cred.user, {
+          url: buildAuthContinueUrl(input.role, input.restaurantId),
+        });
+        return { status: 'verification_sent', email };
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, email, input.password);
+      if (!cred.user.emailVerified) {
+        try {
+          await sendEmailVerification(cred.user, {
+            url: buildAuthContinueUrl(input.role, input.restaurantId),
+          });
+        } catch {
+          // Avoid rate-limit failure blocking UI notice
+        }
+        return { status: 'needs_verification', email };
+      }
+
+      const session = await resolveAdminSessionForUser(cred.user, input.role, input.restaurantId);
+      if (!session) {
+        await signOut(auth);
+        throw new Error(
+          `The email ${email} is not registered for ${
+            input.role === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
+          } access. Ask the Super Admin to add this email address in the Super Admin panel.`
+        );
+      }
+      setAuthSession(session);
+      authSessionRef.current = session;
+      return { status: 'authenticated', session };
+    },
+    [resolveAdminSessionForUser, setPortalPreference]
+  );
+
+  const verifyCurrentEmailAndContinue = useCallback(
+    async (input: { role: AuthRole; restaurantId?: string }): Promise<AuthSession> => {
+      const current = auth.currentUser;
+      if (!current) {
+        throw new Error('Please sign in again with your email and password.');
+      }
+      await current.reload();
+      await current.getIdToken(true);
+      if (!current.emailVerified) {
+        throw new Error(
+          'Your email is not verified yet. Open the verification email in your inbox, click the link, then tap Continue.'
+        );
+      }
+
+      setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
+      const session = await resolveAdminSessionForUser(current, input.role, input.restaurantId);
+      if (!session) {
+        const badEmail = current.email || 'this email';
+        await signOut(auth);
+        throw new Error(
+          `${badEmail} is verified, but not registered for ${
+            input.role === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
+          } access. Ask the Super Admin to assign it in the Super Admin panel.`
+        );
+      }
+      setAuthSession(session);
+      authSessionRef.current = session;
+      return session;
+    },
+    [resolveAdminSessionForUser, setPortalPreference]
+  );
+
+  const resendVerificationEmail = useCallback(async (role: AuthRole, restaurantId?: string) => {
+    if (!auth.currentUser) {
+      throw new Error('Sign in first to resend the verification email.');
+    }
+    await sendEmailVerification(auth.currentUser, {
+      url: buildAuthContinueUrl(role, restaurantId),
+    });
+  }, []);
+
+  const sendPasswordReset = useCallback(async (emailInput: string) => {
+    const email = normalizeEmail(emailInput);
+    if (!isValidEmail(email)) {
+      throw new Error('Enter your registered email address first.');
+    }
+    await sendPasswordResetEmail(auth, email);
+  }, []);
+
+  const sendEmailOtpLink = useCallback(
+    async (input: { email: string; role: AuthRole; restaurantId?: string }) => {
+      const email = normalizeEmail(input.email);
+      if (!isValidEmail(email)) {
+        throw new Error('Please enter a valid registered email address.');
+      }
+
+      const continueUrl = new URL(buildAuthContinueUrl(input.role, input.restaurantId));
+      continueUrl.searchParams.set('emailOtp', '1');
+
+      await sendSignInLinkToEmail(auth, email, {
+        url: continueUrl.toString(),
+        handleCodeInApp: true,
+      });
+
+      try {
+        localStorage.setItem(
+          EMAIL_OTP_STORAGE_KEY,
+          JSON.stringify({
+            email,
+            role: input.role,
+            restaurantId: input.restaurantId,
+          })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
+    },
+    [setPortalPreference]
+  );
+
+  const completeEmailOtpSignIn = useCallback(
+    async (input: {
+      email: string;
+      codeOrLink: string;
+      role: AuthRole;
+      restaurantId?: string;
+    }): Promise<AuthSession> => {
+      const email = normalizeEmail(input.email);
+      if (!isValidEmail(email)) {
+        throw new Error('Please enter the same registered email address that received the OTP.');
+      }
+
+      const rawCode = input.codeOrLink.trim();
+      if (!rawCode) {
+        throw new Error('Paste the sign-in link or one-time verification code from your email.');
+      }
+
+      let emailLinkUrl = rawCode;
+      if (!isSignInWithEmailLink(auth, emailLinkUrl)) {
+        // Support pasting either a query string containing oobCode or the bare one-time oobCode token
+        let extractedOobCode = rawCode;
+        try {
+          if (rawCode.includes('oobCode=')) {
+            const parsed = new URL(
+              rawCode.startsWith('http') ? rawCode : `https://placeholder.local/?${rawCode}`
+            );
+            extractedOobCode = parsed.searchParams.get('oobCode') || rawCode;
+          }
+        } catch {
+          extractedOobCode = rawCode;
+        }
+        const origin =
+          typeof window !== 'undefined' && window.location.origin.startsWith('http')
+            ? window.location.origin
+            : LIVE_APP_URL;
+        emailLinkUrl = `${origin}/?mode=signIn&oobCode=${encodeURIComponent(
+          extractedOobCode
+        )}&apiKey=${encodeURIComponent(FIREBASE_API_KEY)}`;
+      }
+
+      setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
+      const cred = await signInWithEmailLink(auth, email, emailLinkUrl);
+      try {
+        localStorage.removeItem(EMAIL_OTP_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setPendingEmailLinkInfo(null);
+
+      const session = await resolveAdminSessionForUser(cred.user, input.role, input.restaurantId);
+      if (!session) {
+        await signOut(auth);
+        throw new Error(
+          `The email ${email} is not registered for ${
+            input.role === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
+          } access. Ask the Super Admin to add this email address in the Super Admin panel.`
+        );
+      }
+
+      setAuthSession(session);
+      authSessionRef.current = session;
+      return session;
+    },
+    [resolveAdminSessionForUser, setPortalPreference]
+  );
+
+  const clearPendingEmailLink = useCallback(() => {
+    setPendingEmailLinkInfo(null);
+  }, []);
+
   const signInWithGoogle = useCallback(
     async (input: { role: AuthRole; restaurantId?: string }): Promise<AuthSession> => {
-      setPreferredPortal({ role: input.role, restaurantId: input.restaurantId });
-      preferredPortalRef.current = { role: input.role, restaurantId: input.restaurantId };
+      setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
 
       const cred = await signInWithPopup(auth, googleProvider);
       const user = cred.user;
@@ -652,22 +1167,87 @@ export function useLiveOrders(options?: {
         throw new Error(
           `The account ${user.email || 'selected'} is not authorized for ${
             input.role === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
-          } access. Please sign in with the authorized owner account.`
+          } access. Ask the Super Admin to add this email in the Super Admin panel.`
         );
       }
       setAuthSession(session);
       authSessionRef.current = session;
       return session;
     },
-    [resolveAdminSessionForUser]
+    [resolveAdminSessionForUser, setPortalPreference]
   );
 
   const logout = useCallback(() => {
-    setPreferredPortal(null);
-    preferredPortalRef.current = null;
+    setPortalPreference(null);
     setAuthSession(null);
     authSessionRef.current = null;
     void signOut(auth);
+  }, [setPortalPreference]);
+
+  const addAdminEmailGrant = useCallback(
+    async (input: {
+      email: string;
+      role: AuthRole;
+      restaurantId?: string;
+      displayName?: string;
+    }) => {
+      if (authSessionRef.current?.role !== 'super_admin') {
+        throw new Error('Super Admin access required.');
+      }
+      const email = normalizeEmail(input.email);
+      if (!isValidEmail(email)) {
+        throw new Error('Please enter a valid email address.');
+      }
+      const grantRef = doc(db, 'adminEmails', email);
+      const existing = await getDoc(grantRef);
+      const displayName = (input.displayName?.trim() || email.split('@')[0] || 'Admin').slice(0, 100);
+      const payload: Record<string, unknown> = {
+        email,
+        role: input.role,
+        displayName,
+        updatedAt: serverTimestamp(),
+      };
+      if (input.role === 'restro_admin' && input.restaurantId) {
+        payload.restaurantId = input.restaurantId;
+      }
+
+      try {
+        if (existing.exists()) {
+          await updateDoc(grantRef, {
+            role: input.role,
+            displayName,
+            ...(input.role === 'restro_admin' && input.restaurantId
+              ? { restaurantId: input.restaurantId }
+              : {}),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(grantRef, {
+            ...payload,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `adminEmails/${email}`);
+      }
+    },
+    []
+  );
+
+  const removeAdminEmailGrant = useCallback(async (emailInput: string) => {
+    if (authSessionRef.current?.role !== 'super_admin') {
+      throw new Error('Super Admin access required.');
+    }
+    const email = normalizeEmail(emailInput);
+    if (!isValidEmail(email)) return;
+    if (email === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase()) {
+      throw new Error('The primary platform owner email cannot be removed.');
+    }
+    try {
+      await deleteDoc(doc(db, 'adminEmails', email));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `adminEmails/${email}`);
+    }
   }, []);
 
   const refreshAuthStatus = useCallback(async () => {
@@ -942,58 +1522,96 @@ export function useLiveOrders(options?: {
     []
   );
 
-  const createRestaurant = useCallback(async (input: CreateRestaurantInput): Promise<Restaurant> => {
-    if (authSessionRef.current?.role !== 'super_admin') {
-      throw new Error('Super Admin access required.');
-    }
+  const createRestaurant = useCallback(
+    async (input: CreateRestaurantInput): Promise<Restaurant> => {
+      if (authSessionRef.current?.role !== 'super_admin') {
+        throw new Error('Super Admin access required.');
+      }
 
-    const id = slugify(input.name);
-    const created: Restaurant = {
-      id,
-      name: input.name.trim().slice(0, 100),
-      subtitle:
-        input.subtitle?.trim().slice(0, 160) ||
-        'Freshly prepared Indian kitchen · Live QR Ordering',
-      venueMode: input.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
-      currencySymbol: '₹',
-      taxRate: 0,
-      estimatedPrepMinutes: input.estimatedPrepMinutes ?? 10,
-      address: input.address?.trim().slice(0, 240) || 'New Delhi, India',
-      phoneNumbers: input.phone?.trim() ? [input.phone.trim()] : [],
-      ownerName: input.ownerName?.trim().slice(0, 100) || 'Outlet Owner',
-      ownerPhone: input.ownerPhone?.trim().slice(0, 32) || input.phone?.trim() || '—',
-      headOfChefName: 'Master Chef on Duty',
-      chefName: input.chefName?.trim().slice(0, 100) || 'Head Kitchen Chef',
-      chefSpecialty:
-        input.chefSpecialty?.trim().slice(0, 180) ||
-        'Fresh Indian Tawa & Street Kitchen Specialist',
-      kitchenHygieneNote: 'Open Hygienic Kitchen · Prepared Fresh on Order',
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      menu: [],
-      expenses: [],
-    };
+      const id = slugify(input.name);
+      const restaurantEmail = normalizeEmail(input.restaurantEmail);
+      const adminEmail = normalizeEmail(input.adminEmail);
+      if (restaurantEmail && !isValidEmail(restaurantEmail)) {
+        throw new Error('Please enter a valid Restaurant Email address.');
+      }
+      if (adminEmail && !isValidEmail(adminEmail)) {
+        throw new Error('Please enter a valid Restaurant Admin Email address.');
+      }
 
-    const path = `restaurants/${id}`;
-    try {
-      await setDoc(doc(db, 'restaurants', id), buildRestaurantFirestorePayload(created, true));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
-    }
+      const customUrl =
+        sanitizeHttpUrl(input.customUrl) || `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(id)}`;
 
-    return created;
-  }, []);
+      const created: Restaurant = {
+        id,
+        name: input.name.trim().slice(0, 100),
+        subtitle:
+          input.subtitle?.trim().slice(0, 160) ||
+          'Freshly prepared Indian kitchen · Live QR Ordering',
+        venueMode: input.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+        currencySymbol: '₹',
+        taxRate: 0,
+        estimatedPrepMinutes: input.estimatedPrepMinutes ?? 10,
+        address: input.address?.trim().slice(0, 240) || 'New Delhi, India',
+        phoneNumbers: input.phone?.trim() ? [input.phone.trim()] : [],
+        ownerName: input.ownerName?.trim().slice(0, 100) || 'Outlet Owner',
+        ownerPhone: input.ownerPhone?.trim().slice(0, 32) || input.phone?.trim() || '—',
+        headOfChefName: input.headOfChefName?.trim().slice(0, 100) || 'Master Chef on Duty',
+        chefName: input.chefName?.trim().slice(0, 100) || 'Head Kitchen Chef',
+        chefSpecialty:
+          input.chefSpecialty?.trim().slice(0, 180) ||
+          'Fresh Indian Tawa & Street Kitchen Specialist',
+        kitchenHygieneNote:
+          input.kitchenHygieneNote?.trim().slice(0, 180) ||
+          'Open Hygienic Kitchen · Prepared Fresh on Order',
+        customUrl,
+        restaurantEmail: restaurantEmail || undefined,
+        adminEmail: adminEmail || undefined,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+        menu: [],
+        expenses: [],
+      };
+
+      const path = `restaurants/${id}`;
+      try {
+        await setDoc(doc(db, 'restaurants', id), buildRestaurantFirestorePayload(created, true));
+
+        if (restaurantEmail || adminEmail) {
+          await setDoc(doc(db, 'restaurants', id, 'private', 'settings'), {
+            restaurantId: id,
+            restaurantEmail,
+            adminEmail,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (adminEmail) {
+          await syncRestaurantAdminGrant({
+            restaurantId: id,
+            restaurantName: created.name,
+            newAdminEmail: adminEmail,
+          });
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+
+      return created;
+    },
+    [syncRestaurantAdminGrant]
+  );
 
   const updateRestaurant = useCallback(
     async (restaurantId: string, patch: Partial<Restaurant>): Promise<Restaurant> => {
       if (!authSessionRef.current) {
         throw new Error('Authentication required.');
       }
+      const isSuper = authSessionRef.current.role === 'super_admin';
       const existing = await ensureRestaurantPersisted(restaurantId);
       const updated: Restaurant = { ...existing, ...patch };
       const updatePayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
 
-      const allowedKeys: (keyof Restaurant)[] = [
+      const baseAllowedKeys: (keyof Restaurant)[] = [
         'name',
         'subtitle',
         'venueMode',
@@ -1007,24 +1625,90 @@ export function useLiveOrders(options?: {
         'chefName',
         'chefSpecialty',
         'kitchenHygieneNote',
-        'isActive',
         'menu',
       ];
+      const superOnlyKeys: (keyof Restaurant)[] = ['currencySymbol', 'customUrl', 'isActive'];
+      const allowedKeys = isSuper ? [...baseAllowedKeys, ...superOnlyKeys] : baseAllowedKeys;
+
       for (const key of allowedKeys) {
         if (key in patch && patch[key] !== undefined) {
-          updatePayload[key] = stripUndefined(patch[key]);
+          if (key === 'customUrl') {
+            const rawUrl = String(patch.customUrl ?? '').trim();
+            if (rawUrl) {
+              const safe = sanitizeHttpUrl(rawUrl);
+              if (!safe) {
+                throw new Error('Restaurant URL must start with https:// or http://');
+              }
+              updatePayload.customUrl = safe.slice(0, 240);
+              updated.customUrl = safe.slice(0, 240);
+            } else {
+              updatePayload.customUrl = '';
+              updated.customUrl = undefined;
+            }
+          } else {
+            updatePayload[key] = stripUndefined(patch[key]);
+          }
         }
       }
 
       const path = `restaurants/${restaurantId}`;
       try {
         await updateDoc(doc(db, 'restaurants', restaurantId), updatePayload);
+
+        // Super Admin can update isolated PII restaurantEmail & adminEmail + email access grants
+        if (isSuper && ('restaurantEmail' in patch || 'adminEmail' in patch)) {
+          const nextRestroEmail =
+            'restaurantEmail' in patch
+              ? normalizeEmail(patch.restaurantEmail)
+              : normalizeEmail(existing.restaurantEmail);
+          const nextAdminEmail =
+            'adminEmail' in patch
+              ? normalizeEmail(patch.adminEmail)
+              : normalizeEmail(existing.adminEmail);
+
+          if (nextRestroEmail && !isValidEmail(nextRestroEmail)) {
+            throw new Error('Please enter a valid Restaurant Email address.');
+          }
+          if (nextAdminEmail && !isValidEmail(nextAdminEmail)) {
+            throw new Error('Please enter a valid Restaurant Admin Email address.');
+          }
+
+          const privRef = doc(db, 'restaurants', restaurantId, 'private', 'settings');
+          const privSnap = await getDoc(privRef);
+          if (privSnap.exists()) {
+            await updateDoc(privRef, {
+              restaurantEmail: nextRestroEmail,
+              adminEmail: nextAdminEmail,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(privRef, {
+              restaurantId,
+              restaurantEmail: nextRestroEmail,
+              adminEmail: nextAdminEmail,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          await syncRestaurantAdminGrant({
+            restaurantId,
+            restaurantName: updated.name,
+            newAdminEmail: nextAdminEmail,
+            previousAdminEmail: existing.adminEmail,
+          });
+
+          updated.restaurantEmail = nextRestroEmail || undefined;
+          updated.adminEmail = nextAdminEmail || undefined;
+        }
       } catch (error) {
+        if (error instanceof Error && (error.message.includes('valid') || error.message.includes('http'))) {
+          throw error;
+        }
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
       return updated;
     },
-    [ensureRestaurantPersisted]
+    [ensureRestaurantPersisted, syncRestaurantAdminGrant]
   );
 
   const addDish = useCallback(
@@ -1250,6 +1934,8 @@ export function useLiveOrders(options?: {
   return {
     restaurants,
     orders,
+    adminEmailGrants,
+    pendingEmailLinkInfo,
     isLoading,
     isConnected,
     isStaticMode: false,
@@ -1257,8 +1943,17 @@ export function useLiveOrders(options?: {
     authStatus,
     authStatusLoaded: authReady,
     refreshAuthStatus,
+    signInWithEmailPassword,
+    verifyCurrentEmailAndContinue,
+    resendVerificationEmail,
+    sendPasswordReset,
+    sendEmailOtpLink,
+    completeEmailOtpSignIn,
+    clearPendingEmailLink,
     signInWithGoogle,
     logout,
+    addAdminEmailGrant,
+    removeAdminEmailGrant,
     lookupOrdersByPhone,
     createOrder,
     updateOrderStatus,

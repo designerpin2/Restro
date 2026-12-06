@@ -11,7 +11,43 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_API_KEY = firebaseConfig.apiKey;
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'designerpin2@gmail.com';
+export const LIVE_APP_URL = 'https://restro-pink-chi.vercel.app';
+
+export function sanitizeHttpUrl(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function getRestaurantPublicUrl(customUrl: string | undefined, restaurantId: string): string {
+  const safeCustom = sanitizeHttpUrl(customUrl);
+  if (safeCustom) return safeCustom;
+  return `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(restaurantId)}`;
+}
+
+export function getRestaurantLoginUrl(customUrl: string | undefined, restaurantId: string): string {
+  const base = getRestaurantPublicUrl(customUrl, restaurantId);
+  try {
+    const parsed = new URL(base);
+    if (!parsed.searchParams.get('restaurant')) {
+      parsed.searchParams.set('restaurant', restaurantId);
+    }
+    parsed.searchParams.set('portal', 'restro-admin');
+    return parsed.toString();
+  } catch {
+    return `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(restaurantId)}&portal=restro-admin`;
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
