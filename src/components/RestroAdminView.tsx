@@ -12,11 +12,13 @@ import {
   Receipt,
   UtensilsCrossed,
   IndianRupee,
+  BarChart3,
 } from 'lucide-react';
 import { DISH_IMAGE_PRESETS } from '../data/menu';
 import { formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
 import { QrPitchStudio } from './QrPitchStudio';
+import { SalesReportPanel } from './SalesReportPanel';
 import type { AddDishInput } from '../hooks/useLiveOrders';
 import type {
   ExpenseCategory,
@@ -29,12 +31,13 @@ import type {
   VenueSettings,
 } from '../types/order';
 
-type AdminSubTab = 'pnl' | 'menu' | 'orders' | 'qr';
+type AdminSubTab = 'pnl' | 'reports' | 'menu' | 'orders' | 'qr';
 
 interface RestroAdminViewProps {
   restaurants: Restaurant[];
   activeRestaurant: Restaurant;
   orders: Order[];
+  canSwitchOutlets?: boolean;
   onSelectRestaurant: (restaurantId: string) => void;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
   onAddDish: (restaurantId: string, input: AddDishInput) => Promise<Restaurant>;
@@ -65,6 +68,7 @@ export function RestroAdminView({
   restaurants,
   activeRestaurant,
   orders,
+  canSwitchOutlets = false,
   onSelectRestaurant,
   onUpdateRestaurant,
   onAddDish,
@@ -107,32 +111,46 @@ export function RestroAdminView({
     [orders, activeRestaurant.id]
   );
 
+  const todayOrders = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return restaurantOrders.filter((o) => new Date(o.createdAt).getTime() >= start.getTime());
+  }, [restaurantOrders]);
+
+  const todayExpenses = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return activeRestaurant.expenses.filter(
+      (e) => new Date(e.createdAt).getTime() >= start.getTime()
+    );
+  }, [activeRestaurant.expenses]);
+
   // P&L calculations for the day
   const pnl = useMemo(() => {
-    const grossRevenue = restaurantOrders.reduce((sum, o) => sum + o.total, 0);
-    const dishCostOfGoods = restaurantOrders.reduce(
+    const grossRevenue = todayOrders.reduce((sum, o) => sum + o.total, 0);
+    const dishCostOfGoods = todayOrders.reduce(
       (sum, o) => sum + (o.estimatedCost || Math.round(o.total * 0.4)),
       0
     );
-    const operatingExpenses = activeRestaurant.expenses.reduce((sum, e) => sum + e.amount, 0);
+    const operatingExpenses = todayExpenses.reduce((sum, e) => sum + e.amount, 0);
     const totalCosts = dishCostOfGoods + operatingExpenses;
     const netProfit = grossRevenue - totalCosts;
     const marginPct = grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 100) : 0;
     const avgOrderValue =
-      restaurantOrders.length > 0 ? Math.round(grossRevenue / restaurantOrders.length) : 0;
+      todayOrders.length > 0 ? Math.round(grossRevenue / todayOrders.length) : 0;
 
-    const upiSales = restaurantOrders
+    const upiSales = todayOrders
       .filter((o) => o.paymentMethod === 'upi')
       .reduce((s, o) => s + o.total, 0);
-    const cardSales = restaurantOrders
+    const cardSales = todayOrders
       .filter((o) => o.paymentMethod === 'card')
       .reduce((s, o) => s + o.total, 0);
-    const counterSales = restaurantOrders
+    const counterSales = todayOrders
       .filter((o) => o.paymentMethod === 'counter')
       .reduce((s, o) => s + o.total, 0);
 
     const dishSalesMap = new Map<string, { name: string; qty: number; revenue: number; isVeg: boolean }>();
-    restaurantOrders.forEach((o) => {
+    todayOrders.forEach((o) => {
       o.items.forEach((item) => {
         const prev = dishSalesMap.get(item.name) ?? {
           name: item.name,
@@ -162,7 +180,7 @@ export function RestroAdminView({
       counterSales,
       topDishes,
     };
-  }, [restaurantOrders, activeRestaurant.expenses]);
+  }, [todayOrders, todayExpenses]);
 
   const filteredMenu = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
@@ -312,23 +330,25 @@ export function RestroAdminView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <label htmlFor="restro-admin-select" className="text-xs font-medium text-[#575752]">
-              Active Outlet
-            </label>
-            <select
-              id="restro-admin-select"
-              value={activeRestaurant.id}
-              onChange={(e) => onSelectRestaurant(e.target.value)}
-              className="min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm font-semibold text-[#141413] focus:border-[#166534] focus:outline-none"
-            >
-              {restaurants.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {canSwitchOutlets && restaurants.length > 1 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="restro-admin-select" className="text-xs font-medium text-[#575752]">
+                Active Outlet
+              </label>
+              <select
+                id="restro-admin-select"
+                value={activeRestaurant.id}
+                onChange={(e) => onSelectRestaurant(e.target.value)}
+                className="min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm font-semibold text-[#141413] focus:border-[#166534] focus:outline-none"
+              >
+                {restaurants.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <button
             type="button"
@@ -336,7 +356,7 @@ export function RestroAdminView({
             className="min-h-[42px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-xs font-semibold text-[#141413] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            Export Day CSV
+            Export All CSV
           </button>
         </div>
       </div>
@@ -346,6 +366,7 @@ export function RestroAdminView({
         {(
           [
             { id: 'pnl', label: 'Daily P&L', icon: IndianRupee },
+            { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
             { id: 'menu', label: `Menu (${activeRestaurant.menu.length})`, icon: UtensilsCrossed },
             { id: 'orders', label: `Order History (${restaurantOrders.length})`, icon: Receipt },
             { id: 'qr', label: 'QR Stickers', icon: QrCode },
@@ -380,7 +401,7 @@ export function RestroAdminView({
                 {formatMoney(pnl.grossRevenue, currency)}
               </p>
               <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
-                {restaurantOrders.length} orders · Avg {formatMoney(pnl.avgOrderValue, currency)}
+                {todayOrders.length} orders today · Avg {formatMoney(pnl.avgOrderValue, currency)}
               </p>
             </div>
 
@@ -400,7 +421,7 @@ export function RestroAdminView({
                 {formatMoney(pnl.operatingExpenses, currency)}
               </p>
               <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
-                {activeRestaurant.expenses.length} entries logged today
+                {todayExpenses.length} entries logged today
               </p>
             </div>
 
@@ -588,6 +609,19 @@ export function RestroAdminView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── SUB-TAB 1B: MULTI-PERIOD SALES REPORTS & CUSTOMER HISTORY ──── */}
+      {subTab === 'reports' && (
+        <SalesReportPanel
+          title={`${activeRestaurant.name} Sales Report`}
+          subtitle="Day, Week, Month, Quarter, and Year-wise revenue, net profit, and customer history"
+          orders={restaurantOrders}
+          expenses={activeRestaurant.expenses}
+          currencySymbol={currency}
+          showRestaurantColumn={false}
+          exportFilePrefix={activeRestaurant.id}
+        />
       )}
 
       {/* ── SUB-TAB 2: MENU BUILDER (ADD / EDIT / STOCK TOGGLE) ────────── */}

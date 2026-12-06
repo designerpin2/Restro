@@ -2,14 +2,13 @@ import express from 'express';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
-import {
-  SECOND_RESTAURANT_MENU_ITEMS,
-  SWAD41_MENU_ITEMS,
-  buildStandardModifiers,
-} from './src/data/menu.ts';
+import { buildStandardModifiers } from './src/data/menu.ts';
+import { createSeedPlatformState } from './src/data/seedData.ts';
 import type {
+  AuthRole,
   CartItem,
   CustomerPing,
   DailyExpense,
@@ -32,370 +31,156 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'swad41-platform.json');
+const DATA_FILE = path.join(DATA_DIR, 'swad41-platform-v2.json');
+const AUTH_FILE = path.join(DATA_DIR, 'swad41-auth.json');
 
-function createSeedState(): LiveAppState {
-  const now = Date.now();
-  const swadId = 'swad-41';
-  const streetId = 'delhi-tawa-express';
+// Session signing secret: uses env var if set, otherwise ephemeral random secret per boot
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim()) ||
+  crypto.randomBytes(32).toString('hex');
 
-  const restaurants: Restaurant[] = [
-    {
-      id: swadId,
-      name: 'Swad 41',
-      subtitle: 'Taste That Stays With You · Pure Eggs. Pure Goodness.',
-      venueMode: 'hybrid',
-      currencySymbol: '₹',
-      taxRate: 0,
-      estimatedPrepMinutes: 10,
-      address:
-        'E2/1A, Mangal Bazar Chowk, Near Lucky Garden, Shiv Ram Park, Nangloi, New Delhi - 110041',
-      phoneNumbers: ['8368256768', '9891864766', '7428502065'],
-      isActive: true,
-      createdAt: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
-      menu: SWAD41_MENU_ITEMS,
-      expenses: [
-        {
-          id: 'exp-swad-1',
-          restaurantId: swadId,
-          category: 'Raw Ingredients',
-          description: 'Farm eggs crate, Amul butter, paneer & vegetables',
-          amount: 1450,
-          createdAt: new Date(now - 5 * 60 * 60 * 1000).toISOString(),
-        },
-        {
-          id: 'exp-swad-2',
-          restaurantId: swadId,
-          category: 'Gas & Utilities',
-          description: 'Commercial LPG cylinder share & electricity',
-          amount: 420,
-          createdAt: new Date(now - 4 * 60 * 60 * 1000).toISOString(),
-        },
-        {
-          id: 'exp-swad-3',
-          restaurantId: swadId,
-          category: 'Packaging',
-          description: 'Foil rolls, takeaway boxes & paper bags',
-          amount: 280,
-          createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
-        },
-      ],
-    },
-    {
-      id: streetId,
-      name: 'Delhi Tawa Express',
-      subtitle: 'Fast Street Rolls, Pav Bhaji & Burgers · Counter Queue',
-      venueMode: 'street_counter',
-      currencySymbol: '₹',
-      taxRate: 0,
-      estimatedPrepMinutes: 9,
-      address: 'Shop 14, Main Market Road, Rajouri Garden, New Delhi - 110027',
-      phoneNumbers: ['9811044221'],
-      isActive: true,
-      createdAt: new Date(now - 12 * 60 * 60 * 1000).toISOString(),
-      menu: SECOND_RESTAURANT_MENU_ITEMS,
-      expenses: [
-        {
-          id: 'exp-street-1',
-          restaurantId: streetId,
-          category: 'Raw Ingredients',
-          description: 'Fresh pav, paneer, chicken & chutneys',
-          amount: 950,
-          createdAt: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
-        },
-      ],
-    },
-  ];
+interface StoredAuthRecord {
+  restroAdminHash?: string;
+  superAdminHash?: string;
+}
 
-  const orders: Order[] = [
-    {
-      id: 'ord-seed-101',
-      restaurantId: swadId,
-      restaurantName: 'Swad 41',
-      tokenNumber: 101,
-      status: 'completed',
-      fulfillmentType: 'dine_in',
-      tableNumber: '2',
-      customerName: 'Vikram Singh',
-      customerPhone: '+91 98102 61234',
-      paymentMethod: 'upi',
-      paymentStatus: 'paid',
-      items: [
-        {
-          cartItemId: 'seed-101-1',
-          menuItemId: 'paneer-tikka-masala-omelette',
-          name: 'Paneer Tikka Masala Omelette',
-          basePrice: 220,
-          unitPrice: 240,
-          unitCost: 98,
-          prepMinutes: 12,
-          isVeg: false,
-          quantity: 2,
-          selectedModifiers: [
-            {
-              groupId: 'cooking-medium',
-              groupName: 'Cooking Style',
-              optionId: 'desi-ghee',
-              optionLabel: 'Prepared in Pure Desi Ghee',
-              priceDelta: 20,
-            },
-          ],
-          specialInstructions: '',
-        },
-        {
-          cartItemId: 'seed-101-2',
-          menuItemId: 'double-cheese-kulcha-omelette',
-          name: 'Double Cheese Kulcha Omelette',
-          basePrice: 249,
-          unitPrice: 249,
-          unitCost: 102,
-          prepMinutes: 12,
-          isVeg: false,
-          quantity: 2,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-      ],
-      estimatedMinutes: 16,
-      subtotal: 978,
-      tax: 0,
-      total: 978,
-      estimatedCost: 400,
-      createdAt: new Date(now - 95 * 60 * 1000).toISOString(),
-      preparingAt: new Date(now - 92 * 60 * 1000).toISOString(),
-      readyAt: new Date(now - 80 * 60 * 1000).toISOString(),
-      completedAt: new Date(now - 78 * 60 * 1000).toISOString(),
-      pings: [],
-    },
-    {
-      id: 'ord-seed-102',
-      restaurantId: swadId,
-      restaurantName: 'Swad 41',
-      tokenNumber: 102,
-      status: 'completed',
-      fulfillmentType: 'takeaway',
-      customerName: 'Neha Gupta',
-      customerPhone: '+91 98114 78910',
-      paymentMethod: 'upi',
-      paymentStatus: 'paid',
-      items: [
-        {
-          cartItemId: 'seed-102-1',
-          menuItemId: 'jumbo-cheesy-omelette',
-          name: 'Jumbo Cheesy Omelette',
-          basePrice: 150,
-          unitPrice: 150,
-          unitCost: 60,
-          prepMinutes: 9,
-          isVeg: false,
-          quantity: 3,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-        {
-          cartItemId: 'seed-102-2',
-          menuItemId: 'creamy-masala-soya-chaap-egg-roll',
-          name: 'Creamy Masala Soya Chaap Egg Roll',
-          basePrice: 130,
-          unitPrice: 130,
-          unitCost: 54,
-          prepMinutes: 11,
-          isVeg: false,
-          quantity: 2,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-        {
-          cartItemId: 'seed-102-3',
-          menuItemId: 'addon-bread-2pcs',
-          name: 'Bread (2 pcs)',
-          basePrice: 10,
-          unitPrice: 10,
-          unitCost: 4,
-          prepMinutes: 2,
-          isVeg: true,
-          quantity: 4,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-      ],
-      estimatedMinutes: 15,
-      subtotal: 750,
-      tax: 0,
-      total: 750,
-      estimatedCost: 304,
-      createdAt: new Date(now - 45 * 60 * 1000).toISOString(),
-      preparingAt: new Date(now - 42 * 60 * 1000).toISOString(),
-      readyAt: new Date(now - 31 * 60 * 1000).toISOString(),
-      completedAt: new Date(now - 29 * 60 * 1000).toISOString(),
-      pings: [],
-    },
-    {
-      id: 'ord-seed-103',
-      restaurantId: swadId,
-      restaurantName: 'Swad 41',
-      tokenNumber: 103,
-      status: 'preparing',
-      fulfillmentType: 'dine_in',
-      tableNumber: '3',
-      customerName: 'Rahul Sharma',
-      customerPhone: '+91 98110 45231',
-      paymentMethod: 'upi',
-      paymentStatus: 'paid',
-      items: [
-        {
-          cartItemId: 'seed-103-1',
-          menuItemId: 'butter-kulcha-omelette',
-          name: 'Butter Kulcha Omelette',
-          basePrice: 140,
-          unitPrice: 160,
-          unitCost: 64,
-          prepMinutes: 9,
-          isVeg: false,
-          quantity: 2,
-          selectedModifiers: [
-            {
-              groupId: 'cooking-medium',
-              groupName: 'Cooking Style',
-              optionId: 'desi-ghee',
-              optionLabel: 'Prepared in Pure Desi Ghee',
-              priceDelta: 20,
-            },
-          ],
-          specialInstructions: 'Extra crispy kulcha',
-        },
-        {
-          cartItemId: 'seed-103-2',
-          menuItemId: 'butter-masala-bhurji',
-          name: 'Butter Masala Bhurji',
-          basePrice: 110,
-          unitPrice: 110,
-          unitCost: 42,
-          prepMinutes: 8,
-          isVeg: false,
-          quantity: 1,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-      ],
-      estimatedMinutes: 11,
-      subtotal: 430,
-      tax: 0,
-      total: 430,
-      estimatedCost: 170,
-      createdAt: new Date(now - 5 * 60 * 1000).toISOString(),
-      preparingAt: new Date(now - 3 * 60 * 1000).toISOString(),
-      pings: [],
-    },
-    {
-      id: 'ord-seed-104',
-      restaurantId: swadId,
-      restaurantName: 'Swad 41',
-      tokenNumber: 104,
-      status: 'placed',
-      fulfillmentType: 'street_queue',
-      customerName: 'Ananya Verma',
-      customerPhone: '+91 98712 33094',
-      paymentMethod: 'counter',
-      paymentStatus: 'pay_at_counter',
-      items: [
-        {
-          cartItemId: 'seed-104-1',
-          menuItemId: 'double-egg-noodle-roll',
-          name: 'Double Egg Noodle Roll',
-          basePrice: 70,
-          unitPrice: 70,
-          unitCost: 28,
-          prepMinutes: 8,
-          isVeg: false,
-          quantity: 2,
-          selectedModifiers: [
-            {
-              groupId: 'spice-level',
-              groupName: 'Spicy Level',
-              optionId: 'spicy',
-              optionLabel: 'Extra Spicy',
-              priceDelta: 0,
-            },
-          ],
-          specialInstructions: 'Pack mint mayo separately',
-        },
-        {
-          cartItemId: 'seed-104-2',
-          menuItemId: 'addon-mint-mayonese',
-          name: 'Mint Mayonnaise',
-          basePrice: 20,
-          unitPrice: 20,
-          unitCost: 6,
-          prepMinutes: 1,
-          isVeg: true,
-          quantity: 1,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-      ],
-      estimatedMinutes: 10,
-      subtotal: 160,
-      tax: 0,
-      total: 160,
-      estimatedCost: 62,
-      createdAt: new Date(now - 2 * 60 * 1000).toISOString(),
-      pings: [],
-    },
-    {
-      id: 'ord-seed-105',
-      restaurantId: streetId,
-      restaurantName: 'Delhi Tawa Express',
-      tokenNumber: 105,
-      status: 'preparing',
-      fulfillmentType: 'street_queue',
-      customerName: 'Karan Malhotra',
-      customerPhone: '+91 98991 22015',
-      paymentMethod: 'upi',
-      paymentStatus: 'paid',
-      items: [
-        {
-          cartItemId: 'seed-105-1',
-          menuItemId: 'paneer-tikka-kathi-roll',
-          name: 'Paneer Tikka Kathi Roll',
-          basePrice: 150,
-          unitPrice: 150,
-          unitCost: 58,
-          prepMinutes: 8,
-          isVeg: true,
-          quantity: 2,
-          selectedModifiers: [],
-          specialInstructions: '',
-        },
-        {
-          cartItemId: 'seed-105-2',
-          menuItemId: 'butter-pav-bhaji',
-          name: 'Mumbai Butter Pav Bhaji',
-          basePrice: 130,
-          unitPrice: 130,
-          unitCost: 48,
-          prepMinutes: 9,
-          isVeg: true,
-          quantity: 1,
-          selectedModifiers: [],
-          specialInstructions: 'Extra butter',
-        },
-      ],
-      estimatedMinutes: 11,
-      subtotal: 430,
-      tax: 0,
-      total: 430,
-      estimatedCost: 164,
-      createdAt: new Date(now - 6 * 60 * 1000).toISOString(),
-      preparingAt: new Date(now - 4 * 60 * 1000).toISOString(),
-      pings: [],
-    },
-  ];
+interface TokenPayload {
+  role: AuthRole;
+  restaurantId?: string;
+  displayName: string;
+  exp: number;
+}
 
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
+function loadAuthRecord(): StoredAuthRecord {
+  try {
+    if (fs.existsSync(AUTH_FILE)) {
+      const raw = fs.readFileSync(AUTH_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as StoredAuthRecord;
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not load auth record, starting fresh:', err);
+  }
+  return {};
+}
+
+let authRecord: StoredAuthRecord = loadAuthRecord();
+
+function persistAuthRecord(): void {
+  try {
+    ensureDataDir();
+    fs.writeFileSync(AUTH_FILE, JSON.stringify(authRecord, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to persist auth record:', err);
+  }
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasswordHash(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const aHash = crypto.createHash('sha256').update(a).digest();
+  const bHash = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(aHash, bHash);
+}
+
+function getEnvPassword(role: AuthRole): string | null {
+  const val =
+    role === 'super_admin'
+      ? process.env.SUPER_ADMIN_PASSWORD
+      : process.env.RESTRO_ADMIN_PASSWORD;
+  const trimmed = typeof val === 'string' ? val.trim() : '';
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function isRoleConfigured(role: AuthRole): boolean {
+  if (getEnvPassword(role)) return true;
+  return role === 'super_admin'
+    ? Boolean(authRecord.superAdminHash)
+    : Boolean(authRecord.restroAdminHash);
+}
+
+function verifyRolePassword(role: AuthRole, candidate: string): boolean {
+  const envPass = getEnvPassword(role);
+  if (envPass) {
+    return constantTimeEquals(candidate, envPass);
+  }
+  const stored = role === 'super_admin' ? authRecord.superAdminHash : authRecord.restroAdminHash;
+  if (!stored) return false;
+  return verifyPasswordHash(candidate, stored);
+}
+
+function signSessionToken(payload: Omit<TokenPayload, 'exp'>): string {
+  const full: TokenPayload = {
+    ...payload,
+    exp: Date.now() + 12 * 60 * 60 * 1000, // 12 hours
+  };
+  const body = Buffer.from(JSON.stringify(full)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifySessionToken(token: string | undefined): TokenPayload | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  if (!constantTimeEquals(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8')) as TokenPayload;
+    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    if (parsed.role !== 'restro_admin' && parsed.role !== 'super_admin') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerSession(req: express.Request): TokenPayload | null {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return null;
+  return verifySessionToken(header.slice(7).trim());
+}
+
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return '••••';
+  return `••••••${digits.slice(-4)}`;
+}
+
+function sanitizeStateForPublic(state: LiveAppState): LiveAppState {
   return {
-    restaurants,
-    orders,
-    nextTokenNumber: 106,
+    ...state,
+    orders: state.orders.map((ord) => ({
+      ...ord,
+      customerPhone: maskPhone(ord.customerPhone),
+    })),
   };
 }
 
@@ -411,16 +196,14 @@ function loadState(): LiveAppState {
   } catch (err) {
     console.warn('Could not load saved platform state, initializing defaults:', err);
   }
-  return createSeedState();
+  return createSeedPlatformState();
 }
 
 let appState: LiveAppState = loadState();
 
 function persistState(): void {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
+    ensureDataDir();
     fs.writeFileSync(DATA_FILE, JSON.stringify(appState, null, 2), 'utf-8');
   } catch (err) {
     console.error('Failed to persist platform state:', err);
@@ -465,15 +248,67 @@ function computeEstimatedMinutes(items: CartItem[], fallback: number): number {
   return Math.max(4, maxItem + overhead);
 }
 
+function sanitizeImageUrl(raw: unknown): string {
+  const str = String(raw ?? '').trim();
+  if (str.startsWith('/assets/')) return str;
+  if (str.startsWith('https://')) return str;
+  return '/assets/dishes/special.jpg';
+}
+
+function requireAdminAccess(
+  req: express.Request,
+  res: express.Response,
+  options: { allowedRoles: AuthRole[]; restaurantId?: string }
+): TokenPayload | null {
+  const session = extractBearerSession(req);
+  if (!session) {
+    res.status(401).json({ error: 'Authentication required. Please log in.' });
+    return null;
+  }
+  if (!options.allowedRoles.includes(session.role)) {
+    res.status(403).json({ error: 'Insufficient permissions for this action.' });
+    return null;
+  }
+  if (
+    session.role === 'restro_admin' &&
+    options.restaurantId &&
+    session.restaurantId &&
+    session.restaurantId !== options.restaurantId
+  ) {
+    res.status(403).json({ error: 'You can only manage your assigned restaurant.' });
+    return null;
+  }
+  return session;
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
   function broadcast(event: ServerWsEvent) {
-    const payload = JSON.stringify(event);
+    const publicEvent: ServerWsEvent =
+      event.type === 'order:created' || event.type === 'order:updated'
+        ? {
+            ...event,
+            payload: { ...event.payload, customerPhone: maskPhone(event.payload.customerPhone) },
+          }
+        : event.type === 'order:pinged'
+          ? {
+              ...event,
+              payload: {
+                ...event.payload,
+                order: {
+                  ...event.payload.order,
+                  customerPhone: maskPhone(event.payload.order.customerPhone),
+                },
+              },
+            }
+          : event;
+
+    const payload = JSON.stringify(publicEvent);
     wss.clients.forEach((client) => {
       if (client.readyState === WebSocket.OPEN) {
         client.send(payload);
@@ -484,24 +319,181 @@ async function startServer() {
   wss.on('connection', (ws) => {
     const initEvent: ServerWsEvent = {
       type: 'state:init',
-      payload: appState,
+      payload: sanitizeStateForPublic(appState),
     };
     ws.send(JSON.stringify(initEvent));
   });
 
-  // ── Platform State ─────────────────────────────────────────────────────
-  app.get('/api/state', (_req, res) => {
-    res.json(appState);
+  // ── Auth Status, First-Run Claim, Login & Session Verification ─────────
+  app.get('/api/auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      restroAdminConfigured: isRoleConfigured('restro_admin'),
+      superAdminConfigured: isRoleConfigured('super_admin'),
+      usingLocalFallback: false,
+    });
   });
 
-  // ── Super Admin: Add & Manage Restaurants ──────────────────────────────
+  app.post('/api/auth/claim', (req, res) => {
+    const body = req.body as {
+      role?: AuthRole;
+      password?: string;
+      restaurantId?: string;
+    };
+
+    const role: AuthRole | null =
+      body.role === 'restro_admin' || body.role === 'super_admin' ? body.role : null;
+    if (!role) {
+      res.status(400).json({ error: 'Valid admin role is required.' });
+      return;
+    }
+
+    if (isRoleConfigured(role)) {
+      res.status(409).json({
+        error: 'This admin portal already has a password configured. Please sign in instead.',
+      });
+      return;
+    }
+
+    const password = String(body.password ?? '').trim();
+    if (password.length < 6) {
+      res.status(400).json({ error: 'Choose a password with at least 6 characters.' });
+      return;
+    }
+
+    if (role === 'super_admin') {
+      authRecord.superAdminHash = hashPassword(password);
+    } else {
+      authRecord.restroAdminHash = hashPassword(password);
+    }
+    persistAuthRecord();
+
+    const targetRestaurant =
+      role === 'restro_admin'
+        ? appState.restaurants.find((r) => r.id === body.restaurantId) ?? appState.restaurants[0]
+        : undefined;
+
+    const displayName =
+      role === 'super_admin'
+        ? 'Super Admin'
+        : `${targetRestaurant?.name ?? 'Restaurant'} Admin`;
+
+    const token = signSessionToken({
+      role,
+      restaurantId: targetRestaurant?.id,
+      displayName,
+    });
+
+    res.status(201).json({
+      token,
+      role,
+      restaurantId: targetRestaurant?.id,
+      displayName,
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const body = req.body as {
+      role?: AuthRole;
+      password?: string;
+      restaurantId?: string;
+    };
+
+    const role: AuthRole | null =
+      body.role === 'restro_admin' || body.role === 'super_admin' ? body.role : null;
+    if (!role) {
+      res.status(400).json({ error: 'Valid admin role is required.' });
+      return;
+    }
+
+    if (!isRoleConfigured(role)) {
+      res.status(400).json({ error: 'Password not set up yet. Complete first-time setup first.' });
+      return;
+    }
+
+    const password = String(body.password ?? '').trim();
+    if (!password || !verifyRolePassword(role, password)) {
+      res.status(401).json({ error: 'Incorrect password. Please try again.' });
+      return;
+    }
+
+    const targetRestaurant =
+      role === 'restro_admin'
+        ? appState.restaurants.find((r) => r.id === body.restaurantId) ?? appState.restaurants[0]
+        : undefined;
+
+    const displayName =
+      role === 'super_admin'
+        ? 'Super Admin'
+        : `${targetRestaurant?.name ?? 'Restaurant'} Admin`;
+
+    const token = signSessionToken({
+      role,
+      restaurantId: targetRestaurant?.id,
+      displayName,
+    });
+
+    res.json({
+      token,
+      role,
+      restaurantId: targetRestaurant?.id,
+      displayName,
+    });
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const session = extractBearerSession(req);
+    if (!session) {
+      res.status(401).json({ error: 'Not signed in.' });
+      return;
+    }
+    res.json({
+      role: session.role,
+      restaurantId: session.restaurantId,
+      displayName: session.displayName,
+    });
+  });
+
+  // ── Platform State (masked phones for public, full phones for signed-in admins) ──
+  app.get('/api/state', (req, res) => {
+    const session = extractBearerSession(req);
+    if (session) {
+      res.json(appState);
+      return;
+    }
+    res.json(sanitizeStateForPublic(appState));
+  });
+
+  // ── Customer Order History Lookup by Phone ─────────────────────────────
+  app.get('/api/orders/history', (req, res) => {
+    const rawPhone = String(req.query.phone ?? '').replace(/\D/g, '');
+    if (rawPhone.length < 7) {
+      res.status(400).json({ error: 'Enter at least 7 digits of your phone number.' });
+      return;
+    }
+    const last10 = rawPhone.slice(-10);
+    const matching = appState.orders.filter((ord) => {
+      const normalized = ord.customerPhone.replace(/\D/g, '');
+      return normalized.endsWith(last10) || normalized.includes(rawPhone);
+    });
+    res.json({ orders: matching });
+  });
+
+  // ── Super Admin: Add Restaurants ───────────────────────────────────────
   app.post('/api/restaurants', (req, res) => {
+    const session = requireAdminAccess(req, res, { allowedRoles: ['super_admin'] });
+    if (!session) return;
+
     const body = req.body as {
       name?: string;
       subtitle?: string;
       venueMode?: VenueMode;
       address?: string;
       phone?: string;
+      ownerName?: string;
+      ownerPhone?: string;
+      chefName?: string;
+      chefSpecialty?: string;
       estimatedPrepMinutes?: number;
       taxRate?: number;
     };
@@ -512,6 +504,7 @@ async function startServer() {
       return;
     }
 
+    const phone = String(body.phone ?? '').trim().slice(0, 20);
     const newRestaurant: Restaurant = {
       id: slugify(name),
       name: name.slice(0, 80),
@@ -531,7 +524,14 @@ async function startServer() {
           ? Math.round(body.estimatedPrepMinutes)
           : 10,
       address: String(body.address ?? '').trim().slice(0, 180) || 'New Delhi, India',
-      phoneNumbers: body.phone ? [String(body.phone).trim().slice(0, 20)] : [],
+      phoneNumbers: phone ? [phone] : [],
+      ownerName: String(body.ownerName ?? '').trim().slice(0, 80) || 'Outlet Owner',
+      ownerPhone: String(body.ownerPhone ?? phone).trim().slice(0, 24) || '—',
+      chefName: String(body.chefName ?? '').trim().slice(0, 80) || 'Head Kitchen Chef',
+      chefSpecialty:
+        String(body.chefSpecialty ?? '').trim().slice(0, 140) ||
+        'Fresh Indian Tawa & Street Kitchen Specialist',
+      kitchenHygieneNote: 'Open Hygienic Kitchen · Prepared Fresh on Order',
       isActive: true,
       createdAt: new Date().toISOString(),
       menu: [],
@@ -545,6 +545,12 @@ async function startServer() {
   });
 
   app.patch('/api/restaurants/:restaurantId', (req, res) => {
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: req.params.restaurantId,
+    });
+    if (!session) return;
+
     const idx = appState.restaurants.findIndex((r) => r.id === req.params.restaurantId);
     if (idx === -1) {
       res.status(404).json({ error: 'Restaurant not found.' });
@@ -569,6 +575,30 @@ async function startServer() {
           : existing.venueMode,
       address:
         typeof body.address === 'string' ? body.address.trim().slice(0, 180) : existing.address,
+      ownerName:
+        typeof body.ownerName === 'string' && body.ownerName.trim()
+          ? body.ownerName.trim().slice(0, 80)
+          : existing.ownerName,
+      ownerPhone:
+        typeof body.ownerPhone === 'string' && body.ownerPhone.trim()
+          ? body.ownerPhone.trim().slice(0, 24)
+          : existing.ownerPhone,
+      headOfChefName:
+        typeof body.headOfChefName === 'string' && body.headOfChefName.trim()
+          ? body.headOfChefName.trim().slice(0, 80)
+          : existing.headOfChefName,
+      chefName:
+        typeof body.chefName === 'string' && body.chefName.trim()
+          ? body.chefName.trim().slice(0, 80)
+          : existing.chefName,
+      chefSpecialty:
+        typeof body.chefSpecialty === 'string' && body.chefSpecialty.trim()
+          ? body.chefSpecialty.trim().slice(0, 140)
+          : existing.chefSpecialty,
+      kitchenHygieneNote:
+        typeof body.kitchenHygieneNote === 'string' && body.kitchenHygieneNote.trim()
+          ? body.kitchenHygieneNote.trim().slice(0, 140)
+          : existing.kitchenHygieneNote,
       estimatedPrepMinutes:
         typeof body.estimatedPrepMinutes === 'number' &&
         body.estimatedPrepMinutes >= 2 &&
@@ -586,6 +616,12 @@ async function startServer() {
 
   // ── Restro Admin / Super Admin: Menu Management ────────────────────────
   app.post('/api/restaurants/:restaurantId/menu', (req, res) => {
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: req.params.restaurantId,
+    });
+    if (!session) return;
+
     const idx = appState.restaurants.findIndex((r) => r.id === req.params.restaurantId);
     if (idx === -1) {
       res.status(404).json({ error: 'Restaurant not found.' });
@@ -641,7 +677,7 @@ async function startServer() {
       spiceLevel,
       isVeg: Boolean(body.isVeg),
       isAvailable: true,
-      image: String(body.image ?? '').trim() || '/assets/dishes/special.jpg',
+      image: sanitizeImageUrl(body.image),
       modifiers: buildStandardModifiers(spiceLevel, Boolean(body.includeDesiGheeOption)),
     };
 
@@ -658,6 +694,12 @@ async function startServer() {
   });
 
   app.patch('/api/restaurants/:restaurantId/menu/:itemId', (req, res) => {
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: req.params.restaurantId,
+    });
+    if (!session) return;
+
     const rIdx = appState.restaurants.findIndex((r) => r.id === req.params.restaurantId);
     if (rIdx === -1) {
       res.status(404).json({ error: 'Restaurant not found.' });
@@ -705,6 +747,12 @@ async function startServer() {
   });
 
   app.delete('/api/restaurants/:restaurantId/menu/:itemId', (req, res) => {
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: req.params.restaurantId,
+    });
+    if (!session) return;
+
     const rIdx = appState.restaurants.findIndex((r) => r.id === req.params.restaurantId);
     if (rIdx === -1) {
       res.status(404).json({ error: 'Restaurant not found.' });
@@ -723,6 +771,12 @@ async function startServer() {
 
   // ── Restro Admin: Daily Expenses for P&L ───────────────────────────────
   app.post('/api/restaurants/:restaurantId/expenses', (req, res) => {
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: req.params.restaurantId,
+    });
+    if (!session) return;
+
     const rIdx = appState.restaurants.findIndex((r) => r.id === req.params.restaurantId);
     if (rIdx === -1) {
       res.status(404).json({ error: 'Restaurant not found.' });
@@ -776,6 +830,12 @@ async function startServer() {
   });
 
   app.delete('/api/restaurants/:restaurantId/expenses/:expenseId', (req, res) => {
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: req.params.restaurantId,
+    });
+    if (!session) return;
+
     const rIdx = appState.restaurants.findIndex((r) => r.id === req.params.restaurantId);
     if (rIdx === -1) {
       res.status(404).json({ error: 'Restaurant not found.' });
@@ -792,7 +852,7 @@ async function startServer() {
     res.json(updatedRestaurant);
   });
 
-  // ── Orders & Live Kitchen Sync ─────────────────────────────────────────
+  // ── Public Customer Order Placement ────────────────────────────────────
   app.post('/api/orders', (req, res) => {
     const body = req.body as {
       restaurantId?: string;
@@ -911,21 +971,15 @@ async function startServer() {
       pings: [],
     };
 
-    appState.orders = [newOrder, ...appState.orders].slice(0, 250);
+    appState.orders = [newOrder, ...appState.orders].slice(0, 500);
     persistState();
     broadcast({ type: 'order:created', payload: newOrder });
 
     res.status(201).json(newOrder);
   });
 
+  // ── Protected Kitchen Status & Customer Ping ───────────────────────────
   app.patch('/api/orders/:id/status', (req, res) => {
-    const { status } = req.body as { status?: OrderStatus };
-    const validStatuses: OrderStatus[] = ['placed', 'preparing', 'ready', 'completed'];
-    if (!status || !validStatuses.includes(status)) {
-      res.status(400).json({ error: 'Invalid status' });
-      return;
-    }
-
     const index = appState.orders.findIndex((o) => o.id === req.params.id);
     if (index === -1) {
       res.status(404).json({ error: 'Order not found' });
@@ -933,6 +987,19 @@ async function startServer() {
     }
 
     const existing = appState.orders[index];
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: existing.restaurantId,
+    });
+    if (!session) return;
+
+    const { status } = req.body as { status?: OrderStatus };
+    const validStatuses: OrderStatus[] = ['placed', 'preparing', 'ready', 'completed'];
+    if (!status || !validStatuses.includes(status)) {
+      res.status(400).json({ error: 'Invalid status' });
+      return;
+    }
+
     const nowIso = new Date().toISOString();
     const updated: Order = {
       ...existing,
@@ -968,7 +1035,6 @@ async function startServer() {
   });
 
   app.post('/api/orders/:id/ping', (req, res) => {
-    const body = req.body as { message?: string; channel?: 'screen' | 'whatsapp' | 'sms' };
     const index = appState.orders.findIndex((o) => o.id === req.params.id);
     if (index === -1) {
       res.status(404).json({ error: 'Order not found' });
@@ -976,6 +1042,13 @@ async function startServer() {
     }
 
     const existing = appState.orders[index];
+    const session = requireAdminAccess(req, res, {
+      allowedRoles: ['restro_admin', 'super_admin'],
+      restaurantId: existing.restaurantId,
+    });
+    if (!session) return;
+
+    const body = req.body as { message?: string; channel?: 'screen' | 'whatsapp' | 'sms' };
     const message =
       String(body.message ?? '').trim().slice(0, 260) || buildReadyMessage(existing);
     const channel =

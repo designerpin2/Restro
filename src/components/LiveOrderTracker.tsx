@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChefHat,
@@ -9,6 +9,9 @@ import {
   Utensils,
   ShoppingBag,
   Users,
+  Search,
+  RotateCcw,
+  History,
 } from 'lucide-react';
 import type { Order, VenueSettings } from '../types/order';
 import { formatMoney } from '../utils/format';
@@ -17,9 +20,12 @@ interface LiveOrderTrackerProps {
   orders: Order[];
   activeOrderIds: string[];
   selectedOrderId: string | null;
+  customerPhone: string;
   settings: VenueSettings;
   onSelectOrder: (orderId: string) => void;
   onOrderMore: () => void;
+  onLookupHistoryByPhone: (phone: string) => Promise<Order[]>;
+  onReorder: (order: Order) => void;
 }
 
 const STEPS = [
@@ -31,7 +37,7 @@ const STEPS = [
   {
     key: 'preparing' as const,
     label: 'Preparing',
-    desc: 'Chef & barista are making your items now',
+    desc: 'Chef is cooking your items fresh on the tawa',
   },
   {
     key: 'ready' as const,
@@ -55,35 +61,202 @@ function formatClockTime(iso?: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatOrderDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export function LiveOrderTracker({
   orders,
   activeOrderIds,
   selectedOrderId,
+  customerPhone,
   settings,
   onSelectOrder,
   onOrderMore,
+  onLookupHistoryByPhone,
+  onReorder,
 }: LiveOrderTrackerProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [lookupPhone, setLookupPhone] = useState(customerPhone);
+  const [lookedUpOrders, setLookedUpOrders] = useState<Order[]>([]);
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 10000);
     return () => window.clearInterval(id);
   }, []);
 
-  const myOrders = orders.filter((o) => activeOrderIds.includes(o.id));
+  useEffect(() => {
+    if (customerPhone && !lookupPhone) {
+      setLookupPhone(customerPhone);
+    }
+  }, [customerPhone, lookupPhone]);
+
+  const myDeviceOrders = useMemo(
+    () => orders.filter((o) => activeOrderIds.includes(o.id)),
+    [orders, activeOrderIds]
+  );
+
+  // Merge device orders + phone-lookup orders (deduplicated, newest first)
+  const combinedHistory = useMemo(() => {
+    const map = new Map<string, Order>();
+    myDeviceOrders.forEach((o) => map.set(o.id, o));
+    lookedUpOrders.forEach((o) => {
+      // Prefer live version from `orders` if present so status updates stay fresh
+      const live = orders.find((lo) => lo.id === o.id);
+      map.set(o.id, live ? { ...live, customerPhone: o.customerPhone } : o);
+    });
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [myDeviceOrders, lookedUpOrders, orders]);
+
   const currentOrder =
-    myOrders.find((o) => o.id === selectedOrderId) ?? myOrders[0] ?? null;
+    combinedHistory.find((o) => o.id === selectedOrderId) ??
+    myDeviceOrders[0] ??
+    combinedHistory[0] ??
+    null;
+
+  const handlePhoneLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLookupError(null);
+    setLookupBusy(true);
+    try {
+      const found = await onLookupHistoryByPhone(lookupPhone);
+      setLookedUpOrders(found);
+      setHasSearched(true);
+      if (found.length > 0 && !selectedOrderId) {
+        onSelectOrder(found[0].id);
+      }
+    } catch (err) {
+      setLookupError(err instanceof Error ? err.message : 'Could not search order history.');
+    } finally {
+      setLookupBusy(false);
+    }
+  };
+
+  const renderHistorySection = () => (
+    <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-[#141413] flex items-center gap-2">
+            <History className="w-5 h-5 text-[#166534]" />
+            Your Order History
+          </h2>
+          <p className="text-xs text-[#575752] mt-0.5">
+            Track past receipts across visits or look up orders using your mobile number.
+          </p>
+        </div>
+
+        <form onSubmit={handlePhoneLookup} className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="tel"
+              value={lookupPhone}
+              onChange={(e) => setLookupPhone(e.target.value)}
+              placeholder="Enter phone (e.g. 9811045231)"
+              className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:border-[#166534] focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={lookupBusy}
+            className="min-h-[40px] px-4 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+          >
+            {lookupBusy ? 'Finding...' : 'Find Orders'}
+          </button>
+        </form>
+      </div>
+
+      {lookupError && <p className="text-xs text-[#B91C1C]">{lookupError}</p>}
+
+      {combinedHistory.length === 0 ? (
+        <p className="text-xs text-[#6B6B65] py-4 text-center">
+          {hasSearched
+            ? 'No orders matched that phone number yet.'
+            : 'Every order you place is saved automatically here. You can also search by your phone number above.'}
+        </p>
+      ) : (
+        <div className="divide-y divide-[#ECECE7]">
+          {combinedHistory.map((ord) => {
+            const isSelected = currentOrder?.id === ord.id;
+            return (
+              <div
+                key={ord.id}
+                className={`py-3.5 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  isSelected ? 'bg-[#FAF9F7] -mx-3 px-3 rounded-xl' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectOrder(ord.id)}
+                  className="text-left flex-1 min-w-0 cursor-pointer"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="font-mono tabular-nums text-sm font-semibold text-[#141413]">
+                      #{ord.tokenNumber}
+                    </span>
+                    <span className="text-xs font-medium text-[#141413]">{ord.restaurantName}</span>
+                    <span className="text-xs text-[#6B6B65] font-mono tabular-nums">
+                      {formatOrderDate(ord.createdAt)} · {formatClockTime(ord.createdAt)}
+                    </span>
+                    <span
+                      className={`text-[11px] font-semibold capitalize ${
+                        ord.status === 'ready'
+                          ? 'text-[#166534]'
+                          : ord.status === 'preparing'
+                            ? 'text-[#B45309]'
+                            : ord.status === 'placed'
+                              ? 'text-[#B91C1C]'
+                              : 'text-[#6B6B65]'
+                      }`}
+                    >
+                      {ord.status}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-[#575752] truncate">
+                    {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                  </p>
+                </button>
+
+                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                  <span className="font-mono tabular-nums text-sm font-semibold text-[#141413]">
+                    {formatMoney(ord.total, settings.currencySymbol)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onReorder(ord)}
+                    className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] hover:border-[#166534] hover:text-[#166534] bg-white text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reorder
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   if (!currentOrder) {
     return (
-      <section className="max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
-        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-8 sm:p-12 text-center">
+      <section className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6 pb-24 lg:pb-12">
+        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-8 sm:p-10 text-center">
           <p className="font-display text-2xl font-semibold text-[#141413]">
             No active order on this phone yet
           </p>
           <p className="mt-2 text-sm text-[#575752] max-w-md mx-auto leading-relaxed">
-            Place an order from the menu to watch live kitchen status updates and receive instant
-            pickup pings right here.
+            Place an order from the menu to watch live kitchen status updates, or enter your phone
+            number below to view your previous orders.
           </p>
           <button
             type="button"
@@ -93,6 +266,8 @@ export function LiveOrderTracker({
             Open Menu
           </button>
         </div>
+
+        {renderHistorySection()}
       </section>
     );
   }
@@ -107,6 +282,7 @@ export function LiveOrderTracker({
   const queueAhead = orders.filter(
     (o) =>
       o.id !== currentOrder.id &&
+      o.restaurantId === currentOrder.restaurantId &&
       (o.status === 'placed' || o.status === 'preparing') &&
       o.tokenNumber < currentOrder.tokenNumber
   ).length;
@@ -131,7 +307,7 @@ export function LiveOrderTracker({
         : Users;
 
   return (
-    <section className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+    <section className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 pb-24 lg:pb-12">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <button
           type="button"
@@ -142,14 +318,14 @@ export function LiveOrderTracker({
           Back to Menu
         </button>
 
-        {myOrders.length > 1 && (
-          <div className="flex items-center gap-1.5 p-1 bg-[#ECECE7] rounded-xl">
-            {myOrders.map((ord) => (
+        {combinedHistory.length > 1 && (
+          <div className="flex items-center gap-1.5 p-1 bg-[#ECECE7] rounded-xl overflow-x-auto max-w-full">
+            {combinedHistory.slice(0, 6).map((ord) => (
               <button
                 key={ord.id}
                 type="button"
                 onClick={() => onSelectOrder(ord.id)}
-                className={`min-h-[36px] px-3 rounded-lg font-mono tabular-nums text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] px-3 rounded-lg font-mono tabular-nums text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   ord.id === currentOrder.id
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
@@ -194,7 +370,7 @@ export function LiveOrderTracker({
           <div className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-[#ECECE7]">
             <div>
               <p className="text-xs font-medium text-[#6B6B65]">
-                {settings.venueName} · Live Order Status
+                {currentOrder.restaurantName} · Live Order Status
               </p>
               <h1 className="mt-1 font-display text-3xl sm:text-4xl font-semibold text-[#141413]">
                 {isCompleted
@@ -392,15 +568,28 @@ export function LiveOrderTracker({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onOrderMore}
-            className="w-full min-h-[46px] rounded-xl border border-[#141413] text-[#141413] hover:bg-[#141413] hover:text-white text-sm font-semibold transition-colors cursor-pointer"
-          >
-            Add Another Order
-          </button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onReorder(currentOrder)}
+              className="min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reorder Same
+            </button>
+            <button
+              type="button"
+              onClick={onOrderMore}
+              className="min-h-[44px] rounded-xl border border-[#141413] text-[#141413] hover:bg-[#141413] hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Add New Order
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Persistent Customer Order History & Phone Lookup */}
+      {renderHistorySection()}
     </section>
   );
 }

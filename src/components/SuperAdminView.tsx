@@ -10,10 +10,12 @@ import {
   Clock,
   Store,
   Activity,
+  BarChart3,
 } from 'lucide-react';
 import { DISH_IMAGE_PRESETS } from '../data/menu';
 import { formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
+import { SalesReportPanel } from './SalesReportPanel';
 import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
 import type {
   Order,
@@ -23,7 +25,7 @@ import type {
   VenueMode,
 } from '../types/order';
 
-type SuperSubTab = 'restaurants' | 'live_ops' | 'dish_publisher';
+type SuperSubTab = 'restaurants' | 'reports' | 'live_ops' | 'dish_publisher';
 
 interface SuperAdminViewProps {
   restaurants: Restaurant[];
@@ -56,10 +58,15 @@ export function SuperAdminView({
   const [rSubtitle, setRSubtitle] = useState('');
   const [rAddress, setRAddress] = useState('');
   const [rPhone, setRPhone] = useState('');
+  const [rOwnerName, setROwnerName] = useState('');
+  const [rChefName, setRChefName] = useState('');
   const [rMode, setRMode] = useState<VenueMode>('hybrid');
   const [rPrep, setRPrep] = useState('10');
   const [rBusy, setRBusy] = useState(false);
   const [rNotice, setRNotice] = useState<string | null>(null);
+
+  // Sales report outlet filter
+  const [reportRestaurantId, setReportRestaurantId] = useState<string>('all');
 
   // Live ops filters
   const [filterRestaurantId, setFilterRestaurantId] = useState<string>('all');
@@ -132,6 +139,9 @@ export function SuperAdminView({
         subtitle: rSubtitle.trim() || undefined,
         address: rAddress.trim() || undefined,
         phone: rPhone.trim() || undefined,
+        ownerName: rOwnerName.trim() || undefined,
+        ownerPhone: rPhone.trim() || undefined,
+        chefName: rChefName.trim() || undefined,
         venueMode: rMode,
         estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
       });
@@ -139,6 +149,8 @@ export function SuperAdminView({
       setRSubtitle('');
       setRAddress('');
       setRPhone('');
+      setROwnerName('');
+      setRChefName('');
       setShowAddRestro(false);
       setTargetRestroId(created.id);
       setRNotice(`Onboarded "${created.name}" live. You can now add dishes or open its QR kit.`);
@@ -268,6 +280,7 @@ export function SuperAdminView({
         {(
           [
             { id: 'restaurants', label: `All Restaurants (${restaurants.length})`, icon: Building2 },
+            { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
             {
               id: 'live_ops',
               label: `Live Orders & Kitchen (${metrics.activeKitchenCount})`,
@@ -405,6 +418,30 @@ export function SuperAdminView({
                     />
                   </div>
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Owner Name
+                  </label>
+                  <input
+                    type="text"
+                    value={rOwnerName}
+                    onChange={(e) => setROwnerName(e.target.value)}
+                    placeholder="e.g. Rajesh Verma"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Head Chef Name
+                  </label>
+                  <input
+                    type="text"
+                    value={rChefName}
+                    onChange={(e) => setRChefName(e.target.value)}
+                    placeholder="e.g. Chef Arvind Kumar"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                  />
+                </div>
               </div>
 
               <button
@@ -511,6 +548,54 @@ export function SuperAdminView({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 1B: PLATFORM SALES REPORTS (DAY/WEEK/MONTH/QUARTER/YEAR) */}
+      {subTab === 'reports' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-[#E5E5E0] px-5 py-3.5">
+            <span className="text-xs font-medium text-[#575752]">
+              Scope platform sales report by restaurant
+            </span>
+            <select
+              aria-label="Filter sales report by outlet"
+              value={reportRestaurantId}
+              onChange={(e) => setReportRestaurantId(e.target.value)}
+              className="min-h-[40px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413]"
+            >
+              <option value="all">All Restaurants Combined ({restaurants.length})</option>
+              {restaurants.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <SalesReportPanel
+            title={
+              reportRestaurantId === 'all'
+                ? 'Platform-Wide Sales & Profit Report'
+                : `${restaurants.find((r) => r.id === reportRestaurantId)?.name ?? 'Outlet'} Sales Report`
+            }
+            subtitle="Complete Day, Week, Month, Quarter, and Year-wise performance with customer order history"
+            orders={
+              reportRestaurantId === 'all'
+                ? orders
+                : orders.filter((o) => o.restaurantId === reportRestaurantId)
+            }
+            expenses={
+              reportRestaurantId === 'all'
+                ? restaurants.flatMap((r) => r.expenses)
+                : restaurants.find((r) => r.id === reportRestaurantId)?.expenses ?? []
+            }
+            currencySymbol="₹"
+            showRestaurantColumn={reportRestaurantId === 'all'}
+            exportFilePrefix={
+              reportRestaurantId === 'all' ? 'platform-all-outlets' : reportRestaurantId
+            }
+          />
         </div>
       )}
 

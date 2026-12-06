@@ -8,6 +8,10 @@ export type VenueMode = 'hybrid' | 'street_counter';
 
 export type SpiceLevel = 'Non-Spicy' | 'Mild' | 'Medium' | 'Spicy';
 
+export type ReportPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'all';
+
+export type AuthRole = 'restro_admin' | 'super_admin';
+
 export type ExpenseCategory =
   | 'Raw Ingredients'
   | 'Staff Wages'
@@ -130,10 +134,29 @@ export interface Restaurant {
   estimatedPrepMinutes: number;
   address: string;
   phoneNumbers: string[];
+  ownerName: string;
+  ownerPhone: string;
+  headOfChefName?: string;
+  chefName: string;
+  chefSpecialty: string;
+  kitchenHygieneNote: string;
   isActive: boolean;
   createdAt: string;
   menu: MenuItem[];
   expenses: DailyExpense[];
+}
+
+export interface AuthSession {
+  token: string;
+  role: AuthRole;
+  restaurantId?: string;
+  displayName: string;
+}
+
+export interface AuthStatus {
+  restroAdminConfigured: boolean;
+  superAdminConfigured: boolean;
+  usingLocalFallback?: boolean;
 }
 
 export interface LiveAppState {
