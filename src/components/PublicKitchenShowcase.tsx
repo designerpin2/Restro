@@ -91,6 +91,7 @@ interface PublicKitchenShowcaseProps {
   restaurant: Restaurant;
   restaurants: Restaurant[];
   orders: Order[];
+  canSwitchOutlets?: boolean;
   isAdminPreview?: boolean;
   onExitPreview?: () => void;
   onSelectRestaurant: (restaurantId: string) => void;
@@ -109,6 +110,7 @@ export function PublicKitchenShowcase({
   restaurant,
   restaurants,
   orders,
+  canSwitchOutlets = false,
   isAdminPreview = false,
   onExitPreview,
   onSelectRestaurant,
@@ -313,7 +315,7 @@ export function PublicKitchenShowcase({
                   <p className="text-xs font-medium text-[#575752]">
                     {restaurant.name} · Open Live Kitchen
                   </p>
-                  {restaurants.length > 1 && (
+                  {canSwitchOutlets && restaurants.length > 1 && (
                     <select
                       aria-label="Choose restaurant kitchen"
                       value={restaurant.id}
@@ -578,11 +580,15 @@ export function PublicKitchenShowcase({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#575752]">
                         <DietIcon isVeg={dishOfTheDay.isVeg} />
                         <span>{dishOfTheDay.category}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 text-[#B45309] font-medium">
-                          <Flame className="w-3.5 h-3.5" />
-                          {dishOfTheDay.spiceLevel}
-                        </span>
+                        {dishOfTheDay.spiceLevel && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 text-[#B45309] font-medium">
+                              <Flame className="w-3.5 h-3.5" />
+                              {dishOfTheDay.spiceLevel}
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                           <Clock className="w-3.5 h-3.5" />

@@ -163,19 +163,23 @@ export function MenuItemModal({
               <DietIcon isVeg={item.isVeg} showLabel />
               <span aria-hidden="true">·</span>
               <span>{item.category}</span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 font-medium text-[#141413]">
-                <Flame
-                  className={`w-3.5 h-3.5 ${
-                    item.spiceLevel === 'Spicy'
-                      ? 'text-[#B91C1C]'
-                      : item.spiceLevel === 'Medium'
-                        ? 'text-[#B45309]'
-                        : 'text-[#6B6B65]'
-                  }`}
-                />
-                {item.spiceLevel}
-              </span>
+              {item.spiceLevel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-medium text-[#141413]">
+                    <Flame
+                      className={`w-3.5 h-3.5 ${
+                        item.spiceLevel === 'Spicy'
+                          ? 'text-[#B91C1C]'
+                          : item.spiceLevel === 'Medium'
+                            ? 'text-[#B45309]'
+                            : 'text-[#6B6B65]'
+                      }`}
+                    />
+                    {item.spiceLevel}
+                  </span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                 <Clock className="w-3.5 h-3.5" />

@@ -1,0 +1,318 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ── Global Safety Net (Default Deny) ──────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Reusable Hardened Primitives ──────────────────────────────────────
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'designerpin2@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedOwner() ||
+        (hasAdminDoc() &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin');
+    }
+
+    function isRestroAdminFor(restaurantId) {
+      return isSuperAdmin() ||
+        (hasAdminDoc() &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'restro_admin' &&
+          (
+            !('restaurantId' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.restaurantId == restaurantId
+          ));
+    }
+
+    function isAnyAdmin() {
+      return isSuperAdmin() || hasAdminDoc();
+    }
+
+    function restaurantExistsOrSeeded(restaurantId) {
+      return isValidId(restaurantId) && (
+        exists(/databases/$(database)/documents/restaurants/$(restaurantId)) ||
+        restaurantId in ['swad-41', 'delhi-tawa-express']
+      );
+    }
+
+    // ── Entity Validation Blueprints (Anti-Update-Gap) ────────────────────
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'restaurantId', 'displayName', 'createdAt']) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['restro_admin', 'super_admin'] &&
+        (!('restaurantId' in data) || isValidId(data.restaurantId)) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRestaurant(data, restaurantId) {
+      return data.keys().hasAll([
+          'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
+          'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
+          'ownerPhone', 'chefName', 'chefSpecialty', 'kitchenHygieneNote',
+          'isActive', 'menu', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
+          'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
+          'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
+          'kitchenHygieneNote', 'isActive', 'menu', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == restaurantId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.subtitle is string && data.subtitle.size() <= 160 &&
+        data.venueMode in ['hybrid', 'street_counter'] &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 8 &&
+        data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 0.28 &&
+        data.estimatedPrepMinutes is number && data.estimatedPrepMinutes >= 1 && data.estimatedPrepMinutes <= 60 &&
+        data.address is string && data.address.size() <= 240 &&
+        data.phoneNumbers is list && data.phoneNumbers.size() <= 5 &&
+        (data.phoneNumbers.size() == 0 || data.phoneNumbers[0] is string) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.ownerPhone is string && data.ownerPhone.size() <= 32 &&
+        (!('headOfChefName' in data) || (data.headOfChefName is string && data.headOfChefName.size() <= 100)) &&
+        data.chefName is string && data.chefName.size() >= 1 && data.chefName.size() <= 100 &&
+        data.chefSpecialty is string && data.chefSpecialty.size() <= 180 &&
+        data.kitchenHygieneNote is string && data.kitchenHygieneNote.size() <= 180 &&
+        data.isActive is bool &&
+        data.menu is list && data.menu.size() <= 120 &&
+        (data.menu.size() == 0 || data.menu[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, restaurantId, expenseId) {
+      return data.keys().hasAll(['id', 'restaurantId', 'category', 'description', 'amount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'restaurantId', 'category', 'description', 'amount', 'createdAt']) &&
+        data.id == expenseId &&
+        isValidId(data.id) &&
+        data.restaurantId == restaurantId &&
+        data.category in ['Raw Ingredients', 'Staff Wages', 'Gas & Utilities', 'Packaging', 'Rent & Misc'] &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 160 &&
+        data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'restaurantId', 'restaurantName', 'tokenNumber', 'status',
+          'fulfillmentType', 'customerName', 'customerPhoneMasked', 'phoneHash',
+          'paymentMethod', 'paymentStatus', 'items', 'estimatedMinutes',
+          'subtotal', 'tax', 'total', 'estimatedCost', 'pings',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'restaurantId', 'restaurantName', 'tokenNumber', 'status',
+          'fulfillmentType', 'tableNumber', 'customerName', 'customerPhoneMasked',
+          'phoneHash', 'paymentMethod', 'paymentStatus', 'items', 'estimatedMinutes',
+          'subtotal', 'tax', 'total', 'estimatedCost', 'pings',
+          'createdAt', 'updatedAt', 'preparingAt', 'readyAt', 'completedAt'
+        ]) &&
+        data.id == orderId &&
+        isValidId(data.id) &&
+        isValidId(data.restaurantId) &&
+        data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 100 &&
+        data.tokenNumber is number && data.tokenNumber >= 1 && data.tokenNumber <= 999999 &&
+        data.status in ['placed', 'preparing', 'ready', 'completed'] &&
+        data.fulfillmentType in ['dine_in', 'takeaway', 'street_queue'] &&
+        (!('tableNumber' in data) || (data.tableNumber is string && data.tableNumber.size() <= 16)) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.customerPhoneMasked is string && data.customerPhoneMasked.size() >= 4 && data.customerPhoneMasked.size() <= 24 &&
+        data.phoneHash is string && data.phoneHash.size() >= 16 && data.phoneHash.size() <= 64 && data.phoneHash.matches('^[a-f0-9]+$') &&
+        data.paymentMethod in ['upi', 'card', 'counter'] &&
+        data.paymentStatus in ['paid', 'pay_at_counter'] &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.items[0] is map &&
+        data.estimatedMinutes is number && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 120 &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000 &&
+        data.tax is number && data.tax >= 0 && data.tax <= 150000 &&
+        data.total is number && data.total >= 0 && data.total <= 650000 &&
+        data.estimatedCost is number && data.estimatedCost >= 0 && data.estimatedCost <= 500000 &&
+        data.pings is list && data.pings.size() <= 25 &&
+        (data.pings.size() == 0 || data.pings[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('preparingAt' in data) || (data.preparingAt is string && data.preparingAt.size() <= 40)) &&
+        (!('readyAt' in data) || (data.readyAt is string && data.readyAt.size() <= 40)) &&
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40));
+    }
+
+    function isValidOrderContact(data, orderId) {
+      return data.keys().hasAll(['orderId', 'restaurantId', 'customerPhone', 'createdAt']) &&
+        data.keys().hasOnly(['orderId', 'restaurantId', 'customerPhone', 'createdAt']) &&
+        data.orderId == orderId &&
+        isValidId(data.orderId) &&
+        isValidId(data.restaurantId) &&
+        data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 24 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['nextToken', 'updatedAt']) &&
+        data.keys().hasOnly(['nextToken', 'updatedAt']) &&
+        data.nextToken is number && data.nextToken >= 100 && data.nextToken <= 999999 &&
+        data.updatedAt is timestamp;
+    }
+
+    // ── 1. Trusted Admin Registry (/admins/{uid}) ─────────────────────────
+    match /admins/{uid} {
+      allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser() && isValidId(uid) &&
+        isValidAdminUser(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        isSuperAdmin();
+      allow update: if isVerifiedUser() && isValidId(uid) &&
+        isValidAdminUser(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'restaurantId', 'displayName']) &&
+        isSuperAdmin();
+      allow delete: if isVerifiedUser() && isValidId(uid) && isSuperAdmin();
+    }
+
+    // ── 2. Restaurants & Live Menus (/restaurants/{restaurantId}) ─────────
+    match /restaurants/{restaurantId} {
+      allow get: if isValidId(restaurantId);
+      allow list: if resource.data.isActive == true || isAnyAdmin();
+      allow create: if isVerifiedUser() && isValidId(restaurantId) &&
+        isValidRestaurant(incoming(), restaurantId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isSuperAdmin();
+      allow update: if isVerifiedUser() && isValidId(restaurantId) &&
+        isValidRestaurant(incoming(), restaurantId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
+          'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
+          'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'isActive', 'menu', 'updatedAt'
+        ]) &&
+        isRestroAdminFor(restaurantId);
+      allow delete: if isVerifiedUser() && isValidId(restaurantId) && isSuperAdmin();
+
+      // Admin-only daily operating expenses subcollection (Master Gate)
+      match /expenses/{expenseId} {
+        allow get: if isVerifiedUser() && isValidId(restaurantId) && isValidId(expenseId) &&
+          isRestroAdminFor(restaurantId) &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow list: if isVerifiedUser() &&
+          isRestroAdminFor(restaurantId) &&
+          resource.data.restaurantId == restaurantId;
+        allow create: if isVerifiedUser() && isValidId(restaurantId) && isValidId(expenseId) &&
+          isValidExpense(incoming(), restaurantId, expenseId) &&
+          incoming().createdAt == request.time &&
+          isRestroAdminFor(restaurantId) &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow delete: if isVerifiedUser() && isValidId(restaurantId) && isValidId(expenseId) &&
+          isRestroAdminFor(restaurantId);
+      }
+    }
+
+    // ── 3. Live Orders (/orders/{orderId}) — PII-Free Public Queue ────────
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if isAnyAdmin() ||
+        resource.data.status in ['placed', 'preparing', 'ready', 'completed'];
+      allow create: if isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().status == 'placed' &&
+        incoming().pings.size() == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        restaurantExistsOrSeeded(incoming().restaurantId) &&
+        existsAfter(/databases/$(database)/documents/orderContacts/$(orderId));
+      allow update: if isVerifiedUser() && isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().id == existing().id &&
+        incoming().restaurantId == existing().restaurantId &&
+        incoming().restaurantName == existing().restaurantName &&
+        incoming().tokenNumber == existing().tokenNumber &&
+        incoming().customerName == existing().customerName &&
+        incoming().customerPhoneMasked == existing().customerPhoneMasked &&
+        incoming().phoneHash == existing().phoneHash &&
+        incoming().total == existing().total &&
+        incoming().subtotal == existing().subtotal &&
+        incoming().tax == existing().tax &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isRestroAdminFor(existing().restaurantId) &&
+        (
+          isSuperAdmin() ||
+          existing().status != 'completed'
+        ) &&
+        (
+          // Action 1: Advance kitchen status (with optional auto-ping)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'preparingAt', 'readyAt', 'completedAt', 'pings', 'updatedAt'
+          ]) ||
+          // Action 2: Send customer ready ping without status change
+          incoming().diff(existing()).affectedKeys().hasOnly(['pings', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(orderId) && isSuperAdmin();
+    }
+
+    // ── 4. Isolated Customer Phone PII (/orderContacts/{orderId}) ─────────
+    match /orderContacts/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) &&
+        isRestroAdminFor(existing().restaurantId);
+      allow list: if isVerifiedUser() &&
+        isRestroAdminFor(resource.data.restaurantId);
+      allow create: if isValidId(orderId) &&
+        isValidOrderContact(incoming(), orderId) &&
+        incoming().createdAt == request.time &&
+        restaurantExistsOrSeeded(incoming().restaurantId) &&
+        existsAfter(/databases/$(database)/documents/orders/$(orderId));
+      allow delete: if isVerifiedUser() && isValidId(orderId) && isSuperAdmin();
+    }
+
+    // ── 5. Atomic Sequential Order Token Counter (/counters/{counterId}) ──
+    match /counters/{counterId} {
+      allow get: if counterId == 'global';
+      allow create: if counterId == 'global' &&
+        isValidCounter(incoming()) &&
+        incoming().nextToken == 108 &&
+        incoming().updatedAt == request.time;
+      allow update: if counterId == 'global' &&
+        isValidCounter(incoming()) &&
+        incoming().nextToken == existing().nextToken + 1 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nextToken', 'updatedAt']);
+    }
+  }
+}

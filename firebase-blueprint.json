@@ -1,0 +1,367 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin role assignment for Restaurant Admins and Super Admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["restro_admin", "super_admin"]
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "displayName", "createdAt"]
+    },
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "Publicly readable restaurant outlet profile, chef and owner details, and live menu.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "venueMode": {
+          "type": "string",
+          "enum": ["hybrid", "street_counter"]
+        },
+        "currencySymbol": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "taxRate": {
+          "type": "number"
+        },
+        "estimatedPrepMinutes": {
+          "type": "number"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "phoneNumbers": {
+          "type": "array"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "ownerPhone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "headOfChefName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "chefName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "chefSpecialty": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "kitchenHygieneNote": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "menu": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "subtitle",
+        "venueMode",
+        "currencySymbol",
+        "taxRate",
+        "estimatedPrepMinutes",
+        "address",
+        "phoneNumbers",
+        "ownerName",
+        "ownerPhone",
+        "chefName",
+        "chefSpecialty",
+        "kitchenHygieneNote",
+        "isActive",
+        "menu",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyExpense": {
+      "title": "DailyExpense",
+      "description": "Private admin-only daily operating expense entry for P&L tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Raw Ingredients",
+            "Staff Wages",
+            "Gas & Utilities",
+            "Packaging",
+            "Rent & Misc"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "amount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "restaurantId", "category", "description", "amount", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Live kitchen and customer order state with raw customer phone isolated in orderContacts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "tokenNumber": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["placed", "preparing", "ready", "completed"]
+        },
+        "fulfillmentType": {
+          "type": "string",
+          "enum": ["dine_in", "takeaway", "street_queue"]
+        },
+        "tableNumber": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "customerPhoneMasked": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "phoneHash": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{16,64}$"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi", "card", "counter"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid", "pay_at_counter"]
+        },
+        "items": {
+          "type": "array"
+        },
+        "estimatedMinutes": {
+          "type": "number"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "tax": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "estimatedCost": {
+          "type": "number"
+        },
+        "pings": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "preparingAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "readyAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id",
+        "restaurantId",
+        "restaurantName",
+        "tokenNumber",
+        "status",
+        "fulfillmentType",
+        "customerName",
+        "customerPhoneMasked",
+        "phoneHash",
+        "paymentMethod",
+        "paymentStatus",
+        "items",
+        "estimatedMinutes",
+        "subtotal",
+        "tax",
+        "total",
+        "estimatedCost",
+        "pings",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderContact": {
+      "title": "OrderContact",
+      "description": "Strictly isolated PII document containing the customer phone number for admin kitchen pings.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["orderId", "restaurantId", "customerPhone", "createdAt"]
+    },
+    "TokenCounter": {
+      "title": "TokenCounter",
+      "description": "Monotonic token number counter shared across mobile QR devices.",
+      "type": "object",
+      "properties": {
+        "nextToken": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nextToken", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted admin role registry managed by Super Admin."
+    },
+    "/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Publicly readable restaurant outlet configuration, chef/owner details, and menu."
+    },
+    "/restaurants/{restaurantId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/DailyExpense" },
+      "description": "Admin-only daily expense ledger for P&L calculations."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Real-time cross-device order queue and status tracking (PII-isolated)."
+    },
+    "/orderContacts/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderContact" },
+      "description": "Isolated customer phone numbers readable only by verified restaurant/super admins."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/TokenCounter" },
+      "description": "Atomic sequential token counter for QR orders."
+    }
+  }
+}

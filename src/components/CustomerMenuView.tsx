@@ -29,6 +29,7 @@ interface CustomerMenuViewProps {
   fulfillmentType: FulfillmentType;
   tableNumber: string;
   activeOrderCount: number;
+  canSwitchOutlets?: boolean;
   onSelectRestaurant: (restaurantId: string) => void;
   onFulfillmentChange: (next: FulfillmentType) => void;
   onTableNumberChange: (next: string) => void;
@@ -39,7 +40,8 @@ interface CustomerMenuViewProps {
   onOpenTracker: () => void;
 }
 
-function renderSpiceIndicator(level: SpiceLevel) {
+function renderSpiceIndicator(level?: SpiceLevel) {
+  if (!level) return null;
   if (level === 'Non-Spicy') {
     return <span className="text-[#6B6B65]">Non-Spicy</span>;
   }
@@ -70,6 +72,7 @@ export function CustomerMenuView({
   fulfillmentType,
   tableNumber,
   activeOrderCount,
+  canSwitchOutlets = false,
   onSelectRestaurant,
   onFulfillmentChange,
   onTableNumberChange,
@@ -158,7 +161,7 @@ export function CustomerMenuView({
                     ? 'Express Street Counter · Live Token Queue'
                     : 'QR Table & Counter Ordering · Live Kitchen Sync'}
               </p>
-              {restaurants.length > 1 && (
+              {canSwitchOutlets && restaurants.length > 1 && (
                 <select
                   aria-label="Switch restaurant"
                   value={restaurant.id}
@@ -463,8 +466,12 @@ export function CustomerMenuView({
                           <div>
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#6B6B65]">
                               <DietIcon isVeg={item.isVeg} />
-                              {renderSpiceIndicator(item.spiceLevel)}
-                              <span aria-hidden="true">·</span>
+                              {item.spiceLevel && (
+                                <>
+                                  {renderSpiceIndicator(item.spiceLevel)}
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
                               <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[#575752]">
                                 <Clock className="w-3 h-3" />
                                 {item.prepMinutes} min

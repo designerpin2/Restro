@@ -1,4 +1,4 @@
-import type { MenuItem, ModifierGroup, SpiceLevel } from '../types/order';
+import type { MenuItem, ModifierGroup, PlateSizePricing, SpiceLevel } from '../types/order';
 
 export const HERO_IMAGE = '/assets/dishes/hero_omelette.jpg';
 
@@ -14,8 +14,67 @@ export const DISH_IMAGE_PRESETS = [
   { label: 'Bread & Dips', url: '/assets/dishes/extra_addon.jpg' },
 ];
 
+export function buildPlateSizeModifier(
+  plateSizes: PlateSizePricing | undefined,
+  fallbackPrice: number
+): {
+  basePrice: number;
+  priceLabel?: string;
+  plateSizes?: PlateSizePricing;
+  modifierGroup?: ModifierGroup;
+} {
+  if (!plateSizes) {
+    return { basePrice: fallbackPrice };
+  }
+
+  const entries: { id: 'quarter' | 'half' | 'full'; label: string; shortLabel: string; price: number }[] = [];
+  if (typeof plateSizes.quarter === 'number' && Number.isFinite(plateSizes.quarter) && plateSizes.quarter > 0) {
+    entries.push({ id: 'quarter', label: 'Quarter Plate', shortLabel: 'Qtr', price: Math.round(plateSizes.quarter) });
+  }
+  if (typeof plateSizes.half === 'number' && Number.isFinite(plateSizes.half) && plateSizes.half > 0) {
+    entries.push({ id: 'half', label: 'Half Plate', shortLabel: 'Half', price: Math.round(plateSizes.half) });
+  }
+  if (typeof plateSizes.full === 'number' && Number.isFinite(plateSizes.full) && plateSizes.full > 0) {
+    entries.push({ id: 'full', label: 'Full Plate', shortLabel: 'Full', price: Math.round(plateSizes.full) });
+  }
+
+  if (entries.length === 0) {
+    return { basePrice: fallbackPrice };
+  }
+
+  const cleaned: PlateSizePricing = {};
+  entries.forEach((e) => {
+    cleaned[e.id] = e.price;
+  });
+
+  const basePrice = Math.min(...entries.map((e) => e.price));
+  const priceLabel =
+    entries.length > 1
+      ? entries.map((e) => `${e.shortLabel} ₹${e.price}`).join(' / ')
+      : `${entries[0].shortLabel} ₹${entries[0].price}`;
+
+  const modifierGroup: ModifierGroup = {
+    id: 'plate-size',
+    name: 'Plate Size',
+    required: true,
+    multiSelect: false,
+    options: entries.map((e) => ({
+      id: e.id,
+      label: `${e.label} (₹${e.price})`,
+      priceDelta: Math.max(0, e.price - basePrice),
+    })),
+  };
+
+  return {
+    basePrice,
+    priceLabel,
+    plateSizes: cleaned,
+    modifierGroup,
+  };
+}
+
 export function buildStandardModifiers(
-  defaultSpice: SpiceLevel,
+  defaultSpice?: SpiceLevel,
   includeDesiGhee = true,
   extraGroups: ModifierGroup[] = []
 ): ModifierGroup[] {
@@ -46,7 +105,7 @@ export function buildStandardModifiers(
     });
   }
 
-  if (defaultSpice !== 'Non-Spicy') {
+  if (defaultSpice && defaultSpice !== 'Non-Spicy') {
     groups.push({
       id: 'spice-level',
       name: 'Spicy Level',

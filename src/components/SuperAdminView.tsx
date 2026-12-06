@@ -992,12 +992,13 @@ export function SuperAdminView({
                       <div className="min-w-0">
                         <p className="font-semibold text-[#141413] truncate">{item.name}</p>
                         <p className="text-[11px] text-[#6B6B65]">
-                          {item.category} · {item.spiceLevel} · {item.prepMinutes} min
+                          {item.category}
+                          {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes} min
                         </p>
                       </div>
                     </div>
                     <span className="font-mono tabular-nums font-semibold text-[#141413] shrink-0">
-                      {formatMoney(item.price, selectedTargetRestaurant.currencySymbol)}
+                      {item.priceLabel || formatMoney(item.price, selectedTargetRestaurant.currencySymbol)}
                     </span>
                   </div>
                 ))}

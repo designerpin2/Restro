@@ -1,5 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { buildStandardModifiers } from '../data/menu';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  auth,
+  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
+import { buildPlateSizeModifier, buildStandardModifiers } from '../data/menu';
 import { createSeedPlatformState } from '../data/seedData';
 import type {
   AuthRole,
@@ -10,25 +39,15 @@ import type {
   DailyExpense,
   ExpenseCategory,
   FulfillmentType,
-  LiveAppState,
   MenuItem,
   Order,
   OrderStatus,
   PaymentMethod,
+  PlateSizePricing,
   Restaurant,
-  ServerWsEvent,
   SpiceLevel,
   VenueMode,
 } from '../types/order';
-
-const STATIC_STATE_KEY = 'swad41_vercel_state_v2';
-const STATIC_AUTH_KEY = 'swad41_vercel_auth_v1';
-const BROADCAST_CHANNEL_NAME = 'swad41-live-sync';
-
-interface LocalAuthRecord {
-  restroAdminHash?: string;
-  superAdminHash?: string;
-}
 
 export interface CreateOrderInput {
   restaurantId: string;
@@ -60,10 +79,26 @@ export interface AddDishInput {
   price: number;
   costPrice: number;
   prepMinutes: number;
-  spiceLevel: SpiceLevel;
+  spiceLevel?: SpiceLevel;
+  plateSizes?: PlateSizePricing;
   isVeg: boolean;
   image: string;
   includeDesiGheeOption: boolean;
+}
+
+export interface UpdateDishInput {
+  name?: string;
+  category?: string;
+  description?: string;
+  price?: number;
+  costPrice?: number;
+  prepMinutes?: number;
+  spiceLevel?: SpiceLevel | null;
+  plateSizes?: PlateSizePricing | null;
+  isVeg?: boolean;
+  isAvailable?: boolean;
+  image?: string;
+  includeDesiGheeOption?: boolean;
 }
 
 function roundMoney(v: number): number {
@@ -85,6 +120,45 @@ function maskPhone(phone: string): string {
   return `••••••${digits.slice(-4)}`;
 }
 
+async function hashPhoneLast10(phone: string): Promise<string> {
+  const digits = phone.replace(/\D/g, '');
+  const last10 = digits.slice(-10) || digits;
+  const encoded = new TextEncoder().encode(`swad41-phone:${last10}`);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function toIsoString(val: unknown): string {
+  if (val instanceof Timestamp) {
+    return val.toDate().toISOString();
+  }
+  if (typeof val === 'string' && val.trim()) {
+    return val;
+  }
+  if (val && typeof val === 'object' && 'seconds' in val && typeof (val as { seconds: unknown }).seconds === 'number') {
+    return new Date((val as { seconds: number }).seconds * 1000).toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && !(value instanceof Timestamp) && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function buildReadyMessage(order: Order): string {
   if (order.fulfillmentType === 'dine_in' && order.tableNumber) {
     return `Hey ${order.customerName}, your order #${order.tokenNumber} at ${order.restaurantName} is ready and on its way to Table ${order.tableNumber}!`;
@@ -102,605 +176,664 @@ function computeEstimatedMinutes(items: CartItem[], fallback: number): number {
   return Math.max(4, maxItem + overhead);
 }
 
-function loadStaticState(): LiveAppState {
-  try {
-    const raw = localStorage.getItem(STATIC_STATE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as LiveAppState;
-      if (parsed && Array.isArray(parsed.restaurants) && parsed.restaurants.length > 0) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore storage read errors
+function sanitizeImageUrl(raw: unknown): string {
+  const str = String(raw ?? '').trim();
+  if (str.startsWith('/assets/') || str.startsWith('/src/assets/')) return str;
+  if (str.startsWith('https://')) return str;
+  return '/assets/dishes/special.jpg';
+}
+
+function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    id: r.id,
+    name: r.name.slice(0, 100),
+    subtitle: r.subtitle.slice(0, 160),
+    venueMode: r.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+    currencySymbol: (r.currencySymbol || '₹').slice(0, 8),
+    taxRate: Math.max(0, Math.min(0.28, Number(r.taxRate) || 0)),
+    estimatedPrepMinutes: Math.max(1, Math.min(60, Math.round(Number(r.estimatedPrepMinutes) || 10))),
+    address: (r.address || 'New Delhi, India').slice(0, 240),
+    phoneNumbers: (r.phoneNumbers || []).slice(0, 5),
+    ownerName: (r.ownerName || 'Outlet Owner').slice(0, 100),
+    ownerPhone: (r.ownerPhone || '—').slice(0, 32),
+    chefName: (r.chefName || 'Head Kitchen Chef').slice(0, 100),
+    chefSpecialty: (r.chefSpecialty || 'Fresh Indian Tawa Kitchen').slice(0, 180),
+    kitchenHygieneNote: (r.kitchenHygieneNote || 'Open Hygienic Kitchen · Prepared Fresh on Order').slice(0, 180),
+    isActive: r.isActive !== false,
+    menu: stripUndefined(r.menu.slice(0, 120)),
+    updatedAt: serverTimestamp(),
+  };
+  if (r.headOfChefName && r.headOfChefName.trim()) {
+    payload.headOfChefName = r.headOfChefName.trim().slice(0, 100);
   }
-  const seeded = createSeedPlatformState();
-  saveStaticState(seeded);
-  return seeded;
-}
-
-function saveStaticState(state: LiveAppState): void {
-  try {
-    localStorage.setItem(STATIC_STATE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore quota errors
+  if (isNew) {
+    payload.createdAt = serverTimestamp();
   }
-}
-
-function loadStaticAuthRecord(): LocalAuthRecord {
-  try {
-    const raw = localStorage.getItem(STATIC_AUTH_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as LocalAuthRecord;
-      if (parsed && typeof parsed === 'object') return parsed;
-    }
-  } catch {
-    // Ignore
-  }
-  return {};
-}
-
-function saveStaticAuthRecord(record: LocalAuthRecord): void {
-  try {
-    localStorage.setItem(STATIC_AUTH_KEY, JSON.stringify(record));
-  } catch {
-    // Ignore
-  }
-}
-
-async function hashLocalPassword(password: string, existingSalt?: string): Promise<string> {
-  const saltBytes = existingSalt
-    ? existingSalt
-    : Array.from(crypto.getRandomValues(new Uint8Array(12)))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-  const encoded = new TextEncoder().encode(`${saltBytes}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', encoded);
-  const hex = Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  return `${saltBytes}:${hex}`;
-}
-
-async function verifyLocalPassword(password: string, stored: string): Promise<boolean> {
-  const [salt] = stored.split(':');
-  if (!salt) return false;
-  const candidate = await hashLocalPassword(password, salt);
-  return candidate === stored;
-}
-
-function isJsonResponse(res: Response): boolean {
-  const ct = res.headers.get('content-type') || '';
-  return ct.toLowerCase().includes('application/json');
+  return payload;
 }
 
 export function useLiveOrders(options?: {
   onNewOrder?: (order: Order) => void;
   onOrderPinged?: (payload: { orderId: string; ping: CustomerPing; order: Order }) => void;
 }) {
-  const initialSeed = useRef<LiveAppState>(createSeedPlatformState()).current;
+  const initialSeed = useRef(createSeedPlatformState()).current;
 
-  const [restaurants, setRestaurants] = useState<Restaurant[]>(initialSeed.restaurants);
-  const [orders, setOrders] = useState<Order[]>(initialSeed.orders);
+  const [cloudRestaurants, setCloudRestaurants] = useState<Restaurant[] | null>(null);
+  const [expensesByRestaurant, setExpensesByRestaurant] = useState<Record<string, DailyExpense[]>>({});
+  const [rawOrders, setRawOrders] = useState<Order[]>([]);
+  const [orderContactsMap, setOrderContactsMap] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [isConnected, setIsConnected] = useState(false);
-  const [isStaticMode, setIsStaticMode] = useState(false);
+  const [isConnected, setIsConnected] = useState(true);
 
-  // Auth session is ALWAYS held strictly in React JS memory (never localStorage/sessionStorage)
+  // Firebase Auth state
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
-  const [authStatusLoaded, setAuthStatusLoaded] = useState(false);
-  const [authStatus, setAuthStatus] = useState<AuthStatus>({
-    restroAdminConfigured: false,
-    superAdminConfigured: false,
-    usingLocalFallback: false,
-  });
+  const [preferredPortal, setPreferredPortal] = useState<{
+    role: AuthRole;
+    restaurantId?: string;
+  } | null>(null);
 
   const authSessionRef = useRef<AuthSession | null>(authSession);
   authSessionRef.current = authSession;
-  const isStaticModeRef = useRef(isStaticMode);
-  isStaticModeRef.current = isStaticMode;
+  const preferredPortalRef = useRef(preferredPortal);
+  preferredPortalRef.current = preferredPortal;
+  const cloudRestaurantsRef = useRef(cloudRestaurants);
+  cloudRestaurantsRef.current = cloudRestaurants;
 
   const onNewOrderRef = useRef(options?.onNewOrder);
   const onOrderPingedRef = useRef(options?.onOrderPinged);
   onNewOrderRef.current = options?.onNewOrder;
   onOrderPingedRef.current = options?.onOrderPinged;
 
-  const bcRef = useRef<BroadcastChannel | null>(null);
+  const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const knownPingCountsRef = useRef<Map<string, number>>(new Map());
+  const seededCloudRef = useRef(false);
 
-  const authHeaders = useCallback((): Record<string, string> => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (authSessionRef.current?.token) {
-      headers.Authorization = `Bearer ${authSessionRef.current.token}`;
-    }
-    return headers;
-  }, []);
-
-  const applyPublicOrAdminOrders = useCallback((rawOrders: Order[], signedIn: boolean): Order[] => {
-    if (signedIn) return rawOrders;
-    return rawOrders.map((o) => ({
-      ...o,
-      customerPhone: maskPhone(o.customerPhone),
+  // Combine cloud restaurants (or initial seed fallback before first admin seed) + admin expenses
+  const restaurants = useMemo<Restaurant[]>(() => {
+    const base =
+      cloudRestaurants && cloudRestaurants.length > 0
+        ? cloudRestaurants
+        : initialSeed.restaurants;
+    return base.map((r) => ({
+      ...r,
+      expenses: expensesByRestaurant[r.id] ?? r.expenses ?? [],
     }));
-  }, []);
+  }, [cloudRestaurants, expensesByRestaurant, initialSeed.restaurants]);
 
-  const upsertOrder = useCallback((incoming: Order) => {
-    setOrders((prev) => {
-      const idx = prev.findIndex((o) => o.id === incoming.id);
-      if (idx === -1) {
-        return [incoming, ...prev];
+  const restaurantsRef = useRef(restaurants);
+  restaurantsRef.current = restaurants;
+
+  // Combine live orders with isolated admin-only customer phone numbers
+  const orders = useMemo<Order[]>(() => {
+    return rawOrders
+      .map((ord) => {
+        const realPhone = orderContactsMap[ord.id];
+        return realPhone ? { ...ord, customerPhone: realPhone } : ord;
+      })
+      .sort((a, b) => b.tokenNumber - a.tokenNumber);
+  }, [rawOrders, orderContactsMap]);
+
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
+
+  const resolveAdminSessionForUser = useCallback(
+    async (
+      user: User,
+      requestedRole?: AuthRole,
+      requestedRestaurantId?: string
+    ): Promise<AuthSession | null> => {
+      if (!user.emailVerified) {
+        return null;
       }
-      const next = [...prev];
-      next[idx] = incoming;
-      return next;
-    });
-  }, []);
 
-  const upsertRestaurant = useCallback((incoming: Restaurant) => {
-    setRestaurants((prev) => {
-      const idx = prev.findIndex((r) => r.id === incoming.id);
-      if (idx === -1) {
-        return [...prev, incoming];
-      }
-      const next = [...prev];
-      next[idx] = incoming;
-      return next;
-    });
-  }, []);
+      const email = (user.email ?? '').toLowerCase();
+      const isOwner = email === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
 
-  const activateStaticFallback = useCallback(() => {
-    isStaticModeRef.current = true;
-    setIsStaticMode(true);
-    setIsConnected(true);
-    const localState = loadStaticState();
-    setRestaurants(localState.restaurants);
-    setOrders(applyPublicOrAdminOrders(localState.orders, Boolean(authSessionRef.current)));
-    const rec = loadStaticAuthRecord();
-    setAuthStatus({
-      restroAdminConfigured: Boolean(rec.restroAdminHash),
-      superAdminConfigured: Boolean(rec.superAdminHash),
-      usingLocalFallback: true,
-    });
-    setAuthStatusLoaded(true);
-    setIsLoading(false);
-  }, [applyPublicOrAdminOrders]);
+      let assignedRole: AuthRole | null = isOwner ? 'super_admin' : null;
+      let assignedRestaurantId: string | undefined = undefined;
+      let displayName = user.displayName || user.email || 'Admin';
 
-  const refreshAuthStatus = useCallback(async () => {
-    if (isStaticModeRef.current) {
-      const rec = loadStaticAuthRecord();
-      setAuthStatus({
-        restroAdminConfigured: Boolean(rec.restroAdminHash),
-        superAdminConfigured: Boolean(rec.superAdminHash),
-        usingLocalFallback: true,
-      });
-      setAuthStatusLoaded(true);
-      return;
-    }
-    try {
-      const authRes = await fetch('/api/auth/status', { cache: 'no-store' });
-      if (!authRes.ok || !isJsonResponse(authRes)) {
-        activateStaticFallback();
-        return;
-      }
-      const statusData = (await authRes.json()) as AuthStatus;
-      setAuthStatus(statusData);
-      setAuthStatusLoaded(true);
-    } catch {
-      activateStaticFallback();
-    }
-  }, [activateStaticFallback]);
-
-  const mutateStaticState = useCallback(
-    (updater: (current: LiveAppState) => { nextState: LiveAppState; event?: ServerWsEvent }) => {
-      const current = loadStaticState();
-      const { nextState, event } = updater(current);
-      saveStaticState(nextState);
-      setRestaurants(nextState.restaurants);
-      setOrders(applyPublicOrAdminOrders(nextState.orders, Boolean(authSessionRef.current)));
-      if (event && bcRef.current) {
+      if (!isOwner) {
         try {
-          bcRef.current.postMessage(event);
-        } catch {
-          // Ignore BroadcastChannel errors
+          const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+          if (adminSnap.exists()) {
+            const data = adminSnap.data() as {
+              role?: AuthRole;
+              restaurantId?: string;
+              displayName?: string;
+            };
+            if (data.role === 'super_admin' || data.role === 'restro_admin') {
+              assignedRole = data.role;
+              assignedRestaurantId = data.restaurantId;
+              if (data.displayName) displayName = data.displayName;
+            }
+          }
+        } catch (err) {
+          console.warn('Could not read admin profile:', err);
+          return null;
         }
       }
-      return nextState;
+
+      if (!assignedRole) return null;
+
+      // Bootstrapped owner / super_admin can intentionally open a single-restaurant session
+      // when signing in via the Restaurant Admin modal, or full Super Admin via /super-admin-login
+      if (requestedRole === 'super_admin' && assignedRole !== 'super_admin') {
+        return null;
+      }
+
+      const effectiveRole: AuthRole =
+        requestedRole === 'restro_admin' ? 'restro_admin' : assignedRole;
+
+      const targetRestroId =
+        effectiveRole === 'restro_admin'
+          ? assignedRestaurantId ??
+            requestedRestaurantId ??
+            restaurantsRef.current[0]?.id ??
+            'swad-41'
+          : undefined;
+
+      const targetRestro = targetRestroId
+        ? restaurantsRef.current.find((r) => r.id === targetRestroId)
+        : undefined;
+
+      return {
+        token: user.uid,
+        uid: user.uid,
+        email: user.email ?? undefined,
+        role: effectiveRole,
+        restaurantId: targetRestroId,
+        displayName:
+          effectiveRole === 'super_admin'
+            ? `${displayName} (Super Admin)`
+            : `${targetRestro?.name ?? 'Restaurant'} Admin`,
+      };
     },
-    [applyPublicOrAdminOrders]
+    []
   );
 
-  const fetchServerState = useCallback(
-    async (explicitToken?: string) => {
-      if (isStaticModeRef.current) {
-        const localState = loadStaticState();
-        setRestaurants(localState.restaurants);
-        setOrders(
-          applyPublicOrAdminOrders(localState.orders, Boolean(explicitToken || authSessionRef.current))
-        );
+  // 1. Track Firebase Auth state
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setAuthSession(null);
+        setOrderContactsMap({});
+        setExpensesByRestaurant({});
+        setAuthReady(true);
         return;
       }
 
-      try {
-        const headers: Record<string, string> = {};
-        const token = explicitToken ?? authSessionRef.current?.token;
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-        const [stateRes, authRes] = await Promise.all([
-          fetch('/api/state', { headers, cache: 'no-store' }),
-          fetch('/api/auth/status', { cache: 'no-store' }),
-        ]);
+      const pref = preferredPortalRef.current;
+      const session = await resolveAdminSessionForUser(user, pref?.role, pref?.restaurantId);
+      setAuthSession(session);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, [resolveAdminSessionForUser]);
 
-        if (!stateRes.ok || !isJsonResponse(stateRes) || !authRes.ok || !isJsonResponse(authRes)) {
-          activateStaticFallback();
-          return;
-        }
-
-        const data = (await stateRes.json()) as LiveAppState;
-        const statusData = (await authRes.json()) as AuthStatus;
-
-        if (Array.isArray(data.restaurants) && data.restaurants.length > 0) {
-          setRestaurants(data.restaurants);
-        }
-        if (Array.isArray(data.orders)) {
-          setOrders(data.orders);
-        }
-        setAuthStatus(statusData);
-        setAuthStatusLoaded(true);
+  // 2. Live Firestore subscription for active restaurants & menus (works for public QR guests + admins)
+  useEffect(() => {
+    const path = 'restaurants';
+    const q = query(collection(db, path), where('isActive', '==', true), limit(30));
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const docs: Restaurant[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id || docSnap.id),
+            name: String(d.name || 'Restaurant'),
+            subtitle: String(d.subtitle || ''),
+            venueMode: d.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+            currencySymbol: String(d.currencySymbol || '₹'),
+            taxRate: Number(d.taxRate) || 0,
+            estimatedPrepMinutes: Number(d.estimatedPrepMinutes) || 10,
+            address: String(d.address || ''),
+            phoneNumbers: Array.isArray(d.phoneNumbers) ? d.phoneNumbers.map(String) : [],
+            ownerName: String(d.ownerName || 'Outlet Owner'),
+            ownerPhone: String(d.ownerPhone || '—'),
+            headOfChefName: typeof d.headOfChefName === 'string' ? d.headOfChefName : undefined,
+            chefName: String(d.chefName || 'Head Chef'),
+            chefSpecialty: String(d.chefSpecialty || ''),
+            kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
+            isActive: d.isActive !== false,
+            createdAt: toIsoString(d.createdAt),
+            menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
+            expenses: [],
+          };
+        });
+        setCloudRestaurants(docs);
+        setIsConnected(true);
         setIsLoading(false);
-      } catch {
-        activateStaticFallback();
+      },
+      (error) => {
+        setIsConnected(false);
+        setIsLoading(false);
+        handleFirestoreError(error, OperationType.LIST, path);
       }
-    },
-    [activateStaticFallback, applyPublicOrAdminOrders]
+    );
+    return unsub;
+  }, []);
+
+  // 3. One-time cloud seeding of initial outlets when bootstrapped owner signs in and /restaurants is empty
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firebaseUser ||
+      !authSession ||
+      seededCloudRef.current ||
+      cloudRestaurants === null ||
+      cloudRestaurants.length > 0
+    ) {
+      return;
+    }
+
+    const isOwner =
+      firebaseUser.emailVerified &&
+      (firebaseUser.email ?? '').toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
+    if (!isOwner && authSession.role !== 'super_admin') return;
+
+    seededCloudRef.current = true;
+    const seedOnce = async () => {
+      for (const restro of initialSeed.restaurants) {
+        const ref = doc(db, 'restaurants', restro.id);
+        try {
+          const existing = await getDoc(ref);
+          if (!existing.exists()) {
+            await setDoc(ref, buildRestaurantFirestorePayload(restro, true));
+          }
+        } catch (err) {
+          console.warn('Auto-seed skipped for restaurant:', restro.id, err);
+        }
+      }
+    };
+    void seedOnce();
+  }, [authReady, firebaseUser, authSession, cloudRestaurants, initialSeed.restaurants]);
+
+  // 4. Live Firestore subscription for ALL real-time orders (PII-free queue, synced across ALL devices & Vercel!)
+  useEffect(() => {
+    const path = 'orders';
+    const q = query(
+      collection(db, path),
+      where('status', 'in', ['placed', 'preparing', 'ready', 'completed']),
+      limit(200)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const nextOrders: Order[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: String(d.id || docSnap.id),
+            restaurantId: String(d.restaurantId || 'swad-41'),
+            restaurantName: String(d.restaurantName || 'Swad 41'),
+            tokenNumber: Number(d.tokenNumber) || 100,
+            status: (d.status as OrderStatus) || 'placed',
+            fulfillmentType: (d.fulfillmentType as FulfillmentType) || 'street_queue',
+            tableNumber: typeof d.tableNumber === 'string' ? d.tableNumber : undefined,
+            customerName: String(d.customerName || 'Guest'),
+            customerPhone: String(d.customerPhoneMasked || '••••'),
+            phoneHash: typeof d.phoneHash === 'string' ? d.phoneHash : undefined,
+            paymentMethod: (d.paymentMethod as PaymentMethod) || 'upi',
+            paymentStatus: d.paymentStatus === 'pay_at_counter' ? 'pay_at_counter' : 'paid',
+            items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
+            estimatedMinutes: Number(d.estimatedMinutes) || 10,
+            subtotal: Number(d.subtotal) || 0,
+            tax: Number(d.tax) || 0,
+            total: Number(d.total) || 0,
+            estimatedCost: Number(d.estimatedCost) || 0,
+            createdAt: toIsoString(d.createdAt),
+            preparingAt: typeof d.preparingAt === 'string' ? d.preparingAt : undefined,
+            readyAt: typeof d.readyAt === 'string' ? d.readyAt : undefined,
+            completedAt: typeof d.completedAt === 'string' ? d.completedAt : undefined,
+            pings: Array.isArray(d.pings) ? (d.pings as CustomerPing[]) : [],
+          };
+        });
+
+        // Fire real-time sound/toast callbacks for newly created orders & newly sent pings
+        if (knownOrderIdsRef.current !== null) {
+          for (const ord of nextOrders) {
+            if (!knownOrderIdsRef.current.has(ord.id)) {
+              onNewOrderRef.current?.(ord);
+            }
+            const prevPingCount = knownPingCountsRef.current.get(ord.id) ?? 0;
+            if (ord.pings.length > prevPingCount && ord.pings[0]) {
+              onOrderPingedRef.current?.({
+                orderId: ord.id,
+                ping: ord.pings[0],
+                order: ord,
+              });
+            }
+          }
+        }
+
+        knownOrderIdsRef.current = new Set(nextOrders.map((o) => o.id));
+        const nextPingMap = new Map<string, number>();
+        nextOrders.forEach((o) => nextPingMap.set(o.id, o.pings.length));
+        knownPingCountsRef.current = nextPingMap;
+
+        setRawOrders(nextOrders);
+        setIsConnected(true);
+        setIsLoading(false);
+      },
+      (error) => {
+        setIsConnected(false);
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    );
+    return unsub;
+  }, []);
+
+  // 5. Admin-only isolated PII listener (/orderContacts) so signed-in admins get real customer phone numbers
+  const adminUid = firebaseUser?.uid ?? null;
+  const adminRole = authSession?.role ?? null;
+  const adminRestaurantId = authSession?.restaurantId ?? null;
+
+  useEffect(() => {
+    if (!authReady || !adminUid || !adminRole) {
+      setOrderContactsMap({});
+      return;
+    }
+
+    const path = 'orderContacts';
+    const q =
+      adminRole === 'restro_admin' && adminRestaurantId
+        ? query(
+            collection(db, path),
+            where('restaurantId', '==', adminRestaurantId),
+            limit(250)
+          )
+        : query(collection(db, path), limit(250));
+
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const nextMap: Record<string, string> = {};
+        snapshot.docs.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (typeof d.customerPhone === 'string') {
+            nextMap[docSnap.id] = d.customerPhone;
+          }
+        });
+        setOrderContactsMap(nextMap);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    );
+    return unsub;
+  }, [authReady, adminUid, adminRole, adminRestaurantId]);
+
+  // 6. Admin-only daily expenses listener (/restaurants/{id}/expenses)
+  const restaurantIdsKey = useMemo(
+    () => restaurants.map((r) => r.id).join(','),
+    [restaurants]
   );
 
   useEffect(() => {
-    fetchServerState();
-
-    // Cross-tab BroadcastChannel for Vercel static live sync
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        const bc = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-        bcRef.current = bc;
-        bc.onmessage = (ev: MessageEvent<ServerWsEvent>) => {
-          if (!isStaticModeRef.current) return;
-          const parsed = ev.data;
-          const local = loadStaticState();
-          setRestaurants(local.restaurants);
-          setOrders(applyPublicOrAdminOrders(local.orders, Boolean(authSessionRef.current)));
-          if (parsed?.type === 'order:created') {
-            onNewOrderRef.current?.(parsed.payload);
-          } else if (parsed?.type === 'order:pinged') {
-            onOrderPingedRef.current?.(parsed.payload);
-          }
-        };
-      } catch {
-        // BroadcastChannel unsupported
-      }
+    if (!authReady || !adminUid || !adminRole) {
+      setExpensesByRestaurant({});
+      return;
     }
 
-    let ws: WebSocket | null = null;
-    let reconnectTimer: number | null = null;
-    let unmounted = false;
-    let wsFailures = 0;
+    const targetIds =
+      adminRole === 'restro_admin' && adminRestaurantId
+        ? [adminRestaurantId]
+        : restaurantIdsKey.split(',').filter(Boolean);
 
-    const connect = () => {
-      if (unmounted || isStaticModeRef.current) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
-
-      try {
-        ws = new WebSocket(wsUrl);
-      } catch {
-        return;
-      }
-
-      ws.onopen = () => {
-        wsFailures = 0;
-        if (!unmounted) setIsConnected(true);
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data as string) as ServerWsEvent;
-          if (parsed.type === 'state:init') {
-            if (authSessionRef.current) {
-              // Keep full unmasked orders for signed-in admins
-              fetchServerState();
-              return;
-            }
-            if (parsed.payload.restaurants.length > 0) {
-              setRestaurants(parsed.payload.restaurants);
-            }
-            setOrders(parsed.payload.orders);
-            setIsLoading(false);
-          } else if (parsed.type === 'order:created') {
-            if (authSessionRef.current) {
-              fetchServerState();
-            } else {
-              upsertOrder(parsed.payload);
-            }
-            onNewOrderRef.current?.(parsed.payload);
-          } else if (parsed.type === 'order:updated') {
-            if (authSessionRef.current) {
-              fetchServerState();
-            } else {
-              upsertOrder(parsed.payload);
-            }
-          } else if (parsed.type === 'order:pinged') {
-            if (authSessionRef.current) {
-              fetchServerState();
-            } else {
-              upsertOrder(parsed.payload.order);
-            }
-            onOrderPingedRef.current?.(parsed.payload);
-          } else if (
-            parsed.type === 'restaurant:created' ||
-            parsed.type === 'restaurant:updated'
-          ) {
-            upsertRestaurant(parsed.payload);
-          }
-        } catch {
-          // Ignore malformed WS payloads
+    const unsubs = targetIds.map((restroId) => {
+      const path = `restaurants/${restroId}/expenses`;
+      const q = query(
+        collection(db, 'restaurants', restroId, 'expenses'),
+        where('restaurantId', '==', restroId),
+        limit(100)
+      );
+      return onSnapshot(
+        q,
+        (snapshot) => {
+          const list: DailyExpense[] = snapshot.docs
+            .map((docSnap) => {
+              const d = docSnap.data();
+              return {
+                id: String(d.id || docSnap.id),
+                restaurantId: String(d.restaurantId || restroId),
+                category: (d.category as ExpenseCategory) || 'Raw Ingredients',
+                description: String(d.description || ''),
+                amount: Number(d.amount) || 0,
+                createdAt: toIsoString(d.createdAt),
+              };
+            })
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          setExpensesByRestaurant((prev) => ({ ...prev, [restroId]: list }));
+        },
+        (error) => {
+          console.warn('Expenses listener warning for', path, error);
         }
-      };
-
-      ws.onclose = () => {
-        if (!unmounted && !isStaticModeRef.current) {
-          setIsConnected(false);
-          wsFailures += 1;
-          if (wsFailures <= 5) {
-            reconnectTimer = window.setTimeout(connect, 2500);
-          }
-        }
-      };
-
-      ws.onerror = () => {
-        ws?.close();
-      };
-    };
-
-    connect();
+      );
+    });
 
     return () => {
-      unmounted = true;
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      ws?.close();
-      bcRef.current?.close();
-      bcRef.current = null;
+      unsubs.forEach((u) => u());
     };
-  }, [applyPublicOrAdminOrders, fetchServerState, upsertOrder, upsertRestaurant]);
+  }, [authReady, adminUid, adminRole, adminRestaurantId, restaurantIdsKey]);
 
-  // ── Auth Actions ───────────────────────────────────────────────────────
-  const claimAdmin = useCallback(
-    async (input: {
-      role: AuthRole;
-      password: string;
-      restaurantId?: string;
-    }): Promise<AuthSession> => {
-      const password = input.password.trim();
-      if (password.length < 6) {
-        throw new Error('Choose a password with at least 6 characters.');
-      }
+  // Helper: ensure a seeded restaurant exists in Firestore before updating it
+  const ensureRestaurantPersisted = useCallback(async (restaurantId: string): Promise<Restaurant> => {
+    const ref = doc(db, 'restaurants', restaurantId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const existing = restaurantsRef.current.find((r) => r.id === restaurantId);
+      if (existing) return existing;
+    }
+    const localTarget =
+      restaurantsRef.current.find((r) => r.id === restaurantId) ??
+      initialSeed.restaurants.find((r) => r.id === restaurantId);
+    if (!localTarget) {
+      throw new Error('Restaurant not found.');
+    }
+    await setDoc(ref, buildRestaurantFirestorePayload(localTarget, true));
+    return localTarget;
+  }, [initialSeed.restaurants]);
 
-      if (isStaticModeRef.current) {
-        const rec = loadStaticAuthRecord();
-        if (input.role === 'super_admin' && rec.superAdminHash) {
-          throw new Error('Super Admin password is already set. Please sign in.');
-        }
-        if (input.role === 'restro_admin' && rec.restroAdminHash) {
-          throw new Error('Restaurant Admin password is already set. Please sign in.');
-        }
-        const hashed = await hashLocalPassword(password);
-        if (input.role === 'super_admin') {
-          rec.superAdminHash = hashed;
-        } else {
-          rec.restroAdminHash = hashed;
-        }
-        saveStaticAuthRecord(rec);
+  // ── Auth Actions (Google Sign-In via Firebase Auth) ────────────────────
+  const signInWithGoogle = useCallback(
+    async (input: { role: AuthRole; restaurantId?: string }): Promise<AuthSession> => {
+      setPreferredPortal({ role: input.role, restaurantId: input.restaurantId });
+      preferredPortalRef.current = { role: input.role, restaurantId: input.restaurantId };
 
-        const localState = loadStaticState();
-        const targetRestro =
-          input.role === 'restro_admin'
-            ? localState.restaurants.find((r) => r.id === input.restaurantId) ??
-              localState.restaurants[0]
-            : undefined;
-        const session: AuthSession = {
-          token: `local-${Date.now().toString(36)}`,
-          role: input.role,
-          restaurantId: targetRestro?.id,
-          displayName:
-            input.role === 'super_admin'
-              ? 'Super Admin'
-              : `${targetRestro?.name ?? 'Restaurant'} Admin`,
-        };
-        authSessionRef.current = session;
-        setAuthSession(session);
-        setAuthStatus({
-          restroAdminConfigured: Boolean(rec.restroAdminHash),
-          superAdminConfigured: Boolean(rec.superAdminHash),
-          usingLocalFallback: true,
-        });
-        setOrders(localState.orders);
-        return session;
+      const cred = await signInWithPopup(auth, googleProvider);
+      const user = cred.user;
+      const session = await resolveAdminSessionForUser(user, input.role, input.restaurantId);
+      if (!session) {
+        await signOut(auth);
+        throw new Error(
+          `The account ${user.email || 'selected'} is not authorized for ${
+            input.role === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
+          } access. Please sign in with the authorized owner account.`
+        );
       }
-
-      const res = await fetch('/api/auth/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      if (!isJsonResponse(res)) {
-        activateStaticFallback();
-        return claimAdmin(input);
-      }
-      const data = (await res.json()) as AuthSession & { error?: string };
-      if (!res.ok) {
-        if (res.status === 409) {
-          setAuthStatus((prev) => ({
-            ...prev,
-            restroAdminConfigured:
-              input.role === 'restro_admin' ? true : prev.restroAdminConfigured,
-            superAdminConfigured:
-              input.role === 'super_admin' ? true : prev.superAdminConfigured,
-          }));
-        }
-        throw new Error(data.error || 'Could not set admin password.');
-      }
-      authSessionRef.current = data;
-      setAuthSession(data);
-      setAuthStatus((prev) => ({
-        ...prev,
-        restroAdminConfigured:
-          input.role === 'restro_admin' ? true : prev.restroAdminConfigured,
-        superAdminConfigured:
-          input.role === 'super_admin' ? true : prev.superAdminConfigured,
-      }));
-      await fetchServerState(data.token);
-      return data;
+      setAuthSession(session);
+      authSessionRef.current = session;
+      return session;
     },
-    [activateStaticFallback, fetchServerState]
-  );
-
-  const loginAdmin = useCallback(
-    async (input: {
-      role: AuthRole;
-      password: string;
-      restaurantId?: string;
-    }): Promise<AuthSession> => {
-      if (isStaticModeRef.current) {
-        const rec = loadStaticAuthRecord();
-        const stored =
-          input.role === 'super_admin' ? rec.superAdminHash : rec.restroAdminHash;
-        if (!stored) {
-          throw new Error('Password not configured yet. Complete first-time setup.');
-        }
-        const ok = await verifyLocalPassword(input.password.trim(), stored);
-        if (!ok) {
-          throw new Error('Incorrect password. Please try again.');
-        }
-        const localState = loadStaticState();
-        const targetRestro =
-          input.role === 'restro_admin'
-            ? localState.restaurants.find((r) => r.id === input.restaurantId) ??
-              localState.restaurants[0]
-            : undefined;
-        const session: AuthSession = {
-          token: `local-${Date.now().toString(36)}`,
-          role: input.role,
-          restaurantId: targetRestro?.id,
-          displayName:
-            input.role === 'super_admin'
-              ? 'Super Admin'
-              : `${targetRestro?.name ?? 'Restaurant'} Admin`,
-        };
-        authSessionRef.current = session;
-        setAuthSession(session);
-        setOrders(localState.orders);
-        return session;
-      }
-
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      if (!isJsonResponse(res)) {
-        activateStaticFallback();
-        return loginAdmin(input);
-      }
-      const data = (await res.json()) as AuthSession & { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || 'Incorrect password.');
-      }
-      authSessionRef.current = data;
-      setAuthSession(data);
-      await fetchServerState(data.token);
-      return data;
-    },
-    [activateStaticFallback, fetchServerState]
+    [resolveAdminSessionForUser]
   );
 
   const logout = useCallback(() => {
-    authSessionRef.current = null;
+    setPreferredPortal(null);
+    preferredPortalRef.current = null;
     setAuthSession(null);
-    if (isStaticModeRef.current) {
-      const localState = loadStaticState();
-      setOrders(applyPublicOrAdminOrders(localState.orders, false));
-    } else {
-      fetchServerState('');
-    }
-  }, [applyPublicOrAdminOrders, fetchServerState]);
+    authSessionRef.current = null;
+    void signOut(auth);
+  }, []);
 
-  // ── Customer Order History Lookup ──────────────────────────────────────
+  const refreshAuthStatus = useCallback(async () => {
+    // Auth readiness is managed live by Firebase onAuthStateChanged
+  }, []);
+
+  const authStatus: AuthStatus = useMemo(
+    () => ({
+      restroAdminConfigured: true,
+      superAdminConfigured: true,
+      usingLocalFallback: false,
+    }),
+    []
+  );
+
+  // ── Customer Order History Lookup by Phone (Privacy-Preserving SHA-256 Hash) ──
   const lookupOrdersByPhone = useCallback(async (phone: string): Promise<Order[]> => {
     const digits = phone.replace(/\D/g, '');
     if (digits.length < 7) {
       throw new Error('Enter at least 7 digits of your phone number.');
     }
-    const last10 = digits.slice(-10);
+    const targetHash = await hashPhoneLast10(digits);
+    return ordersRef.current.filter((o) => o.phoneHash === targetHash);
+  }, []);
 
-    if (isStaticModeRef.current) {
-      const localState = loadStaticState();
-      return localState.orders.filter((o) => {
-        const normalized = o.customerPhone.replace(/\D/g, '');
-        return normalized.endsWith(last10) || normalized.includes(digits);
-      });
+  // ── Order Placement (Public — Atomic Cross-Device Firestore Transaction!) ──
+  const createOrder = useCallback(async (input: CreateOrderInput): Promise<Order> => {
+    const restaurant =
+      restaurantsRef.current.find((r) => r.id === input.restaurantId) ??
+      restaurantsRef.current[0];
+    if (!restaurant) {
+      throw new Error('No active restaurant found.');
     }
+
+    const customerName = input.customerName.trim().slice(0, 80);
+    const customerPhone = input.customerPhone.trim().slice(0, 24);
+    if (!customerName) {
+      throw new Error('Please enter your name.');
+    }
+    if (customerPhone.replace(/\D/g, '').length < 7) {
+      throw new Error('Please enter a valid mobile number so the kitchen can ping you.');
+    }
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      throw new Error('Add at least one dish to place your order.');
+    }
+
+    const sanitizedItems: CartItem[] = input.items.slice(0, 50).map((item, idx) => {
+      const qty = Math.max(1, Math.min(25, Math.floor(Number(item.quantity) || 1)));
+      const unitPrice = Math.max(0, Number(item.unitPrice) || 0);
+      const menuRef = restaurant.menu.find((m) => m.id === item.menuItemId);
+      const baseCost = menuRef ? menuRef.costPrice : Math.round(unitPrice * 0.4);
+      const modifiersExtra = Math.max(0, unitPrice - (menuRef?.price ?? unitPrice));
+      const unitCost =
+        typeof item.unitCost === 'number' && item.unitCost > 0
+          ? item.unitCost
+          : roundMoney(baseCost + modifiersExtra * 0.45);
+      const prepMinutes = Math.max(1, Math.min(45, Math.floor(Number(item.prepMinutes) || 8)));
+
+      return {
+        cartItemId: String(item.cartItemId || `item-${Date.now()}-${idx}`),
+        menuItemId: String(item.menuItemId || ''),
+        name: String(item.name || 'Menu Item').slice(0, 120),
+        basePrice: Math.max(0, Number(item.basePrice) || unitPrice),
+        unitPrice,
+        unitCost,
+        prepMinutes,
+        isVeg: typeof item.isVeg === 'boolean' ? item.isVeg : Boolean(menuRef?.isVeg),
+        quantity: qty,
+        selectedModifiers: Array.isArray(item.selectedModifiers) ? item.selectedModifiers : [],
+        specialInstructions: String(item.specialInstructions ?? '').trim().slice(0, 200),
+      };
+    });
+
+    const subtotal = roundMoney(
+      sanitizedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    );
+    const estimatedCost = roundMoney(
+      sanitizedItems.reduce((sum, item) => sum + item.unitCost * item.quantity, 0)
+    );
+    const tax = roundMoney(subtotal * restaurant.taxRate);
+    const total = roundMoney(subtotal + tax);
+    const estimatedMinutes = computeEstimatedMinutes(
+      sanitizedItems,
+      restaurant.estimatedPrepMinutes
+    );
+    const phoneHash = await hashPhoneLast10(customerPhone);
+    const customerPhoneMasked = maskPhone(customerPhone);
+    const tableNumber =
+      input.fulfillmentType === 'dine_in' && input.tableNumber?.trim()
+        ? input.tableNumber.trim().slice(0, 16)
+        : undefined;
+
+    const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const counterRef = doc(db, 'counters', 'global');
 
     try {
-      const res = await fetch(`/api/orders/history?phone=${encodeURIComponent(digits)}`);
-      if (!isJsonResponse(res)) {
-        activateStaticFallback();
-        const localState = loadStaticState();
-        return localState.orders.filter((o) => o.customerPhone.replace(/\D/g, '').endsWith(last10));
-      }
-      const data = (await res.json()) as { orders?: Order[]; error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not look up order history.');
-      }
-      return data.orders ?? [];
-    } catch (err) {
-      if (err instanceof Error && err.message.includes('digits')) throw err;
-      const localState = loadStaticState();
-      return localState.orders.filter((o) => o.customerPhone.replace(/\D/g, '').endsWith(last10));
-    }
-  }, [activateStaticFallback]);
+      const resultOrder = await runTransaction(db, async (tx) => {
+        const counterSnap = await tx.get(counterRef);
+        let tokenNumber = 107;
+        if (!counterSnap.exists()) {
+          tx.set(counterRef, {
+            nextToken: 108,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const currentNext = Number(counterSnap.data().nextToken) || 107;
+          tokenNumber = currentNext;
+          tx.update(counterRef, {
+            nextToken: currentNext + 1,
+            updatedAt: serverTimestamp(),
+          });
+        }
 
-  // ── Order Placement (Public — works on Node AND static Vercel!) ────────
-  const createOrderLocal = useCallback(
-    (input: CreateOrderInput): Order => {
-      let createdOrder!: Order;
-      mutateStaticState((current) => {
-        const restaurant =
-          current.restaurants.find((r) => r.id === input.restaurantId) ?? current.restaurants[0];
-        const subtotal = roundMoney(
-          input.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)
-        );
-        const estimatedCost = roundMoney(
-          input.items.reduce(
-            (s, i) => s + (i.unitCost || Math.round(i.unitPrice * 0.4)) * i.quantity,
-            0
-          )
-        );
-        const tax = roundMoney(subtotal * restaurant.taxRate);
-        const total = roundMoney(subtotal + tax);
-        const tokenNumber = current.nextTokenNumber;
+        const orderId = `ord-${tokenNumber}-${suffix}`;
+        const orderRef = doc(db, 'orders', orderId);
+        const contactRef = doc(db, 'orderContacts', orderId);
 
-        createdOrder = {
-          id: `ord-${tokenNumber}-${Date.now().toString(36)}`,
+        const orderDoc: Record<string, unknown> = {
+          id: orderId,
           restaurantId: restaurant.id,
-          restaurantName: restaurant.name,
+          restaurantName: restaurant.name.slice(0, 100),
           tokenNumber,
           status: 'placed',
           fulfillmentType: input.fulfillmentType,
-          tableNumber: input.fulfillmentType === 'dine_in' ? input.tableNumber : undefined,
-          customerName: input.customerName.trim().slice(0, 80),
-          customerPhone: input.customerPhone.trim().slice(0, 24),
+          customerName,
+          customerPhoneMasked,
+          phoneHash,
           paymentMethod: input.paymentMethod,
           paymentStatus: input.paymentMethod === 'counter' ? 'pay_at_counter' : 'paid',
-          items: input.items,
-          estimatedMinutes: computeEstimatedMinutes(input.items, restaurant.estimatedPrepMinutes),
+          items: stripUndefined(sanitizedItems),
+          estimatedMinutes,
+          subtotal,
+          tax,
+          total,
+          estimatedCost,
+          pings: [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (tableNumber) {
+          orderDoc.tableNumber = tableNumber;
+        }
+
+        tx.set(orderRef, orderDoc);
+        tx.set(contactRef, {
+          orderId,
+          restaurantId: restaurant.id,
+          customerPhone,
+          createdAt: serverTimestamp(),
+        });
+
+        return {
+          id: orderId,
+          restaurantId: restaurant.id,
+          restaurantName: restaurant.name,
+          tokenNumber,
+          status: 'placed' as OrderStatus,
+          fulfillmentType: input.fulfillmentType,
+          tableNumber,
+          customerName,
+          customerPhone,
+          phoneHash,
+          paymentMethod: input.paymentMethod,
+          paymentStatus: input.paymentMethod === 'counter' ? ('pay_at_counter' as const) : ('paid' as const),
+          items: sanitizedItems,
+          estimatedMinutes,
           subtotal,
           tax,
           total,
@@ -708,118 +841,69 @@ export function useLiveOrders(options?: {
           createdAt: new Date().toISOString(),
           pings: [],
         };
-
-        return {
-          nextState: {
-            ...current,
-            orders: [createdOrder, ...current.orders].slice(0, 500),
-            nextTokenNumber: tokenNumber + 1,
-          },
-          event: { type: 'order:created', payload: createdOrder },
-        };
       });
 
-      // Keep unmasked copy in current session for the placing customer
-      upsertOrder(createdOrder);
-      onNewOrderRef.current?.(createdOrder);
-      return createdOrder;
-    },
-    [mutateStaticState, upsertOrder]
-  );
-
-  const createOrder = useCallback(
-    async (input: CreateOrderInput): Promise<Order> => {
-      if (isStaticModeRef.current) {
-        return createOrderLocal(input);
-      }
-
-      try {
-        const res = await fetch('/api/orders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(input),
-        });
-        if (!isJsonResponse(res) || res.status === 404 || res.status === 405) {
-          activateStaticFallback();
-          return createOrderLocal(input);
-        }
-        if (!res.ok) {
-          const err = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(err.error || 'Could not place your order.');
-        }
-        const created = (await res.json()) as Order;
-        upsertOrder(created);
-        return created;
-      } catch (err) {
-        if (err instanceof TypeError) {
-          activateStaticFallback();
-          return createOrderLocal(input);
-        }
-        throw err;
-      }
-    },
-    [activateStaticFallback, createOrderLocal, upsertOrder]
-  );
+      return resultOrder;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'orders');
+    }
+  }, []);
 
   // ── Protected Kitchen & Admin Mutations ────────────────────────────────
   const updateOrderStatus = useCallback(
     async (orderId: string, status: OrderStatus): Promise<Order> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) {
-          throw new Error('Please log in as Restaurant Admin to update kitchen orders.');
-        }
-        let updatedOrder!: Order;
-        mutateStaticState((current) => {
-          const idx = current.orders.findIndex((o) => o.id === orderId);
-          if (idx === -1) throw new Error('Order not found.');
-          const existing = current.orders[idx];
-          const nowIso = new Date().toISOString();
-          updatedOrder = {
-            ...existing,
-            status,
-            preparingAt: status === 'preparing' ? existing.preparingAt ?? nowIso : existing.preparingAt,
-            readyAt: status === 'ready' ? existing.readyAt ?? nowIso : existing.readyAt,
-            completedAt: status === 'completed' ? nowIso : existing.completedAt,
-          };
-          let autoPing: CustomerPing | null = null;
-          if (status === 'ready' && existing.status !== 'ready') {
-            autoPing = {
-              id: `ping-${Date.now().toString(36)}`,
-              message: buildReadyMessage(updatedOrder),
-              sentAt: nowIso,
-              channel: 'screen',
-            };
-            updatedOrder.pings = [autoPing, ...updatedOrder.pings];
-          }
-          const nextOrders = [...current.orders];
-          nextOrders[idx] = updatedOrder;
-          return {
-            nextState: { ...current, orders: nextOrders },
-            event: autoPing
-              ? {
-                  type: 'order:pinged',
-                  payload: { orderId: updatedOrder.id, ping: autoPing, order: updatedOrder },
-                }
-              : { type: 'order:updated', payload: updatedOrder },
-          };
-        });
-        return updatedOrder;
+      if (!authSessionRef.current) {
+        throw new Error('Please sign in as Restaurant Admin to update kitchen orders.');
+      }
+      const existing = ordersRef.current.find((o) => o.id === orderId);
+      if (!existing) {
+        throw new Error('Order not found.');
       }
 
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/status`, {
-        method: 'PATCH',
-        headers: authHeaders(),
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'Could not update order status.');
+      const nowIso = new Date().toISOString();
+      const nextPings = [...existing.pings];
+      if (status === 'ready' && existing.status !== 'ready') {
+        const autoPing: CustomerPing = {
+          id: `ping-${Date.now().toString(36)}`,
+          message: buildReadyMessage(existing),
+          sentAt: nowIso,
+          channel: 'screen',
+        };
+        nextPings.unshift(autoPing);
       }
-      const updated = (await res.json()) as Order;
-      upsertOrder(updated);
-      return updated;
+
+      const patch: Record<string, unknown> = {
+        status,
+        pings: nextPings.slice(0, 25),
+        updatedAt: serverTimestamp(),
+      };
+      if (status === 'preparing' && !existing.preparingAt) {
+        patch.preparingAt = nowIso;
+      }
+      if (status === 'ready' && !existing.readyAt) {
+        patch.readyAt = nowIso;
+      }
+      if (status === 'completed') {
+        patch.completedAt = nowIso;
+      }
+
+      const path = `orders/${orderId}`;
+      try {
+        await updateDoc(doc(db, 'orders', orderId), patch);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+
+      return {
+        ...existing,
+        status,
+        pings: nextPings.slice(0, 25),
+        preparingAt: (patch.preparingAt as string | undefined) ?? existing.preparingAt,
+        readyAt: (patch.readyAt as string | undefined) ?? existing.readyAt,
+        completedAt: (patch.completedAt as string | undefined) ?? existing.completedAt,
+      };
     },
-    [authHeaders, mutateStaticState, upsertOrder]
+    []
   );
 
   const pingCustomer = useCallback(
@@ -827,266 +911,294 @@ export function useLiveOrders(options?: {
       orderId: string,
       payload?: { message?: string; channel?: 'screen' | 'whatsapp' | 'sms' }
     ): Promise<{ ping: CustomerPing; order: Order }> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) {
-          throw new Error('Please log in to ping customers.');
-        }
-        let result!: { ping: CustomerPing; order: Order };
-        mutateStaticState((current) => {
-          const idx = current.orders.findIndex((o) => o.id === orderId);
-          if (idx === -1) throw new Error('Order not found.');
-          const existing = current.orders[idx];
-          const ping: CustomerPing = {
-            id: `ping-${Date.now().toString(36)}`,
-            message: payload?.message?.trim() || buildReadyMessage(existing),
-            sentAt: new Date().toISOString(),
-            channel: payload?.channel ?? 'screen',
-          };
-          const updated: Order = { ...existing, pings: [ping, ...existing.pings] };
-          const nextOrders = [...current.orders];
-          nextOrders[idx] = updated;
-          result = { ping, order: updated };
-          return {
-            nextState: { ...current, orders: nextOrders },
-            event: { type: 'order:pinged', payload: { orderId: updated.id, ping, order: updated } },
-          };
-        });
-        onOrderPingedRef.current?.({ orderId, ping: result.ping, order: result.order });
-        return result;
+      if (!authSessionRef.current) {
+        throw new Error('Please sign in to ping customers.');
+      }
+      const existing = ordersRef.current.find((o) => o.id === orderId);
+      if (!existing) {
+        throw new Error('Order not found.');
       }
 
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/ping`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(payload ?? {}),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'Could not send customer ping.');
+      const ping: CustomerPing = {
+        id: `ping-${Date.now().toString(36)}`,
+        message: payload?.message?.trim().slice(0, 260) || buildReadyMessage(existing),
+        sentAt: new Date().toISOString(),
+        channel: payload?.channel ?? 'screen',
+      };
+      const nextPings = [ping, ...existing.pings].slice(0, 25);
+
+      const path = `orders/${orderId}`;
+      try {
+        await updateDoc(doc(db, 'orders', orderId), {
+          pings: nextPings,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      const data = (await res.json()) as { ping: CustomerPing; order: Order };
-      upsertOrder(data.order);
-      return data;
+
+      return { ping, order: { ...existing, pings: nextPings } };
     },
-    [authHeaders, mutateStaticState, upsertOrder]
+    []
   );
 
-  const createRestaurant = useCallback(
-    async (input: CreateRestaurantInput): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (authSessionRef.current?.role !== 'super_admin') {
-          throw new Error('Super Admin access required.');
-        }
-        let created!: Restaurant;
-        mutateStaticState((current) => {
-          created = {
-            id: slugify(input.name),
-            name: input.name.trim(),
-            subtitle:
-              input.subtitle?.trim() || 'Freshly prepared Indian kitchen · Live QR Ordering',
-            venueMode: input.venueMode,
-            currencySymbol: '₹',
-            taxRate: 0,
-            estimatedPrepMinutes: input.estimatedPrepMinutes ?? 10,
-            address: input.address?.trim() || 'New Delhi, India',
-            phoneNumbers: input.phone?.trim() ? [input.phone.trim()] : [],
-            ownerName: input.ownerName?.trim() || 'Outlet Owner',
-            ownerPhone: input.ownerPhone?.trim() || input.phone?.trim() || '—',
-            chefName: input.chefName?.trim() || 'Head Kitchen Chef',
-            chefSpecialty:
-              input.chefSpecialty?.trim() || 'Fresh Indian Tawa & Street Kitchen Specialist',
-            kitchenHygieneNote: 'Open Hygienic Kitchen · Prepared Fresh on Order',
-            isActive: true,
-            createdAt: new Date().toISOString(),
-            menu: [],
-            expenses: [],
-          };
-          return {
-            nextState: { ...current, restaurants: [...current.restaurants, created] },
-            event: { type: 'restaurant:created', payload: created },
-          };
-        });
-        return created;
-      }
+  const createRestaurant = useCallback(async (input: CreateRestaurantInput): Promise<Restaurant> => {
+    if (authSessionRef.current?.role !== 'super_admin') {
+      throw new Error('Super Admin access required.');
+    }
 
-      const res = await fetch('/api/restaurants', {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'Could not create restaurant.');
-      }
-      const created = (await res.json()) as Restaurant;
-      upsertRestaurant(created);
-      return created;
-    },
-    [authHeaders, mutateStaticState, upsertRestaurant]
-  );
+    const id = slugify(input.name);
+    const created: Restaurant = {
+      id,
+      name: input.name.trim().slice(0, 100),
+      subtitle:
+        input.subtitle?.trim().slice(0, 160) ||
+        'Freshly prepared Indian kitchen · Live QR Ordering',
+      venueMode: input.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+      currencySymbol: '₹',
+      taxRate: 0,
+      estimatedPrepMinutes: input.estimatedPrepMinutes ?? 10,
+      address: input.address?.trim().slice(0, 240) || 'New Delhi, India',
+      phoneNumbers: input.phone?.trim() ? [input.phone.trim()] : [],
+      ownerName: input.ownerName?.trim().slice(0, 100) || 'Outlet Owner',
+      ownerPhone: input.ownerPhone?.trim().slice(0, 32) || input.phone?.trim() || '—',
+      headOfChefName: 'Master Chef on Duty',
+      chefName: input.chefName?.trim().slice(0, 100) || 'Head Kitchen Chef',
+      chefSpecialty:
+        input.chefSpecialty?.trim().slice(0, 180) ||
+        'Fresh Indian Tawa & Street Kitchen Specialist',
+      kitchenHygieneNote: 'Open Hygienic Kitchen · Prepared Fresh on Order',
+      isActive: true,
+      createdAt: new Date().toISOString(),
+      menu: [],
+      expenses: [],
+    };
+
+    const path = `restaurants/${id}`;
+    try {
+      await setDoc(doc(db, 'restaurants', id), buildRestaurantFirestorePayload(created, true));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+
+    return created;
+  }, []);
 
   const updateRestaurant = useCallback(
     async (restaurantId: string, patch: Partial<Restaurant>): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) throw new Error('Authentication required.');
-        let updated!: Restaurant;
-        mutateStaticState((current) => {
-          const idx = current.restaurants.findIndex((r) => r.id === restaurantId);
-          if (idx === -1) throw new Error('Restaurant not found.');
-          updated = { ...current.restaurants[idx], ...patch };
-          const nextRestaurants = [...current.restaurants];
-          nextRestaurants[idx] = updated;
-          return {
-            nextState: { ...current, restaurants: nextRestaurants },
-            event: { type: 'restaurant:updated', payload: updated },
-          };
-        });
-        return updated;
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const updated: Restaurant = { ...existing, ...patch };
+      const updatePayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+
+      const allowedKeys: (keyof Restaurant)[] = [
+        'name',
+        'subtitle',
+        'venueMode',
+        'taxRate',
+        'estimatedPrepMinutes',
+        'address',
+        'phoneNumbers',
+        'ownerName',
+        'ownerPhone',
+        'headOfChefName',
+        'chefName',
+        'chefSpecialty',
+        'kitchenHygieneNote',
+        'isActive',
+        'menu',
+      ];
+      for (const key of allowedKeys) {
+        if (key in patch && patch[key] !== undefined) {
+          updatePayload[key] = stripUndefined(patch[key]);
+        }
       }
 
-      const res = await fetch(`/api/restaurants/${encodeURIComponent(restaurantId)}`, {
-        method: 'PATCH',
-        headers: authHeaders(),
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'Could not save restaurant settings.');
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await updateDoc(doc(db, 'restaurants', restaurantId), updatePayload);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      const updated = (await res.json()) as Restaurant;
-      upsertRestaurant(updated);
       return updated;
     },
-    [authHeaders, mutateStaticState, upsertRestaurant]
+    [ensureRestaurantPersisted]
   );
 
   const addDish = useCallback(
     async (restaurantId: string, input: AddDishInput): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) throw new Error('Authentication required.');
-        let updated!: Restaurant;
-        mutateStaticState((current) => {
-          const idx = current.restaurants.findIndex((r) => r.id === restaurantId);
-          if (idx === -1) throw new Error('Restaurant not found.');
-          const newDish: MenuItem = {
-            id: `dish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-            name: input.name.trim(),
-            category: input.category.trim() || 'Specials',
-            description: input.description.trim() || 'Freshly prepared to order.',
-            price: roundMoney(input.price),
-            costPrice: roundMoney(input.costPrice || Math.round(input.price * 0.4)),
-            prepMinutes: Math.max(1, Math.round(input.prepMinutes || 10)),
-            spiceLevel: input.spiceLevel,
-            isVeg: input.isVeg,
-            isAvailable: true,
-            image: input.image || '/assets/dishes/special.jpg',
-            modifiers: buildStandardModifiers(input.spiceLevel, input.includeDesiGheeOption),
-          };
-          updated = {
-            ...current.restaurants[idx],
-            menu: [newDish, ...current.restaurants[idx].menu],
-          };
-          const nextRestaurants = [...current.restaurants];
-          nextRestaurants[idx] = updated;
-          return {
-            nextState: { ...current, restaurants: nextRestaurants },
-            event: { type: 'restaurant:updated', payload: updated },
-          };
-        });
-        return updated;
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
       }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const sizeBuild = buildPlateSizeModifier(input.plateSizes, roundMoney(input.price));
+      const extraGroups = sizeBuild.modifierGroup ? [sizeBuild.modifierGroup] : [];
+      const modifiers = buildStandardModifiers(
+        input.spiceLevel,
+        input.includeDesiGheeOption,
+        extraGroups
+      );
 
-      const res = await fetch(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(input),
+      const newDish: MenuItem = stripUndefined({
+        id: `dish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        name: input.name.trim().slice(0, 100),
+        category: input.category.trim().slice(0, 48) || 'Specials',
+        description:
+          input.description.trim().slice(0, 220) ||
+          'Freshly prepared to order in our hygienic kitchen.',
+        price: roundMoney(sizeBuild.basePrice),
+        costPrice: roundMoney(input.costPrice || Math.round(sizeBuild.basePrice * 0.4)),
+        priceLabel: sizeBuild.priceLabel,
+        prepMinutes: Math.max(1, Math.min(60, Math.round(input.prepMinutes || 10))),
+        spiceLevel: input.spiceLevel,
+        plateSizes: sizeBuild.plateSizes,
+        isVeg: input.isVeg,
+        isAvailable: true,
+        image: sanitizeImageUrl(input.image),
+        modifiers,
       });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'Could not add dish.');
+
+      const nextMenu = [newDish, ...existing.menu].slice(0, 120);
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await updateDoc(doc(db, 'restaurants', restaurantId), {
+          menu: stripUndefined(nextMenu),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      const data = (await res.json()) as { dish: MenuItem; restaurant: Restaurant };
-      upsertRestaurant(data.restaurant);
-      return data.restaurant;
+      return { ...existing, menu: nextMenu };
     },
-    [authHeaders, mutateStaticState, upsertRestaurant]
+    [ensureRestaurantPersisted]
   );
 
   const updateDish = useCallback(
     async (
       restaurantId: string,
       itemId: string,
-      patch: Partial<MenuItem>
+      patch: UpdateDishInput
     ): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) throw new Error('Authentication required.');
-        let updated!: Restaurant;
-        mutateStaticState((current) => {
-          const idx = current.restaurants.findIndex((r) => r.id === restaurantId);
-          if (idx === -1) throw new Error('Restaurant not found.');
-          const restro = current.restaurants[idx];
-          const nextMenu = restro.menu.map((m) => (m.id === itemId ? { ...m, ...patch } : m));
-          updated = { ...restro, menu: nextMenu };
-          const nextRestaurants = [...current.restaurants];
-          nextRestaurants[idx] = updated;
-          return {
-            nextState: { ...current, restaurants: nextRestaurants },
-            event: { type: 'restaurant:updated', payload: updated },
-          };
-        });
-        return updated;
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
       }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const nextMenu = existing.menu.map((item) => {
+        if (item.id !== itemId) return item;
 
-      const res = await fetch(
-        `/api/restaurants/${encodeURIComponent(restaurantId)}/menu/${encodeURIComponent(itemId)}`,
-        {
-          method: 'PATCH',
-          headers: authHeaders(),
-          body: JSON.stringify(patch),
+        const nextSpice: SpiceLevel | undefined =
+          patch.spiceLevel === null
+            ? undefined
+            : patch.spiceLevel !== undefined
+              ? patch.spiceLevel
+              : item.spiceLevel;
+
+        const nextPlateSizes: PlateSizePricing | undefined =
+          patch.plateSizes === null
+            ? undefined
+            : patch.plateSizes !== undefined
+              ? patch.plateSizes
+              : item.plateSizes;
+
+        const rawPrice =
+          typeof patch.price === 'number' && patch.price > 0
+            ? roundMoney(patch.price)
+            : item.price;
+
+        const shouldRebuildModifiers =
+          patch.spiceLevel !== undefined ||
+          patch.plateSizes !== undefined ||
+          patch.includeDesiGheeOption !== undefined;
+
+        let finalPrice = rawPrice;
+        let finalPriceLabel = item.priceLabel;
+        let finalPlateSizes = nextPlateSizes;
+        let finalModifiers = item.modifiers;
+
+        if (shouldRebuildModifiers) {
+          const hasGheeCurrently = item.modifiers.some((g) => g.id === 'cooking-medium');
+          const includeGhee =
+            patch.includeDesiGheeOption !== undefined
+              ? patch.includeDesiGheeOption
+              : hasGheeCurrently;
+          const sizeBuild = buildPlateSizeModifier(nextPlateSizes, rawPrice);
+          finalPrice = roundMoney(sizeBuild.basePrice);
+          finalPriceLabel = sizeBuild.priceLabel;
+          finalPlateSizes = sizeBuild.plateSizes;
+          const extraGroups = sizeBuild.modifierGroup ? [sizeBuild.modifierGroup] : [];
+          finalModifiers = buildStandardModifiers(nextSpice, includeGhee, extraGroups);
         }
-      );
-      if (!res.ok) {
-        throw new Error('Could not update dish.');
+
+        const merged: MenuItem = {
+          ...item,
+          name:
+            typeof patch.name === 'string' && patch.name.trim()
+              ? patch.name.trim().slice(0, 100)
+              : item.name,
+          category:
+            typeof patch.category === 'string' && patch.category.trim()
+              ? patch.category.trim().slice(0, 48)
+              : item.category,
+          description:
+            typeof patch.description === 'string'
+              ? patch.description.trim().slice(0, 220) || item.description
+              : item.description,
+          price: finalPrice,
+          costPrice:
+            typeof patch.costPrice === 'number' && patch.costPrice >= 0
+              ? roundMoney(patch.costPrice)
+              : item.costPrice,
+          priceLabel: finalPriceLabel,
+          prepMinutes:
+            typeof patch.prepMinutes === 'number' && patch.prepMinutes >= 1
+              ? Math.min(60, Math.round(patch.prepMinutes))
+              : item.prepMinutes,
+          spiceLevel: nextSpice,
+          plateSizes: finalPlateSizes,
+          isVeg: typeof patch.isVeg === 'boolean' ? patch.isVeg : item.isVeg,
+          isAvailable:
+            typeof patch.isAvailable === 'boolean' ? patch.isAvailable : item.isAvailable,
+          image: patch.image ? sanitizeImageUrl(patch.image) : item.image,
+          modifiers: finalModifiers,
+        };
+        return stripUndefined(merged);
+      });
+
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await updateDoc(doc(db, 'restaurants', restaurantId), {
+          menu: stripUndefined(nextMenu),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      const data = (await res.json()) as { dish: MenuItem; restaurant: Restaurant };
-      upsertRestaurant(data.restaurant);
-      return data.restaurant;
+      return { ...existing, menu: nextMenu };
     },
-    [authHeaders, mutateStaticState, upsertRestaurant]
+    [ensureRestaurantPersisted]
   );
 
   const deleteDish = useCallback(
     async (restaurantId: string, itemId: string): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) throw new Error('Authentication required.');
-        let updated!: Restaurant;
-        mutateStaticState((current) => {
-          const idx = current.restaurants.findIndex((r) => r.id === restaurantId);
-          if (idx === -1) throw new Error('Restaurant not found.');
-          const restro = current.restaurants[idx];
-          updated = { ...restro, menu: restro.menu.filter((m) => m.id !== itemId) };
-          const nextRestaurants = [...current.restaurants];
-          nextRestaurants[idx] = updated;
-          return {
-            nextState: { ...current, restaurants: nextRestaurants },
-            event: { type: 'restaurant:updated', payload: updated },
-          };
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const nextMenu = existing.menu.filter((m) => m.id !== itemId);
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await updateDoc(doc(db, 'restaurants', restaurantId), {
+          menu: stripUndefined(nextMenu),
+          updatedAt: serverTimestamp(),
         });
-        return updated;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
       }
-
-      const res = await fetch(
-        `/api/restaurants/${encodeURIComponent(restaurantId)}/menu/${encodeURIComponent(itemId)}`,
-        { method: 'DELETE', headers: authHeaders() }
-      );
-      if (!res.ok) {
-        throw new Error('Could not delete dish.');
-      }
-      const updated = (await res.json()) as Restaurant;
-      upsertRestaurant(updated);
-      return updated;
+      return { ...existing, menu: nextMenu };
     },
-    [authHeaders, mutateStaticState, upsertRestaurant]
+    [ensureRestaurantPersisted]
   );
 
   const addExpense = useCallback(
@@ -1094,87 +1206,45 @@ export function useLiveOrders(options?: {
       restaurantId: string,
       input: { category: ExpenseCategory; description: string; amount: number }
     ): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) throw new Error('Authentication required.');
-        let updated!: Restaurant;
-        mutateStaticState((current) => {
-          const idx = current.restaurants.findIndex((r) => r.id === restaurantId);
-          if (idx === -1) throw new Error('Restaurant not found.');
-          const expense: DailyExpense = {
-            id: `exp-${Date.now().toString(36)}`,
-            restaurantId,
-            category: input.category,
-            description: input.description.trim() || input.category,
-            amount: roundMoney(input.amount),
-            createdAt: new Date().toISOString(),
-          };
-          updated = {
-            ...current.restaurants[idx],
-            expenses: [expense, ...current.restaurants[idx].expenses],
-          };
-          const nextRestaurants = [...current.restaurants];
-          nextRestaurants[idx] = updated;
-          return {
-            nextState: { ...current, restaurants: nextRestaurants },
-            event: { type: 'restaurant:updated', payload: updated },
-          };
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const expenseId = `exp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const path = `restaurants/${restaurantId}/expenses/${expenseId}`;
+      try {
+        await setDoc(doc(db, 'restaurants', restaurantId, 'expenses', expenseId), {
+          id: expenseId,
+          restaurantId,
+          category: input.category,
+          description: (input.description.trim() || input.category).slice(0, 160),
+          amount: roundMoney(input.amount),
+          createdAt: serverTimestamp(),
         });
-        return updated;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
       }
-
-      const res = await fetch(`/api/restaurants/${encodeURIComponent(restaurantId)}/expenses`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(input),
-      });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || 'Could not add expense.');
-      }
-      const data = (await res.json()) as { restaurant: Restaurant };
-      upsertRestaurant(data.restaurant);
-      return data.restaurant;
+      return existing;
     },
-    [authHeaders, mutateStaticState, upsertRestaurant]
+    [ensureRestaurantPersisted]
   );
 
   const deleteExpense = useCallback(
     async (restaurantId: string, expenseId: string): Promise<Restaurant> => {
-      if (isStaticModeRef.current) {
-        if (!authSessionRef.current) throw new Error('Authentication required.');
-        let updated!: Restaurant;
-        mutateStaticState((current) => {
-          const idx = current.restaurants.findIndex((r) => r.id === restaurantId);
-          if (idx === -1) throw new Error('Restaurant not found.');
-          const restro = current.restaurants[idx];
-          updated = {
-            ...restro,
-            expenses: restro.expenses.filter((e) => e.id !== expenseId),
-          };
-          const nextRestaurants = [...current.restaurants];
-          nextRestaurants[idx] = updated;
-          return {
-            nextState: { ...current, restaurants: nextRestaurants },
-            event: { type: 'restaurant:updated', payload: updated },
-          };
-        });
-        return updated;
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
       }
-
-      const res = await fetch(
-        `/api/restaurants/${encodeURIComponent(restaurantId)}/expenses/${encodeURIComponent(
-          expenseId
-        )}`,
-        { method: 'DELETE', headers: authHeaders() }
-      );
-      if (!res.ok) {
-        throw new Error('Could not remove expense.');
+      const existing =
+        restaurantsRef.current.find((r) => r.id === restaurantId) ?? restaurantsRef.current[0];
+      const path = `restaurants/${restaurantId}/expenses/${expenseId}`;
+      try {
+        await deleteDoc(doc(db, 'restaurants', restaurantId, 'expenses', expenseId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
       }
-      const updated = (await res.json()) as Restaurant;
-      upsertRestaurant(updated);
-      return updated;
+      return existing;
     },
-    [authHeaders, mutateStaticState, upsertRestaurant]
+    []
   );
 
   return {
@@ -1182,13 +1252,12 @@ export function useLiveOrders(options?: {
     orders,
     isLoading,
     isConnected,
-    isStaticMode,
+    isStaticMode: false,
     authSession,
     authStatus,
-    authStatusLoaded,
+    authStatusLoaded: authReady,
     refreshAuthStatus,
-    claimAdmin,
-    loginAdmin,
+    signInWithGoogle,
     logout,
     lookupOrdersByPhone,
     createOrder,

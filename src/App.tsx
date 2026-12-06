@@ -172,11 +172,7 @@ export default function App() {
     restaurants,
     orders,
     authSession,
-    authStatus,
-    authStatusLoaded,
-    refreshAuthStatus,
-    claimAdmin,
-    loginAdmin,
+    signInWithGoogle,
     logout,
     lookupOrdersByPhone,
     createOrder,
@@ -265,6 +261,11 @@ export default function App() {
   };
 
   const handleQuickAddItem = (item: MenuItem) => {
+    const plateSizeGroup = item.modifiers.find((g) => g.id === 'plate-size');
+    if (plateSizeGroup && plateSizeGroup.options.length > 1) {
+      setCustomizingItem(item);
+      return;
+    }
     setCart((prev) => {
       const existingDefaultIdx = prev.findIndex(
         (c) =>
@@ -433,11 +434,7 @@ export default function App() {
   if (isSuperAdminRoute && !isSuperAdmin) {
     return (
       <SuperAdminLoginView
-        authStatus={authStatus}
-        authStatusLoaded={authStatusLoaded}
-        onRefreshAuthStatus={refreshAuthStatus}
-        onClaim={claimAdmin}
-        onLogin={loginAdmin}
+        onGoogleSignIn={signInWithGoogle}
         onSuccess={handleSuperAdminLoginSuccess}
         onExit={handleExitSuperAdminRoute}
       />
@@ -605,6 +602,7 @@ export default function App() {
             fulfillmentType={fulfillmentType}
             tableNumber={tableNumber}
             activeOrderCount={myActiveOrdersCount}
+            canSwitchOutlets={isSuperAdmin}
             onSelectRestaurant={handleSelectRestaurant}
             onFulfillmentChange={setFulfillmentType}
             onTableNumberChange={setTableNumber}
@@ -791,11 +789,7 @@ export default function App() {
         isOpen={isLoginModalOpen}
         restaurants={restaurants}
         defaultRestaurantId={activeRestaurant.id}
-        authStatus={authStatus}
-        authStatusLoaded={authStatusLoaded}
-        onRefreshAuthStatus={refreshAuthStatus}
-        onClaim={claimAdmin}
-        onLogin={loginAdmin}
+        onGoogleSignIn={signInWithGoogle}
         onSuccess={handleRestroLoginSuccess}
         onClose={() => setIsLoginModalOpen(false)}
       />

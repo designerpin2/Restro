@@ -13,19 +13,23 @@ import {
   UtensilsCrossed,
   IndianRupee,
   BarChart3,
+  Pencil,
+  Save,
+  X,
 } from 'lucide-react';
 import { DISH_IMAGE_PRESETS } from '../data/menu';
 import { formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
 import { QrPitchStudio } from './QrPitchStudio';
 import { SalesReportPanel } from './SalesReportPanel';
-import type { AddDishInput } from '../hooks/useLiveOrders';
+import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import type {
   ExpenseCategory,
   FulfillmentType,
   MenuItem,
   Order,
   OrderStatus,
+  PlateSizePricing,
   Restaurant,
   SpiceLevel,
   VenueSettings,
@@ -44,7 +48,7 @@ interface RestroAdminViewProps {
   onUpdateDish: (
     restaurantId: string,
     itemId: string,
-    patch: Partial<MenuItem>
+    patch: UpdateDishInput
   ) => Promise<Restaurant>;
   onDeleteDish: (restaurantId: string, itemId: string) => Promise<Restaurant>;
   onAddExpense: (
@@ -87,13 +91,17 @@ export function RestroAdminView({
   const [expAmount, setExpAmount] = useState('');
   const [expBusy, setExpBusy] = useState(false);
 
-  // Add dish form state
+  // Add / Edit dish form state
+  const [editingDishId, setEditingDishId] = useState<string | null>(null);
   const [dishName, setDishName] = useState('');
   const [dishCategory, setDishCategory] = useState('Omelette');
   const [dishPrice, setDishPrice] = useState('');
   const [dishCost, setDishCost] = useState('');
   const [dishPrep, setDishPrep] = useState('10');
-  const [dishSpice, setDishSpice] = useState<SpiceLevel>('Medium');
+  const [dishSpice, setDishSpice] = useState<SpiceLevel | ''>('');
+  const [plateFull, setPlateFull] = useState('');
+  const [plateHalf, setPlateHalf] = useState('');
+  const [plateQuarter, setPlateQuarter] = useState('');
   const [dishIsVeg, setDishIsVeg] = useState(true);
   const [dishGhee, setDishGhee] = useState(true);
   const [dishImage, setDishImage] = useState(DISH_IMAGE_PRESETS[0].url);
@@ -223,32 +231,105 @@ export function RestroAdminView({
     }
   };
 
-  const handleAddDish = async (e: React.FormEvent) => {
+  const resetDishForm = () => {
+    setEditingDishId(null);
+    setDishName('');
+    setDishCategory('Omelette');
+    setDishPrice('');
+    setDishCost('');
+    setDishPrep('10');
+    setDishSpice('');
+    setPlateFull('');
+    setPlateHalf('');
+    setPlateQuarter('');
+    setDishIsVeg(true);
+    setDishGhee(true);
+    setDishImage(DISH_IMAGE_PRESETS[0].url);
+    setDishDesc('');
+  };
+
+  const startEditDish = (item: MenuItem) => {
+    setEditingDishId(item.id);
+    setDishName(item.name);
+    setDishCategory(item.category);
+    setDishPrice(String(item.price));
+    setDishCost(item.costPrice ? String(item.costPrice) : '');
+    setDishPrep(String(item.prepMinutes));
+    setDishSpice(item.spiceLevel ?? '');
+    setPlateFull(item.plateSizes?.full ? String(item.plateSizes.full) : '');
+    setPlateHalf(item.plateSizes?.half ? String(item.plateSizes.half) : '');
+    setPlateQuarter(item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '');
+    setDishIsVeg(item.isVeg);
+    setDishGhee(item.modifiers.some((g) => g.id === 'ghee'));
+    setDishImage(item.image || DISH_IMAGE_PRESETS[0].url);
+    setDishDesc(item.description);
+    setDishNotice(null);
+  };
+
+  const buildPlateSizesInput = (): PlateSizePricing | undefined => {
+    const f = Number(plateFull);
+    const h = Number(plateHalf);
+    const q = Number(plateQuarter);
+    const sizes: PlateSizePricing = {};
+    if (Number.isFinite(f) && f > 0) sizes.full = Math.round(f);
+    if (Number.isFinite(h) && h > 0) sizes.half = Math.round(h);
+    if (Number.isFinite(q) && q > 0) sizes.quarter = Math.round(q);
+    return Object.keys(sizes).length > 0 ? sizes : undefined;
+  };
+
+  const handleSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    const price = Number(dishPrice);
+    const plateSizes = buildPlateSizesInput();
+    const rawPrice = Number(dishPrice);
+    const fallbackSizePrice = plateSizes
+      ? Math.min(...Object.values(plateSizes).filter((v): v is number => typeof v === 'number' && v > 0))
+      : NaN;
+    const price = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : fallbackSizePrice;
     if (!dishName.trim() || !Number.isFinite(price) || price <= 0) return;
+
     setDishBusy(true);
     setDishNotice(null);
     try {
       const costVal = Number(dishCost);
-      await onAddDish(activeRestaurant.id, {
-        name: dishName.trim(),
-        category: dishCategory.trim() || 'Specials',
-        description:
-          dishDesc.trim() || 'Freshly prepared to order in our hygienic kitchen.',
-        price,
-        costPrice: Number.isFinite(costVal) && costVal > 0 ? costVal : Math.round(price * 0.4),
-        prepMinutes: Math.max(1, Math.round(Number(dishPrep) || 10)),
-        spiceLevel: dishSpice,
-        isVeg: dishIsVeg,
-        image: dishImage,
-        includeDesiGheeOption: dishGhee,
-      });
-      setDishNotice(`Added "${dishName.trim()}" live to ${activeRestaurant.name}'s menu.`);
-      setDishName('');
-      setDishPrice('');
-      setDishCost('');
-      setDishDesc('');
+      const resolvedCost =
+        Number.isFinite(costVal) && costVal > 0 ? costVal : Math.round(price * 0.4);
+      const prepMinutes = Math.max(1, Math.round(Number(dishPrep) || 10));
+
+      if (editingDishId) {
+        await onUpdateDish(activeRestaurant.id, editingDishId, {
+          name: dishName.trim(),
+          category: dishCategory.trim() || 'Specials',
+          description:
+            dishDesc.trim() || 'Freshly prepared to order in our hygienic kitchen.',
+          price,
+          costPrice: resolvedCost,
+          prepMinutes,
+          spiceLevel: dishSpice || null,
+          plateSizes: plateSizes ?? null,
+          isVeg: dishIsVeg,
+          image: dishImage,
+          includeDesiGheeOption: dishGhee,
+        });
+        setDishNotice(`Updated "${dishName.trim()}" live on ${activeRestaurant.name}'s menu.`);
+        resetDishForm();
+      } else {
+        await onAddDish(activeRestaurant.id, {
+          name: dishName.trim(),
+          category: dishCategory.trim() || 'Specials',
+          description:
+            dishDesc.trim() || 'Freshly prepared to order in our hygienic kitchen.',
+          price,
+          costPrice: resolvedCost,
+          prepMinutes,
+          spiceLevel: dishSpice || undefined,
+          plateSizes,
+          isVeg: dishIsVeg,
+          image: dishImage,
+          includeDesiGheeOption: dishGhee,
+        });
+        setDishNotice(`Added "${dishName.trim()}" live to ${activeRestaurant.name}'s menu.`);
+        resetDishForm();
+      }
       window.setTimeout(() => setDishNotice(null), 3500);
     } finally {
       setDishBusy(false);
@@ -627,16 +708,32 @@ export function RestroAdminView({
       {/* ── SUB-TAB 2: MENU BUILDER (ADD / EDIT / STOCK TOGGLE) ────────── */}
       {subTab === 'menu' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Add New Dish Form */}
+          {/* Add / Edit Dish Form */}
           <form
-            onSubmit={handleAddDish}
+            onSubmit={handleSaveDish}
             className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
           >
-            <div>
-              <h2 className="font-display text-xl font-semibold text-[#141413]">Add New Dish</h2>
-              <p className="text-xs text-[#6B6B65] mt-0.5">
-                Publishes instantly to {activeRestaurant.name}&apos;s live QR menu.
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#141413]">
+                  {editingDishId ? 'Edit Dish' : 'Add New Dish'}
+                </h2>
+                <p className="text-xs text-[#6B6B65] mt-0.5">
+                  {editingDishId
+                    ? `Updating item live on ${activeRestaurant.name}'s QR menu.`
+                    : `Publishes instantly to ${activeRestaurant.name}'s live QR menu.`}
+                </p>
+              </div>
+              {editingDishId && (
+                <button
+                  type="button"
+                  onClick={resetDishForm}
+                  className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-semibold text-[#575752] hover:text-[#141413] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Cancel
+                </button>
+              )}
             </div>
 
             <div className="space-y-3.5">
@@ -701,7 +798,7 @@ export function RestroAdminView({
                   <input
                     type="number"
                     min={1}
-                    required
+                    required={!plateFull && !plateHalf && !plateQuarter}
                     value={dishPrice}
                     onChange={(e) => setDishPrice(e.target.value)}
                     placeholder="140"
@@ -739,13 +836,14 @@ export function RestroAdminView({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Spicy Level
+                    Spicy Level <span className="text-[#8E8E87]">(optional)</span>
                   </label>
                   <select
                     value={dishSpice}
-                    onChange={(e) => setDishSpice(e.target.value as SpiceLevel)}
+                    onChange={(e) => setDishSpice(e.target.value as SpiceLevel | '')}
                     className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
                   >
+                    <option value="">Not specified</option>
                     <option value="Non-Spicy">Non-Spicy</option>
                     <option value="Mild">Mild</option>
                     <option value="Medium">Medium</option>
@@ -767,6 +865,47 @@ export function RestroAdminView({
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#ECECE7] bg-[#FAF9F7] p-3 space-y-2">
+                <p className="text-xs font-medium text-[#575752]">
+                  Plate Size Prices <span className="text-[#8E8E87]">(optional · ₹)</span>
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-[#6B6B65] mb-1">Full</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={plateFull}
+                      onChange={(e) => setPlateFull(e.target.value)}
+                      placeholder="e.g. 240"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white font-mono text-xs text-[#141413]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B6B65] mb-1">Half</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={plateHalf}
+                      onChange={(e) => setPlateHalf(e.target.value)}
+                      placeholder="e.g. 140"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white font-mono text-xs text-[#141413]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#6B6B65] mb-1">Quarter</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={plateQuarter}
+                      onChange={(e) => setPlateQuarter(e.target.value)}
+                      placeholder="e.g. 80"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white font-mono text-xs text-[#141413]"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -801,8 +940,14 @@ export function RestroAdminView({
               disabled={dishBusy}
               className="w-full min-h-[46px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              {dishBusy ? 'Publishing Dish...' : 'Add Dish to Live Menu'}
+              {editingDishId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {dishBusy
+                ? editingDishId
+                  ? 'Saving Changes...'
+                  : 'Publishing Dish...'
+                : editingDishId
+                  ? 'Save Dish Changes'
+                  : 'Add Dish to Live Menu'}
             </button>
           </form>
 
@@ -840,7 +985,12 @@ export function RestroAdminView({
                     const available = item.isAvailable !== false;
                     const margin = item.price - (item.costPrice || Math.round(item.price * 0.4));
                     return (
-                      <tr key={item.id} className="hover:bg-[#FAF9F7]">
+                      <tr
+                        key={item.id}
+                        className={`hover:bg-[#FAF9F7] ${
+                          editingDishId === item.id ? 'bg-[#166534]/5' : ''
+                        }`}
+                      >
                         <td className="py-3 pr-3">
                           <div className="flex items-center gap-2.5">
                             <DietIcon isVeg={item.isVeg} />
@@ -849,13 +999,15 @@ export function RestroAdminView({
                                 {item.name}
                               </p>
                               <p className="text-[11px] text-[#6B6B65]">
-                                {item.category} · {item.spiceLevel} · {item.prepMinutes} min
+                                {item.category}
+                                {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}{' '}
+                                min
                               </p>
                             </div>
                           </div>
                         </td>
                         <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-[#141413]">
-                          {formatMoney(item.price, currency)}
+                          {item.priceLabel || formatMoney(item.price, currency)}
                         </td>
                         <td className="py-3 px-2 text-right font-mono tabular-nums text-[#575752]">
                           {formatMoney(item.costPrice || Math.round(item.price * 0.4), currency)}
@@ -865,6 +1017,15 @@ export function RestroAdminView({
                         </td>
                         <td className="py-3 pl-2 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => startEditDish(item)}
+                              aria-label={`Edit ${item.name}`}
+                              className="min-h-[32px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-[11px] font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Edit
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
@@ -892,7 +1053,10 @@ export function RestroAdminView({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onDeleteDish(activeRestaurant.id, item.id)}
+                              onClick={() => {
+                                if (editingDishId === item.id) resetDishForm();
+                                onDeleteDish(activeRestaurant.id, item.id);
+                              }}
                               aria-label={`Delete ${item.name}`}
                               className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] cursor-pointer"
                             >

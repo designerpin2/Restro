@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BellOff,
@@ -8,7 +8,6 @@ import {
   MessageSquare,
   Phone,
   Send,
-  History,
   UserCheck,
   ShieldCheck,
   UtensilsCrossed,
@@ -19,13 +18,16 @@ import {
   Save,
   Sparkles,
   Eye,
+  Pencil,
+  X,
 } from 'lucide-react';
 import { DISH_IMAGE_PRESETS } from '../data/menu';
-import type { AddDishInput } from '../hooks/useLiveOrders';
+import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import type {
   MenuItem,
   Order,
   OrderStatus,
+  PlateSizePricing,
   Restaurant,
   SpiceLevel,
   VenueSettings,
@@ -35,6 +37,7 @@ import { DietIcon } from './DietIcon';
 import { PublicKitchenShowcase } from './PublicKitchenShowcase';
 
 type KitchenSubView = 'tickets' | 'menu' | 'profile';
+type KitchenColumn = 'placed' | 'preparing' | 'ready' | 'completed';
 
 interface KitchenDisplayViewProps {
   orders: Order[];
@@ -62,7 +65,7 @@ interface KitchenDisplayViewProps {
   onUpdateDish: (
     restaurantId: string,
     itemId: string,
-    patch: Partial<MenuItem>
+    patch: UpdateDishInput
   ) => Promise<Restaurant>;
   onDeleteDish: (restaurantId: string, itemId: string) => Promise<Restaurant>;
 }
@@ -93,6 +96,21 @@ function formatFulfillmentShort(order: Order): string {
   return 'Counter Queue';
 }
 
+function parseOptionalPlateSizes(
+  fullStr: string,
+  halfStr: string,
+  quarterStr: string
+): PlateSizePricing | undefined {
+  const full = Number(fullStr);
+  const half = Number(halfStr);
+  const quarter = Number(quarterStr);
+  const result: PlateSizePricing = {};
+  if (fullStr.trim() && Number.isFinite(full) && full > 0) result.full = full;
+  if (halfStr.trim() && Number.isFinite(half) && half > 0) result.half = half;
+  if (quarterStr.trim() && Number.isFinite(quarter) && quarter > 0) result.quarter = quarter;
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function KitchenDisplayView({
   orders,
   restaurants,
@@ -119,20 +137,26 @@ export function KitchenDisplayView({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [kitchenTab, setKitchenTab] = useState<KitchenSubView>('tickets');
   const [previewPublicPage, setPreviewPublicPage] = useState(false);
-  const [mobileColumn, setMobileColumn] = useState<'placed' | 'preparing' | 'ready'>('placed');
-  const [showCompleted, setShowCompleted] = useState(false);
+  const [mobileColumn, setMobileColumn] = useState<KitchenColumn>('placed');
   const [showAllOutlets, setShowAllOutlets] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pingFeedback, setPingFeedback] = useState<Record<string, string>>({});
 
-  // Kitchen Menu Quick-Add state (visible only to logged-in admin)
+  // Kitchen Menu Add & Edit state (visible only to logged-in admin)
+  const dishFormRef = useRef<HTMLFormElement | null>(null);
+  const [editingDishId, setEditingDishId] = useState<string | null>(null);
   const [dishName, setDishName] = useState('');
   const [dishCategory, setDishCategory] = useState('Omelette');
+  const [dishDesc, setDishDesc] = useState('');
   const [dishPrice, setDishPrice] = useState('');
   const [dishCost, setDishCost] = useState('');
   const [dishPrep, setDishPrep] = useState('10');
-  const [dishSpice, setDishSpice] = useState<SpiceLevel>('Medium');
+  const [dishSpice, setDishSpice] = useState<SpiceLevel | ''>('');
+  const [plateFull, setPlateFull] = useState('');
+  const [plateHalf, setPlateHalf] = useState('');
+  const [plateQuarter, setPlateQuarter] = useState('');
   const [dishIsVeg, setDishIsVeg] = useState(false);
+  const [dishGhee, setDishGhee] = useState(true);
   const [dishImage, setDishImage] = useState(DISH_IMAGE_PRESETS[0].url);
   const [dishBusy, setDishBusy] = useState(false);
   const [dishNotice, setDishNotice] = useState<string | null>(null);
@@ -177,7 +201,7 @@ export function KitchenDisplayView({
     [orders, showAllOutlets, canSwitchOutlets, activeRestaurant.id]
   );
 
-  // Order-wise FIFO sorting (oldest token first for active kitchen fulfillment)
+  // Order-wise FIFO sorting (oldest token first for active columns, newest first for Completed Order column)
   const { placedOrders, preparingOrders, readyOrders, completedOrders } = useMemo(() => {
     const byOldest = (a: Order, b: Order) => a.tokenNumber - b.tokenNumber;
     const byNewest = (a: Order, b: Order) => b.tokenNumber - a.tokenNumber;
@@ -188,6 +212,42 @@ export function KitchenDisplayView({
       completedOrders: scopedOrders.filter((o) => o.status === 'completed').sort(byNewest),
     };
   }, [scopedOrders]);
+
+  const resetDishForm = () => {
+    setEditingDishId(null);
+    setDishName('');
+    setDishCategory('Omelette');
+    setDishDesc('');
+    setDishPrice('');
+    setDishCost('');
+    setDishPrep('10');
+    setDishSpice('');
+    setPlateFull('');
+    setPlateHalf('');
+    setPlateQuarter('');
+    setDishIsVeg(false);
+    setDishGhee(true);
+    setDishImage(DISH_IMAGE_PRESETS[0].url);
+  };
+
+  const handleStartEditDish = (item: MenuItem) => {
+    setEditingDishId(item.id);
+    setDishName(item.name);
+    setDishCategory(item.category);
+    setDishDesc(item.description || '');
+    setDishPrice(String(item.price));
+    setDishCost(item.costPrice ? String(item.costPrice) : '');
+    setDishPrep(String(item.prepMinutes || 10));
+    setDishSpice(item.spiceLevel ?? '');
+    setPlateFull(item.plateSizes?.full ? String(item.plateSizes.full) : '');
+    setPlateHalf(item.plateSizes?.half ? String(item.plateSizes.half) : '');
+    setPlateQuarter(item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '');
+    setDishIsVeg(item.isVeg);
+    setDishGhee(item.modifiers.some((g) => g.id === 'cooking-medium'));
+    setDishImage(item.image || DISH_IMAGE_PRESETS[0].url);
+    setDishNotice(null);
+    dishFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     setBusyId(orderId);
@@ -228,30 +288,59 @@ export function KitchenDisplayView({
     }
   };
 
-  const handleKitchenAddDish = async (e: React.FormEvent) => {
+  const handleKitchenSaveDish = async (e: React.FormEvent) => {
     e.preventDefault();
-    const price = Number(dishPrice);
-    if (!dishName.trim() || !Number.isFinite(price) || price <= 0) return;
+    const plateSizes = parseOptionalPlateSizes(plateFull, plateHalf, plateQuarter);
+    const parsedPrice = Number(dishPrice);
+    const derivedMinPlatePrice = plateSizes
+      ? Math.min(...Object.values(plateSizes).filter((v): v is number => typeof v === 'number' && v > 0))
+      : 0;
+    const effectivePrice =
+      Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : derivedMinPlatePrice;
+
+    if (!dishName.trim() || !Number.isFinite(effectivePrice) || effectivePrice <= 0) return;
+
     setDishBusy(true);
     setDishNotice(null);
     try {
       const costVal = Number(dishCost);
-      await onAddDish(activeRestaurant.id, {
-        name: dishName.trim(),
-        category: dishCategory.trim() || 'Specials',
-        description: 'Freshly prepared to order in our live kitchen.',
-        price,
-        costPrice: Number.isFinite(costVal) && costVal > 0 ? costVal : Math.round(price * 0.4),
-        prepMinutes: Math.max(1, Math.round(Number(dishPrep) || 10)),
-        spiceLevel: dishSpice,
-        isVeg: dishIsVeg,
-        image: dishImage,
-        includeDesiGheeOption: true,
-      });
-      setDishNotice(`Published "${dishName.trim()}" to the live menu.`);
-      setDishName('');
-      setDishPrice('');
-      setDishCost('');
+      const effectiveCost =
+        Number.isFinite(costVal) && costVal > 0 ? costVal : Math.round(effectivePrice * 0.4);
+      const effectivePrep = Math.max(1, Math.min(60, Math.round(Number(dishPrep) || 10)));
+
+      if (editingDishId) {
+        await onUpdateDish(activeRestaurant.id, editingDishId, {
+          name: dishName.trim(),
+          category: dishCategory.trim() || 'Specials',
+          description: dishDesc.trim() || 'Freshly prepared to order in our live kitchen.',
+          price: effectivePrice,
+          costPrice: effectiveCost,
+          prepMinutes: effectivePrep,
+          spiceLevel: dishSpice === '' ? null : dishSpice,
+          plateSizes: plateSizes ?? null,
+          isVeg: dishIsVeg,
+          image: dishImage,
+          includeDesiGheeOption: dishGhee,
+        });
+        setDishNotice(`Saved changes to "${dishName.trim()}" on the live menu.`);
+        resetDishForm();
+      } else {
+        await onAddDish(activeRestaurant.id, {
+          name: dishName.trim(),
+          category: dishCategory.trim() || 'Specials',
+          description: dishDesc.trim() || 'Freshly prepared to order in our live kitchen.',
+          price: effectivePrice,
+          costPrice: effectiveCost,
+          prepMinutes: effectivePrep,
+          spiceLevel: dishSpice === '' ? undefined : dishSpice,
+          plateSizes,
+          isVeg: dishIsVeg,
+          image: dishImage,
+          includeDesiGheeOption: dishGhee,
+        });
+        setDishNotice(`Published "${dishName.trim()}" to the live menu.`);
+        resetDishForm();
+      }
       window.setTimeout(() => setDishNotice(null), 3500);
     } finally {
       setDishBusy(false);
@@ -285,6 +374,7 @@ export function KitchenDisplayView({
         restaurant={activeRestaurant}
         restaurants={restaurants}
         orders={orders}
+        canSwitchOutlets={canSwitchOutlets}
         isAdminPreview={canManageActiveOutlet && previewPublicPage}
         onExitPreview={() => setPreviewPublicPage(false)}
         onSelectRestaurant={onSelectRestaurant}
@@ -296,6 +386,10 @@ export function KitchenDisplayView({
       />
     );
   }
+
+  const hasAnyPlateSizeEntered = Boolean(
+    parseOptionalPlateSizes(plateFull, plateHalf, plateQuarter)
+  );
 
   const renderTicket = (order: Order) => {
     const elapsedMin = Math.max(
@@ -310,25 +404,30 @@ export function KitchenDisplayView({
       readyText
     )}`;
     const smsHref = `sms:${cleanPhone}?body=${encodeURIComponent(readyText)}`;
+    const isCompleted = order.status === 'completed';
 
     return (
       <article
         key={order.id}
-        className="rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-4 sm:p-5 space-y-4 text-[#F3F3EF]"
+        className={`rounded-2xl border p-4 space-y-3.5 text-[#F3F3EF] ${
+          isCompleted
+            ? 'bg-[#171917] border-[#262926] opacity-90'
+            : 'bg-[#1B1D1B] border-[#2D302D]'
+        }`}
       >
         {/* Ticket Header */}
-        <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#2A2D2A]">
-          <div>
-            <div className="flex items-baseline gap-2.5">
-              <span className="font-mono tabular-nums text-2xl font-semibold text-white tracking-tight">
+        <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-[#2A2D2A]">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="font-mono tabular-nums text-xl font-semibold text-white tracking-tight">
                 #{order.tokenNumber}
               </span>
-              <span className="text-xs font-semibold text-[#A6D5B4]">
+              <span className="text-[11px] font-semibold text-[#A6D5B4]">
                 {formatFulfillmentShort(order)}
               </span>
             </div>
             {canManageActiveOutlet ? (
-              <p className="mt-1 text-xs text-[#A3A6A1]">
+              <p className="mt-1 text-xs text-[#A3A6A1] truncate">
                 {order.customerName} ·{' '}
                 <span className="font-mono tabular-nums text-[#D4D6D2]">
                   {order.customerPhone}
@@ -342,17 +441,29 @@ export function KitchenDisplayView({
           </div>
 
           <div className="text-right shrink-0">
-            <span
-              className={`inline-flex items-center gap-1 font-mono tabular-nums text-xs font-semibold ${
-                isUrgent ? 'text-[#FBBF24]' : 'text-[#A3A6A1]'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              {elapsedMin}m / {order.estimatedMinutes || settings.estimatedPrepMinutes}m
-            </span>
+            {isCompleted ? (
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px] font-semibold text-[#86EFAC]">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {order.completedAt
+                  ? new Date(order.completedAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'Done'}
+              </span>
+            ) : (
+              <span
+                className={`inline-flex items-center gap-1 font-mono tabular-nums text-xs font-semibold ${
+                  isUrgent ? 'text-[#FBBF24]' : 'text-[#A3A6A1]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {elapsedMin}m / {order.estimatedMinutes || settings.estimatedPrepMinutes}m
+              </span>
+            )}
             {canManageActiveOutlet && (
               <p className="text-[11px] text-[#838781] mt-0.5">
-                {order.paymentStatus === 'paid' ? 'Paid' : 'Collect at counter'} ·{' '}
+                {order.paymentStatus === 'paid' ? 'Paid' : 'Counter'} ·{' '}
                 <span className="font-mono tabular-nums text-[#D4D6D2]">
                   {formatMoney(order.total, settings.currencySymbol)}
                 </span>
@@ -362,14 +473,14 @@ export function KitchenDisplayView({
         </div>
 
         {/* Itemized Kitchen Prep List */}
-        <ul className="space-y-3">
+        <ul className="space-y-2.5">
           {order.items.map((item) => {
             const hasGhee = item.selectedModifiers.some((m) =>
               m.optionLabel.toLowerCase().includes('desi ghee')
             );
             return (
-              <li key={item.cartItemId} className="space-y-1">
-                <div className="flex items-center gap-2 text-sm">
+              <li key={item.cartItemId} className="space-y-0.5">
+                <div className="flex items-center gap-2 text-xs sm:text-sm">
                   <DietIcon isVeg={item.isVeg} />
                   <span className="font-mono tabular-nums font-semibold text-[#FBBF24] shrink-0">
                     {item.quantity}x
@@ -378,7 +489,7 @@ export function KitchenDisplayView({
                 </div>
                 {item.selectedModifiers.length > 0 && (
                   <p
-                    className={`pl-6 text-xs leading-relaxed ${
+                    className={`pl-6 text-[11px] leading-relaxed ${
                       hasGhee ? 'text-[#FDE68A] font-medium' : 'text-[#B6B9B4]'
                     }`}
                   >
@@ -386,7 +497,7 @@ export function KitchenDisplayView({
                   </p>
                 )}
                 {canManageActiveOutlet && item.specialInstructions && (
-                  <p className="pl-6 text-xs font-medium text-[#FCD34D]">
+                  <p className="pl-6 text-[11px] font-medium text-[#FCD34D]">
                     Note: {item.specialInstructions}
                   </p>
                 )}
@@ -401,14 +512,14 @@ export function KitchenDisplayView({
         )}
 
         {/* Action Controls — Visible ONLY to Logged-In Restaurant/Super Admin */}
-        {canManageActiveOutlet && (
-          <div className="pt-3 border-t border-[#2A2D2A] space-y-2.5">
+        {canManageActiveOutlet && !isCompleted && (
+          <div className="pt-3 border-t border-[#2A2D2A] space-y-2">
             {order.status === 'placed' && (
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleStatusChange(order.id, 'preparing')}
-                className="w-full min-h-[46px] px-4 rounded-xl bg-[#D97706] hover:bg-[#B45309] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <ChefHat className="w-4 h-4" />
                 Start Preparing
@@ -420,24 +531,24 @@ export function KitchenDisplayView({
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleStatusChange(order.id, 'ready')}
-                className="w-full min-h-[46px] px-4 rounded-xl bg-[#166534] hover:bg-[#15803D] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#166534] hover:bg-[#15803D] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                Mark Ready &amp; Ping Customer
+                Mark Ready &amp; Ping
               </button>
             )}
 
             {order.status === 'ready' && (
               <>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleScreenPing(order)}
-                    className="min-h-[42px] px-2.5 rounded-xl bg-[#166534] hover:bg-[#15803D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    className="min-h-[40px] px-2 rounded-xl bg-[#166534] hover:bg-[#15803D] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    <Send className="w-3.5 h-3.5 shrink-0" />
-                    Ping App
+                    <Send className="w-3 h-3 shrink-0" />
+                    Ping
                   </button>
                   <a
                     href={whatsappHref}
@@ -446,17 +557,17 @@ export function KitchenDisplayView({
                     onClick={() =>
                       onPingCustomer(order.id, { message: readyText, channel: 'whatsapp' })
                     }
-                    className="min-h-[42px] px-2.5 rounded-xl bg-[#272B27] hover:bg-[#323732] border border-[#3A3F3A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="min-h-[40px] px-2 rounded-xl bg-[#272B27] hover:bg-[#323732] border border-[#3A3F3A] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
                   >
-                    <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                    WhatsApp
+                    <MessageSquare className="w-3 h-3 shrink-0" />
+                    WA
                   </a>
                   <a
                     href={smsHref}
                     onClick={() => onPingCustomer(order.id, { message: readyText, channel: 'sms' })}
-                    className="min-h-[42px] px-2.5 rounded-xl bg-[#272B27] hover:bg-[#323732] border border-[#3A3F3A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="min-h-[40px] px-2 rounded-xl bg-[#272B27] hover:bg-[#323732] border border-[#3A3F3A] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
                   >
-                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <Phone className="w-3 h-3 shrink-0" />
                     SMS
                   </a>
                 </div>
@@ -465,23 +576,30 @@ export function KitchenDisplayView({
                   type="button"
                   disabled={isBusy}
                   onClick={() => handleStatusChange(order.id, 'completed')}
-                  className="w-full min-h-[42px] px-4 rounded-xl bg-[#272B27] hover:bg-[#353A35] text-[#D4D6D2] text-xs font-semibold transition-colors cursor-pointer"
+                  className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#272B27] hover:bg-[#353A35] text-[#D4D6D2] text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  Mark Handed Over
+                  Mark Order Complete
                 </button>
 
                 {order.pings.length > 0 && (
                   <p className="text-[11px] text-[#8E938C] font-mono tabular-nums text-center">
-                    Last pinged at{' '}
+                    Last pinged{' '}
                     {new Date(order.pings[0].sentAt).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}{' '}
-                    ({order.pings.length} sent)
+                    ({order.pings.length})
                   </p>
                 )}
               </>
             )}
+          </div>
+        )}
+
+        {isCompleted && (
+          <div className="pt-2.5 border-t border-[#262926] flex items-center justify-between text-[11px] text-[#8E938C]">
+            <span>Handed over to guest</span>
+            <span className="uppercase font-mono">{order.paymentMethod}</span>
           </div>
         )}
       </article>
@@ -495,13 +613,10 @@ export function KitchenDisplayView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#252825]">
           <div>
             <p className="text-xs font-medium text-[#9B9F99]">
-              {activeRestaurant.name} ·{' '}
-              {canManageActiveOutlet
-                ? 'Admin Kitchen Operations & Menu Control'
-                : 'Open Live Kitchen · Meet Our Team & Live Queue'}
+              {activeRestaurant.name} · Admin Kitchen Operations &amp; Menu Control
             </p>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-white">
-              {canManageActiveOutlet ? 'Kitchen Control Desk' : 'Live Open Kitchen'}
+              Kitchen Control Desk
             </h1>
           </div>
 
@@ -566,21 +681,12 @@ export function KitchenDisplayView({
                     </>
                   )}
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCompleted((v) => !v)}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-[#1B1D1B] border border-[#2D302D] hover:border-[#454A45] text-xs font-semibold text-[#E5E7E3] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <History className="w-4 h-4 text-[#9B9F99]" />
-                  {showCompleted ? 'Hide Served' : `Served (${completedOrders.length})`}
-                </button>
               </>
             )}
           </div>
         </div>
 
-        {/* Publicly Visible Chef & Owner Showcase Card */}
+        {/* Chef & Owner Quick Strip */}
         <section
           aria-label="Chef and owner details"
           className="grid grid-cols-1 md:grid-cols-3 gap-4"
@@ -642,82 +748,87 @@ export function KitchenDisplayView({
         </section>
 
         {/* Admin Kitchen Sub-Navigation (Tickets / Customize Menu / Edit Chef & Owner) */}
-        {canManageActiveOutlet && (
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D] w-fit max-w-full overflow-x-auto">
-            {(
-              [
-                {
-                  id: 'tickets',
-                  label: `Live Orders (${placedOrders.length + preparingOrders.length + readyOrders.length})`,
-                  icon: ChefHat,
-                },
-                {
-                  id: 'menu',
-                  label: `Customize Menu (${activeRestaurant.menu.length})`,
-                  icon: UtensilsCrossed,
-                },
-                { id: 'profile', label: 'Edit Chef & Owner', icon: ShieldCheck },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setKitchenTab(tab.id)}
-                  className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-                    kitchenTab === tab.id
-                      ? 'bg-[#F3F3EF] text-[#121312]'
-                      : 'text-[#A3A6A1] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D] w-fit max-w-full overflow-x-auto">
+          {(
+            [
+              {
+                id: 'tickets',
+                label: `Live Orders (${placedOrders.length + preparingOrders.length + readyOrders.length})`,
+                icon: ChefHat,
+              },
+              {
+                id: 'menu',
+                label: `Customize Menu (${activeRestaurant.menu.length})`,
+                icon: UtensilsCrossed,
+              },
+              { id: 'profile', label: 'Edit Chef & Owner', icon: ShieldCheck },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setKitchenTab(tab.id)}
+                className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                  kitchenTab === tab.id
+                    ? 'bg-[#F3F3EF] text-[#121312]'
+                    : 'text-[#A3A6A1] hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
-        {/* ── VIEW 1: LIVE KITCHEN QUEUE BOARD ───────────────────────────── */}
+        {/* ── VIEW 1: 4-COLUMN LIVE KITCHEN QUEUE BOARD ──────────────────── */}
         {kitchenTab === 'tickets' && (
           <>
-            {/* Summary Metrics Bar */}
-            <div className="grid grid-cols-3 gap-3 sm:gap-5">
+            {/* 4-Column Summary Metrics Bar */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">In Queue</p>
+                <p className="text-xs text-[#9B9F99]">1. Incoming Queue</p>
                 <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-white">
                   {placedOrders.length}
                 </p>
               </div>
               <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">Preparing Now</p>
+                <p className="text-xs text-[#9B9F99]">2. Preparing</p>
                 <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#FBBF24]">
                   {preparingOrders.length}
                 </p>
               </div>
               <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">Ready at Counter</p>
+                <p className="text-xs text-[#9B9F99]">3. Ready to Pick</p>
                 <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#86EFAC]">
                   {readyOrders.length}
                 </p>
               </div>
+              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
+                <p className="text-xs text-[#9B9F99]">4. Order Complete</p>
+                <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#D4D6D2]">
+                  {completedOrders.length}
+                </p>
+              </div>
             </div>
 
-            {/* Mobile Column Switcher */}
-            <div className="lg:hidden grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D]">
+            {/* Mobile 4-Column Switcher */}
+            <div className="xl:hidden grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D]">
               {(
                 [
                   { key: 'placed', label: `Queue (${placedOrders.length})` },
                   { key: 'preparing', label: `Prep (${preparingOrders.length})` },
                   { key: 'ready', label: `Ready (${readyOrders.length})` },
+                  { key: 'completed', label: `Done (${completedOrders.length})` },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setMobileColumn(tab.key)}
-                  className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`min-h-[40px] px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
                     mobileColumn === tab.key
                       ? 'bg-[#F3F3EF] text-[#121312]'
                       : 'text-[#A3A6A1] hover:text-white'
@@ -728,20 +839,20 @@ export function KitchenDisplayView({
               ))}
             </div>
 
-            {/* 3-Column Kitchen Board */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+            {/* 4-Column Kitchen Board */}
+            <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-start">
               {/* Column 1: Incoming Queue */}
-              <div className={`space-y-4 ${mobileColumn !== 'placed' ? 'hidden lg:block' : ''}`}>
+              <div className={`space-y-4 ${mobileColumn !== 'placed' ? 'hidden xl:block' : ''}`}>
                 <div className="flex items-baseline justify-between">
                   <h2 className="font-sans text-sm font-semibold text-white">
-                    01. Incoming Queue (FIFO)
+                    01. Incoming Queue
                   </h2>
                   <span className="font-mono tabular-nums text-xs text-[#9B9F99]">
                     {placedOrders.length}
                   </span>
                 </div>
                 {placedOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-8 text-center text-xs text-[#838781]">
+                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
                     No new tickets waiting right now.
                   </div>
                 ) : (
@@ -750,17 +861,17 @@ export function KitchenDisplayView({
               </div>
 
               {/* Column 2: Preparing */}
-              <div className={`space-y-4 ${mobileColumn !== 'preparing' ? 'hidden lg:block' : ''}`}>
+              <div className={`space-y-4 ${mobileColumn !== 'preparing' ? 'hidden xl:block' : ''}`}>
                 <div className="flex items-baseline justify-between">
                   <h2 className="font-sans text-sm font-semibold text-[#FBBF24]">
-                    02. Preparing Now
+                    02. Preparing
                   </h2>
                   <span className="font-mono tabular-nums text-xs text-[#9B9F99]">
                     {preparingOrders.length}
                   </span>
                 </div>
                 {preparingOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-8 text-center text-xs text-[#838781]">
+                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
                     No orders currently on the tawa.
                   </div>
                 ) : (
@@ -768,181 +879,287 @@ export function KitchenDisplayView({
                 )}
               </div>
 
-              {/* Column 3: Ready */}
-              <div className={`space-y-4 ${mobileColumn !== 'ready' ? 'hidden lg:block' : ''}`}>
+              {/* Column 3: Ready to Pick */}
+              <div className={`space-y-4 ${mobileColumn !== 'ready' ? 'hidden xl:block' : ''}`}>
                 <div className="flex items-baseline justify-between">
                   <h2 className="font-sans text-sm font-semibold text-[#86EFAC]">
-                    03. Ready for Pickup
+                    03. Ready to Pick
                   </h2>
                   <span className="font-mono tabular-nums text-xs text-[#9B9F99]">
                     {readyOrders.length}
                   </span>
                 </div>
                 {readyOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-8 text-center text-xs text-[#838781]">
+                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
                     Ready orders appear here as soon as the chef completes them.
                   </div>
                 ) : (
                   readyOrders.map(renderTicket)
                 )}
               </div>
-            </div>
 
-            {/* Completed History Table (Admin Only) */}
-            {canManageActiveOutlet && showCompleted && (
-              <section className="pt-6 border-t border-[#252825] space-y-4">
-                <h2 className="font-sans text-sm font-semibold text-white">Recently Handed Over</h2>
+              {/* Column 4: Order Complete (Completed Order) */}
+              <div className={`space-y-4 ${mobileColumn !== 'completed' ? 'hidden xl:block' : ''}`}>
+                <div className="flex items-baseline justify-between">
+                  <h2 className="font-sans text-sm font-semibold text-[#D4D6D2]">
+                    04. Order Complete
+                  </h2>
+                  <span className="font-mono tabular-nums text-xs text-[#9B9F99]">
+                    {completedOrders.length}
+                  </span>
+                </div>
                 {completedOrders.length === 0 ? (
-                  <p className="text-xs text-[#838781]">No completed orders yet.</p>
-                ) : (
-                  <div className="overflow-x-auto rounded-2xl border border-[#2D302D] bg-[#1B1D1B]">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#2D302D] text-[#9B9F99]">
-                        <tr>
-                          <th className="px-4 py-3 font-medium">Token</th>
-                          <th className="px-4 py-3 font-medium">Customer</th>
-                          <th className="px-4 py-3 font-medium">Mode</th>
-                          <th className="px-4 py-3 font-medium">Items</th>
-                          <th className="px-4 py-3 font-medium text-right">Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#252825] text-[#D4D6D2]">
-                        {completedOrders.slice(0, 20).map((ord) => (
-                          <tr key={ord.id}>
-                            <td className="px-4 py-3 font-mono tabular-nums font-semibold text-white">
-                              #{ord.tokenNumber}
-                            </td>
-                            <td className="px-4 py-3">
-                              {ord.customerName} ·{' '}
-                              <span className="font-mono text-[#9B9F99]">{ord.customerPhone}</span>
-                            </td>
-                            <td className="px-4 py-3">{formatFulfillmentShort(ord)}</td>
-                            <td className="px-4 py-3">
-                              {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
-                            </td>
-                            <td className="px-4 py-3 font-mono tabular-nums text-right text-white">
-                              {formatMoney(ord.total, settings.currencySymbol)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
+                    Handed-over orders appear here for quick kitchen reference.
                   </div>
+                ) : (
+                  completedOrders.slice(0, 20).map(renderTicket)
                 )}
-              </section>
-            )}
+              </div>
+            </div>
           </>
         )}
 
-        {/* ── VIEW 2: INLINE KITCHEN MENU CUSTOMIZATION (ADMIN ONLY) ─────── */}
-        {canManageActiveOutlet && kitchenTab === 'menu' && (
+        {/* ── VIEW 2: INLINE KITCHEN MENU CUSTOMIZATION (ADD + EDIT) ─────── */}
+        {kitchenTab === 'menu' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <form
-              onSubmit={handleKitchenAddDish}
+              ref={dishFormRef}
+              onSubmit={handleKitchenSaveDish}
               className="lg:col-span-5 rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-5 sm:p-6 space-y-4"
             >
-              <div>
-                <h2 className="font-display text-xl font-semibold text-white">
-                  Add Dish from Kitchen
-                </h2>
-                <p className="text-xs text-[#9B9F99] mt-0.5">
-                  Instantly publishes to {activeRestaurant.name}&apos;s QR customer menu.
-                </p>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-white">
+                    {editingDishId ? 'Edit Menu Dish' : 'Add Dish from Kitchen'}
+                  </h2>
+                  <p className="text-xs text-[#9B9F99] mt-0.5">
+                    {editingDishId
+                      ? `Updating dish live on ${activeRestaurant.name}'s QR customer menu.`
+                      : `Instantly publishes to ${activeRestaurant.name}'s QR customer menu.`}
+                  </p>
+                </div>
+                {editingDishId && (
+                  <button
+                    type="button"
+                    onClick={resetDishForm}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-[#272B27] hover:bg-[#353A35] text-xs font-semibold text-[#E5E7E3] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Cancel
+                  </button>
+                )}
               </div>
 
-              <div className="space-y-3">
-                <input
-                  type="text"
-                  required
-                  value={dishName}
-                  onChange={(e) => setDishName(e.target.value)}
-                  placeholder="Dish name (e.g. Cheese Paneer Omelette)"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#121312] border border-[#2D302D] text-sm text-white placeholder:text-[#6B6F6A]"
-                />
-
-                <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-3.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                    Dish Name
+                  </label>
                   <input
                     type="text"
                     required
-                    value={dishCategory}
-                    onChange={(e) => setDishCategory(e.target.value)}
-                    placeholder="Category"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
+                    value={dishName}
+                    onChange={(e) => setDishName(e.target.value)}
+                    placeholder="Dish name (e.g. Cheese Paneer Omelette)"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#121312] border border-[#2D302D] text-sm text-white placeholder:text-[#6B6F6A]"
                   />
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#121312] border border-[#2D302D]">
-                    <button
-                      type="button"
-                      onClick={() => setDishIsVeg(true)}
-                      className={`min-h-[32px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
-                        dishIsVeg ? 'bg-[#166534] text-white' : 'text-[#9B9F99]'
-                      }`}
-                    >
-                      Veg
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDishIsVeg(false)}
-                      className={`min-h-[32px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
-                        !dishIsVeg ? 'bg-[#991B1B] text-white' : 'text-[#9B9F99]'
-                      }`}
-                    >
-                      Non-Veg
-                    </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      Category
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={dishCategory}
+                      onChange={(e) => setDishCategory(e.target.value)}
+                      placeholder="Category"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      Dietary Type
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#121312] border border-[#2D302D]">
+                      <button
+                        type="button"
+                        onClick={() => setDishIsVeg(true)}
+                        className={`min-h-[32px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                          dishIsVeg ? 'bg-[#166534] text-white' : 'text-[#9B9F99]'
+                        }`}
+                      >
+                        Veg
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDishIsVeg(false)}
+                        className={`min-h-[32px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                          !dishIsVeg ? 'bg-[#991B1B] text-white' : 'text-[#9B9F99]'
+                        }`}
+                      >
+                        Non-Veg
+                      </button>
+                    </div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      {hasAnyPlateSizeEntered ? 'Base ₹ (Auto)' : 'Price ₹'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required={!hasAnyPlateSizeEntered}
+                      value={dishPrice}
+                      onChange={(e) => setDishPrice(e.target.value)}
+                      placeholder={hasAnyPlateSizeEntered ? 'Auto' : '140'}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] font-mono text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      Cost ₹
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={dishCost}
+                      onChange={(e) => setDishCost(e.target.value)}
+                      placeholder="55"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] font-mono text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      Cook (min)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={dishPrep}
+                      onChange={(e) => setDishPrep(e.target.value)}
+                      placeholder="10"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] font-mono text-xs text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Optional Spicy Level + Dish Image */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      Spicy Level (Optional)
+                    </label>
+                    <select
+                      value={dishSpice}
+                      onChange={(e) => setDishSpice(e.target.value as SpiceLevel | '')}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
+                    >
+                      <option value="">Not specified (Optional)</option>
+                      <option value="Non-Spicy">Non-Spicy</option>
+                      <option value="Mild">Mild</option>
+                      <option value="Medium">Medium</option>
+                      <option value="Spicy">Spicy</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                      Dish Image
+                    </label>
+                    <select
+                      value={dishImage}
+                      onChange={(e) => setDishImage(e.target.value)}
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
+                    >
+                      {DISH_IMAGE_PRESETS.map((p) => (
+                        <option key={p.url} value={p.url}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Optional Plate Size Pricing (Full / Half / Quarter) */}
+                <div className="rounded-xl bg-[#121312] border border-[#2D302D] p-3.5 space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#E5E7E3]">
+                      Plate Size Prices (Optional)
+                    </span>
+                    <span className="text-[11px] text-[#8E938C]">Full · Half · Quarter</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-[#9B9F99] mb-1">Full Plate ₹</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={plateFull}
+                        onChange={(e) => setPlateFull(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#1B1D1B] border border-[#2D302D] font-mono text-xs text-white placeholder:text-[#6B6F6A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#9B9F99] mb-1">Half Plate ₹</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={plateHalf}
+                        onChange={(e) => setPlateHalf(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#1B1D1B] border border-[#2D302D] font-mono text-xs text-white placeholder:text-[#6B6F6A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[#9B9F99] mb-1">
+                        Quarter Plate ₹
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={plateQuarter}
+                        onChange={(e) => setPlateQuarter(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#1B1D1B] border border-[#2D302D] font-mono text-xs text-white placeholder:text-[#6B6F6A]"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#838781]">
+                    Leave blank for a single standard price, or enter any size prices to let guests
+                    pick Full, Half, or Quarter when ordering.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                    Short Description (Optional)
+                  </label>
                   <input
-                    type="number"
-                    min={1}
-                    required
-                    value={dishPrice}
-                    onChange={(e) => setDishPrice(e.target.value)}
-                    placeholder="Price ₹"
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] font-mono text-xs text-white"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    value={dishCost}
-                    onChange={(e) => setDishCost(e.target.value)}
-                    placeholder="Cost ₹"
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] font-mono text-xs text-white"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={dishPrep}
-                    onChange={(e) => setDishPrep(e.target.value)}
-                    placeholder="Min"
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] font-mono text-xs text-white"
+                    type="text"
+                    value={dishDesc}
+                    onChange={(e) => setDishDesc(e.target.value)}
+                    placeholder="Key ingredients or tawa style..."
+                    className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white placeholder:text-[#6B6F6A]"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <select
-                    value={dishSpice}
-                    onChange={(e) => setDishSpice(e.target.value as SpiceLevel)}
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
-                  >
-                    <option value="Non-Spicy">Non-Spicy</option>
-                    <option value="Mild">Mild</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Spicy">Spicy</option>
-                  </select>
-                  <select
-                    value={dishImage}
-                    onChange={(e) => setDishImage(e.target.value)}
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
-                  >
-                    {DISH_IMAGE_PRESETS.map((p) => (
-                      <option key={p.url} value={p.url}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <label className="flex items-center gap-2 text-xs text-[#D4D6D2] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={dishGhee}
+                    onChange={(e) => setDishGhee(e.target.checked)}
+                    className="w-4 h-4 accent-[#166534]"
+                  />
+                  Offer &ldquo;Prepared in Pure Desi Ghee (+₹20)&rdquo; option
+                </label>
               </div>
 
               {dishNotice && <p className="text-xs font-medium text-[#86EFAC]">{dishNotice}</p>}
@@ -952,38 +1169,60 @@ export function KitchenDisplayView({
                 disabled={dishBusy}
                 className="w-full min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#15803D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                {dishBusy ? 'Adding...' : 'Add Dish to Live Menu'}
+                {editingDishId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {dishBusy
+                  ? editingDishId
+                    ? 'Saving Changes...'
+                    : 'Adding...'
+                  : editingDishId
+                    ? 'Save Dish Changes'
+                    : 'Add Dish to Live Menu'}
               </button>
             </form>
 
             <div className="lg:col-span-7 rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-5 sm:p-6 space-y-4">
-              <div className="flex items-baseline justify-between">
+              <div className="flex items-baseline justify-between gap-2">
                 <h2 className="font-display text-xl font-semibold text-white">
                   Active Kitchen Menu ({activeRestaurant.menu.length})
                 </h2>
-                <span className="text-xs text-[#9B9F99]">Pause out-of-stock or remove items</span>
+                <span className="text-xs text-[#9B9F99]">Edit, pause out-of-stock, or remove</span>
               </div>
 
-              <div className="divide-y divide-[#252825] max-h-[520px] overflow-y-auto pr-1">
+              <div className="divide-y divide-[#252825] max-h-[600px] overflow-y-auto pr-1">
                 {activeRestaurant.menu.map((item) => {
                   const available = item.isAvailable !== false;
+                  const isBeingEdited = editingDishId === item.id;
                   return (
                     <div
                       key={item.id}
-                      className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs"
+                      className={`py-3 first:pt-0 flex items-center justify-between gap-3 text-xs rounded-lg transition-colors ${
+                        isBeingEdited ? 'bg-[#232923] px-2.5 -mx-2.5' : ''
+                      }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <DietIcon isVeg={item.isVeg} />
                         <div className="min-w-0">
                           <p className="font-semibold text-white truncate">{item.name}</p>
-                          <p className="text-[11px] text-[#9B9F99]">
-                            {item.category} · {formatMoney(item.price, settings.currencySymbol)} ·{' '}
-                            {item.prepMinutes}m
+                          <p className="text-[11px] text-[#9B9F99] truncate">
+                            {item.category} ·{' '}
+                            {item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)}
+                            {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}m
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditDish(item)}
+                          className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            isBeingEdited
+                              ? 'bg-[#F3F3EF] text-[#121312]'
+                              : 'bg-[#272B27] hover:bg-[#353A35] text-[#E5E7E3]'
+                          }`}
+                        >
+                          <Pencil className="w-3 h-3" />
+                          Edit
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -1010,7 +1249,10 @@ export function KitchenDisplayView({
                         <button
                           type="button"
                           aria-label={`Remove ${item.name}`}
-                          onClick={() => onDeleteDish(activeRestaurant.id, item.id)}
+                          onClick={() => {
+                            if (editingDishId === item.id) resetDishForm();
+                            void onDeleteDish(activeRestaurant.id, item.id);
+                          }}
                           className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-[#9B9F99] hover:text-[#FCA5A5] hover:bg-[#450A0A]/40 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1025,7 +1267,7 @@ export function KitchenDisplayView({
         )}
 
         {/* ── VIEW 3: EDIT CHEF & OWNER DETAILS (ADMIN ONLY) ─────────────── */}
-        {canManageActiveOutlet && kitchenTab === 'profile' && (
+        {kitchenTab === 'profile' && (
           <form
             onSubmit={handleSaveKitchenProfile}
             className="max-w-2xl rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-6 space-y-4"
@@ -1085,7 +1327,9 @@ export function KitchenDisplayView({
             </div>
 
             <div>
-              <label className="block text-xs text-[#B6B9B4] mb-1">Kitchen Standard / Hygiene Note</label>
+              <label className="block text-xs text-[#B6B9B4] mb-1">
+                Kitchen Standard / Hygiene Note
+              </label>
               <input
                 type="text"
                 value={hygieneNote}

@@ -19,6 +19,12 @@ export type ExpenseCategory =
   | 'Packaging'
   | 'Rent & Misc';
 
+export interface PlateSizePricing {
+  full?: number;
+  half?: number;
+  quarter?: number;
+}
+
 export interface ModifierOption {
   id: string;
   label: string;
@@ -42,7 +48,8 @@ export interface MenuItem {
   costPrice: number;
   priceLabel?: string;
   prepMinutes: number;
-  spiceLevel: SpiceLevel;
+  spiceLevel?: SpiceLevel;
+  plateSizes?: PlateSizePricing;
   isVeg: boolean;
   isAvailable?: boolean;
   dietaryTag?: string;
@@ -98,6 +105,7 @@ export interface Order {
   tableNumber?: string;
   customerName: string;
   customerPhone: string;
+  phoneHash?: string;
   paymentMethod: PaymentMethod;
   paymentStatus: 'paid' | 'pay_at_counter';
   items: CartItem[];
@@ -151,6 +159,8 @@ export interface AuthSession {
   role: AuthRole;
   restaurantId?: string;
   displayName: string;
+  email?: string;
+  uid?: string;
 }
 
 export interface AuthStatus {
