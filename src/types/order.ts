@@ -8,16 +8,12 @@ export type VenueMode = 'hybrid' | 'street_counter';
 
 export type SpiceLevel = 'Non-Spicy' | 'Mild' | 'Medium' | 'Spicy';
 
-export type MenuCategory =
-  | 'Omelette'
-  | 'Bhurji'
-  | 'Kulcha Omelette'
-  | 'Egg Burger'
-  | 'Half Fry'
-  | 'Egg Roll'
-  | 'Boil Egg'
-  | 'Special'
-  | 'Extra Add-On';
+export type ExpenseCategory =
+  | 'Raw Ingredients'
+  | 'Staff Wages'
+  | 'Gas & Utilities'
+  | 'Packaging'
+  | 'Rent & Misc';
 
 export interface ModifierOption {
   id: string;
@@ -36,12 +32,15 @@ export interface ModifierGroup {
 export interface MenuItem {
   id: string;
   name: string;
-  category: MenuCategory;
+  category: string;
   description: string;
   price: number;
+  costPrice: number;
   priceLabel?: string;
   prepMinutes: number;
   spiceLevel: SpiceLevel;
+  isVeg: boolean;
+  isAvailable?: boolean;
   dietaryTag?: string;
   image: string;
   modifiers: ModifierGroup[];
@@ -61,7 +60,9 @@ export interface CartItem {
   name: string;
   basePrice: number;
   unitPrice: number;
+  unitCost: number;
   prepMinutes: number;
+  isVeg: boolean;
   quantity: number;
   selectedModifiers: SelectedModifier[];
   specialInstructions: string;
@@ -74,8 +75,19 @@ export interface CustomerPing {
   channel: 'screen' | 'whatsapp' | 'sms';
 }
 
+export interface DailyExpense {
+  id: string;
+  restaurantId: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  createdAt: string;
+}
+
 export interface Order {
   id: string;
+  restaurantId: string;
+  restaurantName: string;
   tokenNumber: number;
   status: OrderStatus;
   fulfillmentType: FulfillmentType;
@@ -89,6 +101,7 @@ export interface Order {
   subtotal: number;
   tax: number;
   total: number;
+  estimatedCost: number;
   createdAt: string;
   preparingAt?: string;
   readyAt?: string;
@@ -107,8 +120,24 @@ export interface VenueSettings {
   phoneNumbers?: string[];
 }
 
+export interface Restaurant {
+  id: string;
+  name: string;
+  subtitle: string;
+  venueMode: VenueMode;
+  currencySymbol: string;
+  taxRate: number;
+  estimatedPrepMinutes: number;
+  address: string;
+  phoneNumbers: string[];
+  isActive: boolean;
+  createdAt: string;
+  menu: MenuItem[];
+  expenses: DailyExpense[];
+}
+
 export interface LiveAppState {
-  settings: VenueSettings;
+  restaurants: Restaurant[];
   orders: Order[];
   nextTokenNumber: number;
 }
@@ -118,4 +147,5 @@ export type ServerWsEvent =
   | { type: 'order:created'; payload: Order }
   | { type: 'order:updated'; payload: Order }
   | { type: 'order:pinged'; payload: { orderId: string; ping: CustomerPing; order: Order } }
-  | { type: 'settings:updated'; payload: VenueSettings };
+  | { type: 'restaurant:created'; payload: Restaurant }
+  | { type: 'restaurant:updated'; payload: Restaurant };

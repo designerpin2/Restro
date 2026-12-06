@@ -11,23 +11,25 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
-import { HERO_IMAGE, MENU_CATEGORIES, MENU_ITEMS } from '../data/menu';
+import { HERO_IMAGE } from '../data/menu';
 import { estimateOrderPrepMinutes, formatMoney } from '../utils/format';
+import { DietIcon } from './DietIcon';
 import type {
   CartItem,
   FulfillmentType,
-  MenuCategory,
   MenuItem,
+  Restaurant,
   SpiceLevel,
-  VenueSettings,
 } from '../types/order';
 
 interface CustomerMenuViewProps {
-  settings: VenueSettings;
+  restaurant: Restaurant;
+  restaurants: Restaurant[];
   cart: CartItem[];
   fulfillmentType: FulfillmentType;
   tableNumber: string;
   activeOrderCount: number;
+  onSelectRestaurant: (restaurantId: string) => void;
   onFulfillmentChange: (next: FulfillmentType) => void;
   onTableNumberChange: (next: string) => void;
   onSelectItem: (item: MenuItem) => void;
@@ -62,11 +64,13 @@ function renderSpiceIndicator(level: SpiceLevel) {
 }
 
 export function CustomerMenuView({
-  settings,
+  restaurant,
+  restaurants,
   cart,
   fulfillmentType,
   tableNumber,
   activeOrderCount,
+  onSelectRestaurant,
   onFulfillmentChange,
   onTableNumberChange,
   onSelectItem,
@@ -75,74 +79,115 @@ export function CustomerMenuView({
   onOpenCart,
   onOpenTracker,
 }: CustomerMenuViewProps) {
-  const [selectedCategory, setSelectedCategory] = useState<'All' | MenuCategory>('All');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [dietFilter, setDietFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  const isStreetOnly = settings.venueMode === 'street_counter';
+  const availableMenu = useMemo(
+    () => restaurant.menu.filter((m) => m.isAvailable !== false),
+    [restaurant.menu]
+  );
+
+  const categories = useMemo(() => {
+    const seen = new Set<string>();
+    const ordered: string[] = ['All'];
+    availableMenu.forEach((item) => {
+      if (!seen.has(item.category)) {
+        seen.add(item.category);
+        ordered.push(item.category);
+      }
+    });
+    return ordered;
+  }, [availableMenu]);
+
+  const effectiveCategory = categories.includes(selectedCategory) ? selectedCategory : 'All';
+  const isStreetOnly = restaurant.venueMode === 'street_counter';
   const effectiveFulfillment: FulfillmentType =
     isStreetOnly && fulfillmentType === 'dine_in' ? 'street_queue' : fulfillmentType;
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return MENU_ITEMS.filter((item) => {
-      const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
+    return availableMenu.filter((item) => {
+      const matchesCat = effectiveCategory === 'All' || item.category === effectiveCategory;
+      const matchesDiet =
+        dietFilter === 'all' || (dietFilter === 'veg' ? item.isVeg : !item.isVeg);
       const matchesQuery =
         !q ||
         item.name.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q);
-      return matchesCat && matchesQuery;
+      return matchesCat && matchesDiet && matchesQuery;
     });
-  }, [selectedCategory, searchQuery]);
+  }, [availableMenu, effectiveCategory, dietFilter, searchQuery]);
 
-  // Group items by category when viewing All so the 44-item menu stays structured and easy to browse
   const groupedSections = useMemo(() => {
-    if (selectedCategory !== 'All' || searchQuery.trim()) {
-      return [{ title: selectedCategory === 'All' ? 'Matching Dishes' : selectedCategory, items: filteredItems }];
+    if (effectiveCategory !== 'All' || searchQuery.trim()) {
+      return [
+        {
+          title: effectiveCategory === 'All' ? 'Matching Dishes' : effectiveCategory,
+          items: filteredItems,
+        },
+      ];
     }
-    const order: MenuCategory[] = [
-      'Omelette',
-      'Bhurji',
-      'Kulcha Omelette',
-      'Egg Burger',
-      'Half Fry',
-      'Egg Roll',
-      'Boil Egg',
-      'Special',
-      'Extra Add-On',
-    ];
-    return order
+    const catList = categories.filter((c) => c !== 'All');
+    return catList
       .map((cat) => ({
         title: cat,
         items: filteredItems.filter((item) => item.category === cat),
       }))
       .filter((section) => section.items.length > 0);
-  }, [filteredItems, selectedCategory, searchQuery]);
+  }, [filteredItems, effectiveCategory, searchQuery, categories]);
 
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const cartSubtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  const estimatedOrderMinutes = estimateOrderPrepMinutes(cart, settings.estimatedPrepMinutes);
+  const estimatedOrderMinutes = estimateOrderPrepMinutes(cart, restaurant.estimatedPrepMinutes);
+  const isSwad41 = restaurant.id === 'swad-41';
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-7 pb-32 lg:pb-12">
-      {/* Storefront Hero — Balanced 2-Column Split on Desktop */}
+      {/* Storefront Hero */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
         <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-8 flex flex-col justify-between gap-6">
           <div className="space-y-3">
-            <p className="text-xs font-medium text-[#575752]">
-              100% Pure Eggs · Pure Desi Ghee Option (+₹20 on any item)
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[#575752]">
+                {isSwad41
+                  ? '100% Pure Eggs · Pure Desi Ghee Option (+₹20 on any item)'
+                  : restaurant.venueMode === 'street_counter'
+                    ? 'Express Street Counter · Live Token Queue'
+                    : 'QR Table & Counter Ordering · Live Kitchen Sync'}
+              </p>
+              {restaurants.length > 1 && (
+                <select
+                  aria-label="Switch restaurant"
+                  value={restaurant.id}
+                  onChange={(e) => {
+                    onSelectRestaurant(e.target.value);
+                    setSelectedCategory('All');
+                  }}
+                  className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413]"
+                >
+                  {restaurants.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      Outlet: {r.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
             <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.6rem] font-semibold text-[#141413] leading-[1.12] tracking-tight">
-              {settings.venueName}
+              {restaurant.name}
             </h1>
             <p className="text-sm sm:text-base text-[#575752] leading-relaxed max-w-xl">
-              {settings.venueSubtitle}. Add multiple dishes straight to your order, customize spice
-              level or Pure Desi Ghee, and track live kitchen updates on your phone.
+              {restaurant.subtitle}. Add multiple dishes straight to your order, customize spice
+              level or cooking style, and track live kitchen updates on your phone.
             </p>
-            {settings.address && (
+            {restaurant.address && (
               <p className="text-xs text-[#6B6B65]">
-                {settings.address} · Free home delivery above ₹300 within 2 km
+                {restaurant.address}
+                {isSwad41 ? ' · Free home delivery above ₹300 within 2 km' : ''}
               </p>
             )}
           </div>
@@ -152,8 +197,8 @@ export function CustomerMenuView({
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#141413]">How are you ordering?</span>
               <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
-                Est. {cartItemCount > 0 ? estimatedOrderMinutes : settings.estimatedPrepMinutes} min
-                order time
+                Est. {cartItemCount > 0 ? estimatedOrderMinutes : restaurant.estimatedPrepMinutes}{' '}
+                min order time
               </span>
             </div>
 
@@ -234,21 +279,23 @@ export function CustomerMenuView({
           {!failedImages.hero ? (
             <img
               src={HERO_IMAGE}
-              alt={`${settings.venueName} signature omelette platter`}
+              alt={`${restaurant.name} freshly prepared platter`}
               referrerPolicy="no-referrer"
               onError={() => setFailedImages((prev) => ({ ...prev, hero: true }))}
               className="w-full h-full object-cover"
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center p-8 text-center">
-              <p className="font-display text-2xl text-white">{settings.venueName}</p>
+              <p className="font-display text-2xl text-white">{restaurant.name}</p>
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#141413]/85 via-[#141413]/40 to-transparent p-5 flex items-end justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-[#FDE68A]">शुद्ध भोजन · स्वस्थ जीवन</p>
               <p className="text-sm text-white font-semibold mt-0.5">
-                Cooked fresh on tawa · Pure Desi Ghee +₹20
+                {isSwad41
+                  ? 'Cooked fresh on tawa · Pure Desi Ghee +₹20'
+                  : 'Prepared fresh to order · Live status updates'}
               </p>
             </div>
             {activeOrderCount > 0 && (
@@ -265,22 +312,65 @@ export function CustomerMenuView({
         </div>
       </section>
 
-      {/* Search + 9 Category Tabs */}
+      {/* Search + Veg / Non-Veg Filter + Category Tabs */}
       <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-[#6B6B65] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search omelette, bhurji, kulcha, roll, paneer..."
-              aria-label="Search menu items"
-              className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-[#E5E5E0] bg-white text-sm text-[#141413] placeholder:text-[#8E8E87] focus:border-[#166534] focus:outline-none"
-            />
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-[#6B6B65] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search omelette, bhurji, kulcha, roll, paneer..."
+                aria-label="Search menu items"
+                className="w-full min-h-[44px] pl-10 pr-4 rounded-xl border border-[#E5E5E0] bg-white text-sm text-[#141413] placeholder:text-[#8E8E87] focus:border-[#166534] focus:outline-none"
+              />
+            </div>
+
+            {/* Interactive Veg / Non-Veg Segmented Filter */}
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7] self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setDietFilter('all')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  dietFilter === 'all'
+                    ? 'bg-white text-[#141413] shadow-xs'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => setDietFilter('veg')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  dietFilter === 'veg'
+                    ? 'bg-white text-[#15803D] shadow-xs'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                <DietIcon isVeg={true} />
+                Veg
+              </button>
+              <button
+                type="button"
+                onClick={() => setDietFilter('non_veg')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  dietFilter === 'non_veg'
+                    ? 'bg-white text-[#B91C1C] shadow-xs'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                <DietIcon isVeg={false} />
+                Non-Veg
+              </button>
+            </div>
           </div>
+
           <p className="text-xs text-[#6B6B65] tabular-nums shrink-0">
-            Showing {filteredItems.length} of {MENU_ITEMS.length} items · All prices in INR (₹)
+            Showing {filteredItems.length} of {availableMenu.length} dishes · Prices in{' '}
+            {restaurant.currencySymbol}
           </p>
         </div>
 
@@ -289,8 +379,8 @@ export function CustomerMenuView({
           role="tablist"
           aria-label="Menu categories"
         >
-          {MENU_CATEGORIES.map((category) => {
-            const active = selectedCategory === category;
+          {categories.map((category) => {
+            const active = effectiveCategory === category;
             return (
               <button
                 key={category}
@@ -317,18 +407,28 @@ export function CustomerMenuView({
           {groupedSections.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#E5E5E0] p-10 text-center">
               <p className="font-display text-lg font-semibold text-[#141413]">
-                No dishes match &ldquo;{searchQuery}&rdquo;
+                {availableMenu.length === 0
+                  ? `No dishes published for ${restaurant.name} yet`
+                  : 'No dishes match your current filter'}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('All');
-                }}
-                className="mt-4 min-h-[42px] px-4 rounded-xl bg-[#141413] text-white text-xs font-semibold cursor-pointer"
-              >
-                Show Full Menu
-              </button>
+              <p className="text-xs text-[#6B6B65] mt-1">
+                {availableMenu.length === 0
+                  ? 'Add dishes from Restro Admin or Super Admin to publish them live.'
+                  : 'Try switching Veg / Non-Veg filter or clearing your search.'}
+              </p>
+              {availableMenu.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setDietFilter('all');
+                    setSelectedCategory('All');
+                  }}
+                  className="mt-4 min-h-[42px] px-4 rounded-xl bg-[#141413] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Show Full Menu
+                </button>
+              )}
             </div>
           ) : (
             groupedSections.map((section) => (
@@ -358,10 +458,11 @@ export function CustomerMenuView({
                         key={item.id}
                         className="bg-white rounded-2xl border border-[#E5E5E0] hover:border-[#C5C5BD] p-4 flex items-stretch justify-between gap-3.5 transition-colors"
                       >
-                        {/* Left: Name, Price, Spicy Level, Cook Time, Description */}
+                        {/* Left: FSSAI Veg/Non-Veg Icon, Spice Level, Cook Time, Name, Price */}
                         <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
                           <div>
-                            <div className="flex items-center gap-2 text-[11px] text-[#6B6B65]">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#6B6B65]">
+                              <DietIcon isVeg={item.isVeg} />
                               {renderSpiceIndicator(item.spiceLevel)}
                               <span aria-hidden="true">·</span>
                               <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[#575752]">
@@ -375,7 +476,7 @@ export function CustomerMenuView({
                             </h3>
 
                             <p className="mt-1 font-mono tabular-nums text-[15px] font-semibold text-[#141413]">
-                              {item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)}
+                              {item.priceLabel ?? formatMoney(item.price, restaurant.currencySymbol)}
                             </p>
 
                             <p className="mt-1.5 text-xs text-[#575752] leading-relaxed line-clamp-2">
@@ -390,7 +491,7 @@ export function CustomerMenuView({
                               className="self-start inline-flex items-center gap-1 text-xs font-medium text-[#166534] hover:text-[#14532D] py-0.5 cursor-pointer"
                             >
                               <SlidersHorizontal className="w-3 h-3" />
-                              Customize (Ghee / Spice)
+                              Customize
                             </button>
                           )}
                         </div>
@@ -481,21 +582,26 @@ export function CustomerMenuView({
             <div className="divide-y divide-[#ECECE7] max-h-72 overflow-y-auto pr-1">
               {cart.map((item) => (
                 <div key={item.cartItemId} className="py-3 first:pt-0 flex justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#141413] truncate">
-                      <span className="font-mono tabular-nums text-[#575752] mr-1.5">
-                        {item.quantity}x
-                      </span>
-                      {item.name}
-                    </p>
-                    {item.selectedModifiers.length > 0 && (
-                      <p className="text-xs text-[#6B6B65] truncate mt-0.5">
-                        {item.selectedModifiers.map((m) => m.optionLabel).join(' · ')}
+                  <div className="min-w-0 flex items-start gap-2">
+                    <div className="pt-0.5">
+                      <DietIcon isVeg={item.isVeg} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#141413] truncate">
+                        <span className="font-mono tabular-nums text-[#575752] mr-1.5">
+                          {item.quantity}x
+                        </span>
+                        {item.name}
                       </p>
-                    )}
+                      {item.selectedModifiers.length > 0 && (
+                        <p className="text-xs text-[#6B6B65] truncate mt-0.5">
+                          {item.selectedModifiers.map((m) => m.optionLabel).join(' · ')}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <span className="font-mono tabular-nums text-sm font-medium text-[#141413] shrink-0">
-                    {formatMoney(item.unitPrice * item.quantity, settings.currencySymbol)}
+                    {formatMoney(item.unitPrice * item.quantity, restaurant.currencySymbol)}
                   </span>
                 </div>
               ))}
@@ -504,7 +610,7 @@ export function CustomerMenuView({
             <div className="pt-4 border-t border-[#ECECE7] flex items-center justify-between text-sm font-semibold text-[#141413]">
               <span>Order Total</span>
               <span className="font-mono tabular-nums text-base">
-                {formatMoney(cartSubtotal, settings.currencySymbol)}
+                {formatMoney(cartSubtotal, restaurant.currencySymbol)}
               </span>
             </div>
 
@@ -532,7 +638,7 @@ export function CustomerMenuView({
               <p className="text-sm font-semibold leading-tight">
                 {cartItemCount} item{cartItemCount === 1 ? '' : 's'} ·{' '}
                 <span className="font-mono tabular-nums">
-                  {formatMoney(cartSubtotal, settings.currencySymbol)}
+                  {formatMoney(cartSubtotal, restaurant.currencySymbol)}
                 </span>
               </p>
               <p className="text-[11px] text-white/80 font-mono tabular-nums">

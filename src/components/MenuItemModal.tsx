@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Minus, Plus, X, Check, Clock, Flame } from 'lucide-react';
 import type { CartItem, MenuItem, SelectedModifier } from '../types/order';
 import { formatMoney } from '../utils/format';
+import { DietIcon } from './DietIcon';
 
 interface MenuItemModalProps {
   item: MenuItem;
@@ -79,13 +80,18 @@ export function MenuItemModal({
   const lineTotal = unitPrice * quantity;
 
   const handleConfirm = () => {
+    const unitCost = Math.round(
+      (item.costPrice || Math.round(item.price * 0.4)) + modifiersTotal * 0.45
+    );
     const cartItem: CartItem = {
       cartItemId: `${item.id}-${Date.now().toString(36)}`,
       menuItemId: item.id,
       name: item.name,
       basePrice: item.price,
       unitPrice,
+      unitCost,
       prepMinutes: item.prepMinutes,
+      isVeg: item.isVeg,
       quantity,
       selectedModifiers,
       specialInstructions: notes.trim(),
@@ -154,6 +160,8 @@ export function MenuItemModal({
             </div>
             <p className="mt-2 text-sm text-[#575752] leading-relaxed">{item.description}</p>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#575752]">
+              <DietIcon isVeg={item.isVeg} showLabel />
+              <span aria-hidden="true">·</span>
               <span>{item.category}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 font-medium text-[#141413]">

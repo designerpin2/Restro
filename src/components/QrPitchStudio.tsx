@@ -4,12 +4,14 @@ import { Copy, Check, Printer, ExternalLink, Save } from 'lucide-react';
 import type { FulfillmentType, VenueMode, VenueSettings } from '../types/order';
 
 interface QrPitchStudioProps {
+  restaurantId?: string;
   settings: VenueSettings;
   onUpdateSettings: (patch: Partial<VenueSettings>) => Promise<VenueSettings>;
   onSimulateScan: (fulfillment: FulfillmentType, tableNumber?: string) => void;
 }
 
 export function QrPitchStudio({
+  restaurantId,
   settings,
   onUpdateSettings,
   onSimulateScan,
@@ -34,8 +36,11 @@ export function QrPitchStudio({
   const effectiveQrTarget = venueMode === 'street_counter' && qrTarget === 'table' ? 'street' : qrTarget;
 
   const qrUrl = useMemo(() => {
-    if (typeof window === 'undefined') return 'https://kasa.app/';
+    if (typeof window === 'undefined') return 'https://swad41.app/';
     const url = new URL(window.location.origin);
+    if (restaurantId) {
+      url.searchParams.set('restaurant', restaurantId);
+    }
     if (effectiveQrTarget === 'table') {
       url.searchParams.set('table', tableNumber.trim() || '1');
     } else if (effectiveQrTarget === 'street') {
@@ -44,7 +49,7 @@ export function QrPitchStudio({
       url.searchParams.set('mode', 'takeaway');
     }
     return url.toString();
-  }, [effectiveQrTarget, tableNumber]);
+  }, [restaurantId, effectiveQrTarget, tableNumber]);
 
   const handleSaveVenue = async (e: React.FormEvent) => {
     e.preventDefault();

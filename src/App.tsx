@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   UtensilsCrossed,
   Clock,
   ChefHat,
-  QrCode,
+  Store,
+  ShieldCheck,
   ShoppingBag,
   BellRing,
   X,
@@ -14,7 +15,8 @@ import { MenuItemModal } from './components/MenuItemModal';
 import { CheckoutDrawer } from './components/CheckoutDrawer';
 import { LiveOrderTracker } from './components/LiveOrderTracker';
 import { KitchenDisplayView } from './components/KitchenDisplayView';
-import { QrPitchStudio } from './components/QrPitchStudio';
+import { RestroAdminView } from './components/RestroAdminView';
+import { SuperAdminView } from './components/SuperAdminView';
 import { playCustomerReadyChime, playKitchenNewOrderBell } from './utils/sound';
 import type {
   CartItem,
@@ -23,45 +25,58 @@ import type {
   MenuItem,
   Order,
   PaymentMethod,
+  VenueSettings,
 } from './types/order';
 
-type AppTab = 'menu' | 'track' | 'kitchen' | 'qr';
+type AppTab = 'menu' | 'track' | 'kitchen' | 'restro_admin' | 'super_admin';
 
 const STORAGE_ORDERS_KEY = 'kasa_my_order_ids';
 const STORAGE_CUSTOMER_KEY = 'kasa_customer_contact';
 
 function readInitialQueryParams(): {
   tab: AppTab;
+  restaurantId: string | null;
   fulfillment: FulfillmentType;
   table: string;
 } {
   if (typeof window === 'undefined') {
-    return { tab: 'menu', fulfillment: 'dine_in', table: '4' };
+    return { tab: 'menu', restaurantId: null, fulfillment: 'dine_in', table: '3' };
   }
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view');
   const table = params.get('table');
   const mode = params.get('mode');
+  const restaurantId = params.get('restaurant');
 
   const tab: AppTab =
-    view === 'kitchen' || view === 'qr' || view === 'track' ? view : 'menu';
+    view === 'kitchen' ||
+    view === 'track' ||
+    view === 'restro_admin' ||
+    view === 'super_admin'
+      ? view
+      : view === 'qr'
+        ? 'restro_admin'
+        : 'menu';
 
   if (mode === 'street') {
-    return { tab, fulfillment: 'street_queue', table: '' };
+    return { tab, restaurantId, fulfillment: 'street_queue', table: '' };
   }
   if (mode === 'takeaway') {
-    return { tab, fulfillment: 'takeaway', table: '' };
+    return { tab, restaurantId, fulfillment: 'takeaway', table: '' };
   }
   if (table) {
-    return { tab, fulfillment: 'dine_in', table: table.slice(0, 12) };
+    return { tab, restaurantId, fulfillment: 'dine_in', table: table.slice(0, 12) };
   }
-  return { tab, fulfillment: 'dine_in', table: '3' };
+  return { tab, restaurantId, fulfillment: 'dine_in', table: '3' };
 }
 
 export default function App() {
   const initialParams = useRef(readInitialQueryParams()).current;
 
   const [activeTab, setActiveTab] = useState<AppTab>(initialParams.tab);
+  const [activeRestaurantId, setActiveRestaurantId] = useState<string>(
+    initialParams.restaurantId ?? 'swad-41'
+  );
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>(
     initialParams.fulfillment
   );
@@ -138,16 +153,41 @@ export default function App() {
   );
 
   const {
-    settings,
+    restaurants,
     orders,
     createOrder,
     updateOrderStatus,
     pingCustomer,
-    updateSettings,
+    createRestaurant,
+    updateRestaurant,
+    addDish,
+    updateDish,
+    deleteDish,
+    addExpense,
+    deleteExpense,
   } = useLiveOrders({
     onNewOrder: handleNewOrderEvent,
     onOrderPinged: handleOrderPingedEvent,
   });
+
+  const activeRestaurant = useMemo(
+    () => restaurants.find((r) => r.id === activeRestaurantId) ?? restaurants[0],
+    [restaurants, activeRestaurantId]
+  );
+
+  const activeVenueSettings: VenueSettings = useMemo(
+    () => ({
+      venueName: activeRestaurant.name,
+      venueSubtitle: activeRestaurant.subtitle,
+      venueMode: activeRestaurant.venueMode,
+      currencySymbol: activeRestaurant.currencySymbol,
+      taxRate: activeRestaurant.taxRate,
+      estimatedPrepMinutes: activeRestaurant.estimatedPrepMinutes,
+      address: activeRestaurant.address,
+      phoneNumbers: activeRestaurant.phoneNumbers,
+    }),
+    [activeRestaurant]
+  );
 
   useEffect(() => {
     try {
@@ -167,6 +207,13 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [customerName, customerPhone]);
+
+  const handleSelectRestaurant = (nextId: string) => {
+    if (nextId !== activeRestaurantId) {
+      setActiveRestaurantId(nextId);
+      setCart([]);
+    }
+  };
 
   const handleAddToCart = (cartItem: CartItem) => {
     setCart((prev) => [...prev, cartItem]);
@@ -194,7 +241,9 @@ export default function App() {
         name: item.name,
         basePrice: item.price,
         unitPrice: item.price,
+        unitCost: item.costPrice || Math.round(item.price * 0.4),
         prepMinutes: item.prepMinutes,
+        isVeg: item.isVeg,
         quantity: 1,
         selectedModifiers: [],
         specialInstructions: '',
@@ -238,11 +287,12 @@ export default function App() {
 
   const handlePlaceOrder = async (paymentMethod: PaymentMethod): Promise<Order> => {
     const effectiveFulfillment: FulfillmentType =
-      settings.venueMode === 'street_counter' && fulfillmentType === 'dine_in'
+      activeRestaurant.venueMode === 'street_counter' && fulfillmentType === 'dine_in'
         ? 'street_queue'
         : fulfillmentType;
 
     const created = await createOrder({
+      restaurantId: activeRestaurant.id,
       fulfillmentType: effectiveFulfillment,
       tableNumber: effectiveFulfillment === 'dine_in' ? tableNumber : undefined,
       customerName,
@@ -259,7 +309,12 @@ export default function App() {
     return created;
   };
 
-  const handleSimulateScan = (nextFulfillment: FulfillmentType, nextTable?: string) => {
+  const handleSimulateScan = (
+    restaurantId: string,
+    nextFulfillment: FulfillmentType,
+    nextTable?: string
+  ) => {
+    handleSelectRestaurant(restaurantId);
     setFulfillmentType(nextFulfillment);
     if (nextTable) {
       setTableNumber(nextTable);
@@ -284,7 +339,7 @@ export default function App() {
         isDarkHeader ? 'bg-[#121312]' : 'bg-[#F7F7F5]'
       }`}
     >
-      {/* Top Bar Contract: 1-line Brand — 4 concise single-line nav links — 1 primary CTA */}
+      {/* Top Bar Contract: 1-line Brand — 5 single-line nav links — 1 primary CTA */}
       <header
         className={`no-print sticky top-0 z-40 h-14 sm:h-16 border-b backdrop-blur-md transition-colors ${
           isDarkHeader
@@ -292,17 +347,17 @@ export default function App() {
             : 'bg-white/92 border-[#E5E5E0] text-[#141413]'
         }`}
       >
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6 lg:gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('menu')}
             className="font-display text-xl font-semibold tracking-tight whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {settings.venueName}
+            {activeTab === 'super_admin' ? 'Swad Platform' : activeRestaurant.name}
           </button>
 
           <nav
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
+            className="hidden md:flex items-center gap-5 lg:gap-6 text-sm font-medium"
             aria-label="Primary navigation"
           >
             {(
@@ -310,13 +365,14 @@ export default function App() {
                 { id: 'menu', label: 'Menu' },
                 {
                   id: 'track',
-                  label: myActiveOrdersCount > 0 ? `Track (${myActiveOrdersCount})` : 'Track Order',
+                  label: myActiveOrdersCount > 0 ? `Track (${myActiveOrdersCount})` : 'Track',
                 },
                 {
                   id: 'kitchen',
                   label: kitchenActiveCount > 0 ? `Kitchen (${kitchenActiveCount})` : 'Kitchen',
                 },
-                { id: 'qr', label: 'QR Kit' },
+                { id: 'restro_admin', label: 'Restro Admin' },
+                { id: 'super_admin', label: 'Super Admin' },
               ] as const
             ).map((nav) => {
               const isActive = activeTab === nav.id;
@@ -345,10 +401,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                if (activeTab === 'kitchen') {
-                  setActiveTab('menu');
-                } else {
+                if (activeTab === 'menu') {
                   setIsCheckoutOpen(true);
+                } else {
+                  setActiveTab('menu');
                 }
               }}
               className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
@@ -357,20 +413,20 @@ export default function App() {
                   : 'bg-[#166534] text-white hover:bg-[#14532D]'
               }`}
             >
-              {activeTab === 'kitchen' ? (
-                'Customer Menu'
-              ) : (
+              {activeTab === 'menu' ? (
                 <>
                   <ShoppingBag className="w-3.5 h-3.5" />
                   {cartItemCount > 0 ? `Bag (${cartItemCount})` : 'Order Bag'}
                 </>
+              ) : (
+                'Customer Menu'
               )}
             </button>
           </div>
         </div>
       </header>
 
-      {/* Real-Time Customer Ping Toast (if customer receives ready ping while browsing Menu) */}
+      {/* Real-Time Customer Ping Toast */}
       {incomingPingBanner && activeTab !== 'track' && (
         <div
           role="status"
@@ -405,11 +461,13 @@ export default function App() {
       <main className="flex-1">
         {activeTab === 'menu' && (
           <CustomerMenuView
-            settings={settings}
+            restaurant={activeRestaurant}
+            restaurants={restaurants}
             cart={cart}
             fulfillmentType={fulfillmentType}
             tableNumber={tableNumber}
             activeOrderCount={myActiveOrdersCount}
+            onSelectRestaurant={handleSelectRestaurant}
             onFulfillmentChange={setFulfillmentType}
             onTableNumberChange={setTableNumber}
             onSelectItem={setCustomizingItem}
@@ -425,7 +483,7 @@ export default function App() {
             orders={orders}
             activeOrderIds={myOrderIds}
             selectedOrderId={selectedTrackedOrderId}
-            settings={settings}
+            settings={activeVenueSettings}
             onSelectOrder={setSelectedTrackedOrderId}
             onOrderMore={() => setActiveTab('menu')}
           />
@@ -434,27 +492,62 @@ export default function App() {
         {activeTab === 'kitchen' && (
           <KitchenDisplayView
             orders={orders}
-            settings={settings}
+            restaurants={restaurants}
+            activeRestaurantId={activeRestaurant.id}
+            settings={activeVenueSettings}
             soundEnabled={kitchenSoundEnabled}
+            onSelectRestaurant={handleSelectRestaurant}
             onToggleSound={() => setKitchenSoundEnabled((v) => !v)}
             onUpdateStatus={updateOrderStatus}
             onPingCustomer={pingCustomer}
           />
         )}
 
-        {activeTab === 'qr' && (
-          <QrPitchStudio
-            settings={settings}
-            onUpdateSettings={updateSettings}
+        {activeTab === 'restro_admin' && (
+          <RestroAdminView
+            restaurants={restaurants}
+            activeRestaurant={activeRestaurant}
+            orders={orders}
+            onSelectRestaurant={handleSelectRestaurant}
+            onUpdateRestaurant={updateRestaurant}
+            onAddDish={addDish}
+            onUpdateDish={updateDish}
+            onDeleteDish={deleteDish}
+            onAddExpense={addExpense}
+            onDeleteExpense={deleteExpense}
+            onUpdateOrderStatus={updateOrderStatus}
             onSimulateScan={handleSimulateScan}
+          />
+        )}
+
+        {activeTab === 'super_admin' && (
+          <SuperAdminView
+            restaurants={restaurants}
+            orders={orders}
+            onCreateRestaurant={createRestaurant}
+            onAddDish={addDish}
+            onUpdateOrderStatus={updateOrderStatus}
+            onPingCustomer={pingCustomer}
+            onOpenRestaurantMenu={(id) => {
+              handleSelectRestaurant(id);
+              setActiveTab('menu');
+            }}
+            onOpenRestaurantKitchen={(id) => {
+              handleSelectRestaurant(id);
+              setActiveTab('kitchen');
+            }}
+            onOpenRestaurantAdmin={(id) => {
+              handleSelectRestaurant(id);
+              setActiveTab('restro_admin');
+            }}
           />
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation (Ergonomic Thumb Zone) */}
+      {/* Mobile Fixed Bottom Navigation (5 Ergonomic Thumb Tabs) */}
       <nav
         aria-label="Mobile navigation"
-        className={`no-print md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t backdrop-blur-md grid grid-cols-4 items-center ${
+        className={`no-print md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t backdrop-blur-md grid grid-cols-5 items-center ${
           isDarkHeader
             ? 'bg-[#121312]/95 border-[#252825] text-[#A3A6A1]'
             : 'bg-white/95 border-[#E5E5E0] text-[#575752]'
@@ -462,10 +555,11 @@ export default function App() {
       >
         {(
           [
-            { id: 'menu', label: 'Menu', icon: UtensilsCrossed, count: 0 },
-            { id: 'track', label: 'Track', icon: Clock, count: myActiveOrdersCount },
-            { id: 'kitchen', label: 'Kitchen', icon: ChefHat, count: kitchenActiveCount },
-            { id: 'qr', label: 'QR Kit', icon: QrCode, count: 0 },
+            { id: 'menu', label: 'Menu', icon: UtensilsCrossed },
+            { id: 'track', label: 'Track', icon: Clock },
+            { id: 'kitchen', label: 'Kitchen', icon: ChefHat },
+            { id: 'restro_admin', label: 'Restro', icon: Store },
+            { id: 'super_admin', label: 'Super', icon: ShieldCheck },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -475,7 +569,7 @@ export default function App() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`h-full flex flex-col items-center justify-center gap-1 transition-colors relative ${
+              className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
                 active
                   ? isDarkHeader
                     ? 'text-[#86EFAC]'
@@ -484,9 +578,7 @@ export default function App() {
               }`}
             >
               <Icon className="w-5 h-5" />
-              <span className="text-[11px] font-medium tracking-tight">
-                {tab.count > 0 ? `${tab.label} (${tab.count})` : tab.label}
-              </span>
+              <span className="text-[10px] font-medium tracking-tight">{tab.label}</span>
             </button>
           );
         })}
@@ -496,7 +588,7 @@ export default function App() {
       {customizingItem && (
         <MenuItemModal
           item={customizingItem}
-          currencySymbol={settings.currencySymbol}
+          currencySymbol={activeRestaurant.currencySymbol}
           onClose={() => setCustomizingItem(null)}
           onAddToCart={handleAddToCart}
         />
@@ -506,7 +598,7 @@ export default function App() {
       <CheckoutDrawer
         isOpen={isCheckoutOpen}
         items={cart}
-        settings={settings}
+        settings={activeVenueSettings}
         fulfillmentType={fulfillmentType}
         tableNumber={tableNumber}
         customerName={customerName}

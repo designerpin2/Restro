@@ -1,0 +1,1029 @@
+import { useMemo, useState } from 'react';
+import {
+  Plus,
+  Trash2,
+  Download,
+  TrendingUp,
+  TrendingDown,
+  Search,
+  CheckCircle2,
+  XCircle,
+  QrCode,
+  Receipt,
+  UtensilsCrossed,
+  IndianRupee,
+} from 'lucide-react';
+import { DISH_IMAGE_PRESETS } from '../data/menu';
+import { formatMoney } from '../utils/format';
+import { DietIcon } from './DietIcon';
+import { QrPitchStudio } from './QrPitchStudio';
+import type { AddDishInput } from '../hooks/useLiveOrders';
+import type {
+  ExpenseCategory,
+  FulfillmentType,
+  MenuItem,
+  Order,
+  OrderStatus,
+  Restaurant,
+  SpiceLevel,
+  VenueSettings,
+} from '../types/order';
+
+type AdminSubTab = 'pnl' | 'menu' | 'orders' | 'qr';
+
+interface RestroAdminViewProps {
+  restaurants: Restaurant[];
+  activeRestaurant: Restaurant;
+  orders: Order[];
+  onSelectRestaurant: (restaurantId: string) => void;
+  onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
+  onAddDish: (restaurantId: string, input: AddDishInput) => Promise<Restaurant>;
+  onUpdateDish: (
+    restaurantId: string,
+    itemId: string,
+    patch: Partial<MenuItem>
+  ) => Promise<Restaurant>;
+  onDeleteDish: (restaurantId: string, itemId: string) => Promise<Restaurant>;
+  onAddExpense: (
+    restaurantId: string,
+    input: { category: ExpenseCategory; description: string; amount: number }
+  ) => Promise<Restaurant>;
+  onDeleteExpense: (restaurantId: string, expenseId: string) => Promise<Restaurant>;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
+  onSimulateScan: (restaurantId: string, fulfillment: FulfillmentType, tableNumber?: string) => void;
+}
+
+const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'Raw Ingredients',
+  'Staff Wages',
+  'Gas & Utilities',
+  'Packaging',
+  'Rent & Misc',
+];
+
+export function RestroAdminView({
+  restaurants,
+  activeRestaurant,
+  orders,
+  onSelectRestaurant,
+  onUpdateRestaurant,
+  onAddDish,
+  onUpdateDish,
+  onDeleteDish,
+  onAddExpense,
+  onDeleteExpense,
+  onUpdateOrderStatus,
+  onSimulateScan,
+}: RestroAdminViewProps) {
+  const [subTab, setSubTab] = useState<AdminSubTab>('pnl');
+
+  // Expense form state
+  const [expCategory, setExpCategory] = useState<ExpenseCategory>('Raw Ingredients');
+  const [expDesc, setExpDesc] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [expBusy, setExpBusy] = useState(false);
+
+  // Add dish form state
+  const [dishName, setDishName] = useState('');
+  const [dishCategory, setDishCategory] = useState('Omelette');
+  const [dishPrice, setDishPrice] = useState('');
+  const [dishCost, setDishCost] = useState('');
+  const [dishPrep, setDishPrep] = useState('10');
+  const [dishSpice, setDishSpice] = useState<SpiceLevel>('Medium');
+  const [dishIsVeg, setDishIsVeg] = useState(true);
+  const [dishGhee, setDishGhee] = useState(true);
+  const [dishImage, setDishImage] = useState(DISH_IMAGE_PRESETS[0].url);
+  const [dishDesc, setDishDesc] = useState('');
+  const [dishBusy, setDishBusy] = useState(false);
+  const [dishNotice, setDishNotice] = useState<string | null>(null);
+
+  // Filters
+  const [menuSearch, setMenuSearch] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | OrderStatus>('all');
+
+  const restaurantOrders = useMemo(
+    () => orders.filter((o) => o.restaurantId === activeRestaurant.id),
+    [orders, activeRestaurant.id]
+  );
+
+  // P&L calculations for the day
+  const pnl = useMemo(() => {
+    const grossRevenue = restaurantOrders.reduce((sum, o) => sum + o.total, 0);
+    const dishCostOfGoods = restaurantOrders.reduce(
+      (sum, o) => sum + (o.estimatedCost || Math.round(o.total * 0.4)),
+      0
+    );
+    const operatingExpenses = activeRestaurant.expenses.reduce((sum, e) => sum + e.amount, 0);
+    const totalCosts = dishCostOfGoods + operatingExpenses;
+    const netProfit = grossRevenue - totalCosts;
+    const marginPct = grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 100) : 0;
+    const avgOrderValue =
+      restaurantOrders.length > 0 ? Math.round(grossRevenue / restaurantOrders.length) : 0;
+
+    const upiSales = restaurantOrders
+      .filter((o) => o.paymentMethod === 'upi')
+      .reduce((s, o) => s + o.total, 0);
+    const cardSales = restaurantOrders
+      .filter((o) => o.paymentMethod === 'card')
+      .reduce((s, o) => s + o.total, 0);
+    const counterSales = restaurantOrders
+      .filter((o) => o.paymentMethod === 'counter')
+      .reduce((s, o) => s + o.total, 0);
+
+    const dishSalesMap = new Map<string, { name: string; qty: number; revenue: number; isVeg: boolean }>();
+    restaurantOrders.forEach((o) => {
+      o.items.forEach((item) => {
+        const prev = dishSalesMap.get(item.name) ?? {
+          name: item.name,
+          qty: 0,
+          revenue: 0,
+          isVeg: item.isVeg,
+        };
+        prev.qty += item.quantity;
+        prev.revenue += item.unitPrice * item.quantity;
+        dishSalesMap.set(item.name, prev);
+      });
+    });
+    const topDishes = Array.from(dishSalesMap.values())
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 6);
+
+    return {
+      grossRevenue,
+      dishCostOfGoods,
+      operatingExpenses,
+      totalCosts,
+      netProfit,
+      marginPct,
+      avgOrderValue,
+      upiSales,
+      cardSales,
+      counterSales,
+      topDishes,
+    };
+  }, [restaurantOrders, activeRestaurant.expenses]);
+
+  const filteredMenu = useMemo(() => {
+    const q = menuSearch.trim().toLowerCase();
+    return activeRestaurant.menu.filter(
+      (item) =>
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+    );
+  }, [activeRestaurant.menu, menuSearch]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return restaurantOrders.filter((ord) => {
+      const matchStatus = orderStatusFilter === 'all' || ord.status === orderStatusFilter;
+      const matchQuery =
+        !q ||
+        ord.customerName.toLowerCase().includes(q) ||
+        ord.customerPhone.toLowerCase().includes(q) ||
+        String(ord.tokenNumber).includes(q);
+      return matchStatus && matchQuery;
+    });
+  }, [restaurantOrders, orderStatusFilter, orderSearch]);
+
+  const handleAddExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amount = Number(expAmount);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    setExpBusy(true);
+    try {
+      await onAddExpense(activeRestaurant.id, {
+        category: expCategory,
+        description: expDesc.trim() || expCategory,
+        amount,
+      });
+      setExpDesc('');
+      setExpAmount('');
+    } finally {
+      setExpBusy(false);
+    }
+  };
+
+  const handleAddDish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const price = Number(dishPrice);
+    if (!dishName.trim() || !Number.isFinite(price) || price <= 0) return;
+    setDishBusy(true);
+    setDishNotice(null);
+    try {
+      const costVal = Number(dishCost);
+      await onAddDish(activeRestaurant.id, {
+        name: dishName.trim(),
+        category: dishCategory.trim() || 'Specials',
+        description:
+          dishDesc.trim() || 'Freshly prepared to order in our hygienic kitchen.',
+        price,
+        costPrice: Number.isFinite(costVal) && costVal > 0 ? costVal : Math.round(price * 0.4),
+        prepMinutes: Math.max(1, Math.round(Number(dishPrep) || 10)),
+        spiceLevel: dishSpice,
+        isVeg: dishIsVeg,
+        image: dishImage,
+        includeDesiGheeOption: dishGhee,
+      });
+      setDishNotice(`Added "${dishName.trim()}" live to ${activeRestaurant.name}'s menu.`);
+      setDishName('');
+      setDishPrice('');
+      setDishCost('');
+      setDishDesc('');
+      window.setTimeout(() => setDishNotice(null), 3500);
+    } finally {
+      setDishBusy(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = [
+      'Token',
+      'Time',
+      'Customer',
+      'Phone',
+      'Mode',
+      'Status',
+      'Payment',
+      'Items',
+      'Revenue (INR)',
+      'Est. Food Cost (INR)',
+      'Est. Gross Profit (INR)',
+    ];
+    const rows = restaurantOrders.map((o) => {
+      const cost = o.estimatedCost || Math.round(o.total * 0.4);
+      return [
+        `#${o.tokenNumber}`,
+        new Date(o.createdAt).toLocaleString('en-IN'),
+        `"${o.customerName.replace(/"/g, '""')}"`,
+        `"${o.customerPhone}"`,
+        o.fulfillmentType === 'dine_in' ? `Table ${o.tableNumber ?? ''}` : o.fulfillmentType,
+        o.status,
+        o.paymentMethod.toUpperCase(),
+        `"${o.items.map((i) => `${i.quantity}x ${i.name}`).join('; ').replace(/"/g, '""')}"`,
+        o.total,
+        cost,
+        o.total - cost,
+      ].join(',');
+    });
+    const summaryRows = [
+      '',
+      `Total Revenue (INR),${pnl.grossRevenue}`,
+      `Food COGS (INR),${pnl.dishCostOfGoods}`,
+      `Operating Expenses (INR),${pnl.operatingExpenses}`,
+      `Net Profit / Loss (INR),${pnl.netProfit}`,
+    ];
+    const csv = [header.join(','), ...rows, ...summaryRows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${activeRestaurant.id}-daily-pnl.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const qrSettingsAdapter: VenueSettings = {
+    venueName: activeRestaurant.name,
+    venueSubtitle: activeRestaurant.subtitle,
+    venueMode: activeRestaurant.venueMode,
+    currencySymbol: activeRestaurant.currencySymbol,
+    taxRate: activeRestaurant.taxRate,
+    estimatedPrepMinutes: activeRestaurant.estimatedPrepMinutes,
+    address: activeRestaurant.address,
+    phoneNumbers: activeRestaurant.phoneNumbers,
+  };
+
+  const currency = activeRestaurant.currencySymbol;
+  const isProfit = pnl.netProfit >= 0;
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 pb-28 lg:pb-12">
+      {/* Workspace Header & Restaurant Selector */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[#E5E5E0] no-print">
+        <div>
+          <p className="text-xs font-medium text-[#575752]">
+            Restro Admin · Menu, Order History &amp; Daily P&amp;L
+          </p>
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
+            {activeRestaurant.name}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label htmlFor="restro-admin-select" className="text-xs font-medium text-[#575752]">
+              Active Outlet
+            </label>
+            <select
+              id="restro-admin-select"
+              value={activeRestaurant.id}
+              onChange={(e) => onSelectRestaurant(e.target.value)}
+              className="min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm font-semibold text-[#141413] focus:border-[#166534] focus:outline-none"
+            >
+              {restaurants.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="min-h-[42px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-xs font-semibold text-[#141413] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            Export Day CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation Tabs */}
+      <div className="no-print flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-xl bg-[#ECECE7] w-fit max-w-full">
+        {(
+          [
+            { id: 'pnl', label: 'Daily P&L', icon: IndianRupee },
+            { id: 'menu', label: `Menu (${activeRestaurant.menu.length})`, icon: UtensilsCrossed },
+            { id: 'orders', label: `Order History (${restaurantOrders.length})`, icon: Receipt },
+            { id: 'qr', label: 'QR Stickers', icon: QrCode },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubTab(tab.id)}
+              className={`min-h-[40px] px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── SUB-TAB 1: DAILY P&L & ANALYTICS ───────────────────────────── */}
+      {subTab === 'pnl' && (
+        <div className="space-y-6">
+          {/* 4-Column Financial KPI Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
+              <p className="text-xs text-[#6B6B65]">Today&apos;s Revenue</p>
+              <p className="mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+                {formatMoney(pnl.grossRevenue, currency)}
+              </p>
+              <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
+                {restaurantOrders.length} orders · Avg {formatMoney(pnl.avgOrderValue, currency)}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
+              <p className="text-xs text-[#6B6B65]">Est. Dish Food Cost (COGS)</p>
+              <p className="mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+                {formatMoney(pnl.dishCostOfGoods, currency)}
+              </p>
+              <p className="mt-1.5 text-xs text-[#575752]">
+                Calculated per dish recipe cost
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
+              <p className="text-xs text-[#6B6B65]">Logged Daily Expenses</p>
+              <p className="mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#B45309]">
+                {formatMoney(pnl.operatingExpenses, currency)}
+              </p>
+              <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
+                {activeRestaurant.expenses.length} entries logged today
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
+              <p className="text-xs text-[#6B6B65]">
+                {isProfit ? 'Today Net Profit' : 'Today Net Loss'}
+              </p>
+              <p
+                className={`mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold flex items-center gap-2 ${
+                  isProfit ? 'text-[#166534]' : 'text-[#B91C1C]'
+                }`}
+              >
+                {isProfit ? (
+                  <TrendingUp className="w-5 h-5 shrink-0" />
+                ) : (
+                  <TrendingDown className="w-5 h-5 shrink-0" />
+                )}
+                {formatMoney(pnl.netProfit, currency)}
+              </p>
+              <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
+                {pnl.marginPct}% net margin · After food &amp; ops
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: Daily Expense Logger for Real P&L */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-5">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#141413]">
+                  Daily Expenses Ledger
+                </h2>
+                <p className="text-xs text-[#6B6B65] mt-0.5">
+                  Log raw material purchases, LPG gas, staff wages, or packaging to calculate real
+                  profit &amp; loss for the day.
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleAddExpense}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-5 border-b border-[#ECECE7]"
+              >
+                <select
+                  aria-label="Expense category"
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value as ExpenseCategory)}
+                  className="sm:col-span-4 min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
+                >
+                  {EXPENSE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={expDesc}
+                  onChange={(e) => setExpDesc(e.target.value)}
+                  placeholder="e.g. Eggs tray, Desi ghee tin..."
+                  className="sm:col-span-4 min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413]"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                  placeholder="Amount (₹)"
+                  className="sm:col-span-2 min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413]"
+                />
+                <button
+                  type="submit"
+                  disabled={expBusy}
+                  className="sm:col-span-2 min-h-[42px] px-3 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add
+                </button>
+              </form>
+
+              {activeRestaurant.expenses.length === 0 ? (
+                <p className="text-xs text-[#6B6B65] py-4 text-center">
+                  No daily expenses logged yet. Add today&apos;s raw material or gas costs above.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#ECECE7]">
+                  {activeRestaurant.expenses.map((exp) => (
+                    <div
+                      key={exp.id}
+                      className="py-3 flex items-center justify-between gap-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium text-[#141413] truncate">{exp.description}</p>
+                        <p className="text-xs text-[#6B6B65]">
+                          {exp.category} ·{' '}
+                          {new Date(exp.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="font-mono tabular-nums font-semibold text-[#141413]">
+                          {formatMoney(exp.amount, currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteExpense(activeRestaurant.id, exp.id)}
+                          aria-label={`Remove expense ${exp.description}`}
+                          className="min-h-[36px] min-w-[36px] rounded-lg flex items-center justify-center text-[#6B6B65] hover:text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Payment Split & Top Selling Dishes */}
+            <div className="lg:col-span-5 space-y-6">
+              <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-semibold text-[#141413]">
+                  Payment Mode Split
+                </h2>
+                <div className="space-y-3 text-xs">
+                  {[
+                    { label: 'UPI (GPay / PhonePe / Paytm)', value: pnl.upiSales },
+                    { label: 'Card Checkout', value: pnl.cardSales },
+                    { label: 'Cash / Pay at Counter', value: pnl.counterSales },
+                  ].map((row) => {
+                    const pct =
+                      pnl.grossRevenue > 0 ? Math.round((row.value / pnl.grossRevenue) * 100) : 0;
+                    return (
+                      <div key={row.label} className="space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-[#575752]">{row.label}</span>
+                          <span className="font-mono tabular-nums font-semibold text-[#141413]">
+                            {formatMoney(row.value, currency)} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#F2F2EE] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#166534]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+                <h2 className="font-display text-lg font-semibold text-[#141413]">
+                  Top Selling Dishes Today
+                </h2>
+                {pnl.topDishes.length === 0 ? (
+                  <p className="text-xs text-[#6B6B65]">
+                    Place an order to see dish-wise revenue performance.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#ECECE7]">
+                    {pnl.topDishes.map((dish) => (
+                      <div
+                        key={dish.name}
+                        className="py-2.5 first:pt-0 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <DietIcon isVeg={dish.isVeg} />
+                          <span className="font-medium text-[#141413] truncate">{dish.name}</span>
+                        </div>
+                        <div className="font-mono tabular-nums text-right shrink-0">
+                          <span className="text-[#6B6B65] mr-2">{dish.qty} sold</span>
+                          <span className="font-semibold text-[#141413]">
+                            {formatMoney(dish.revenue, currency)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 2: MENU BUILDER (ADD / EDIT / STOCK TOGGLE) ────────── */}
+      {subTab === 'menu' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Add New Dish Form */}
+          <form
+            onSubmit={handleAddDish}
+            className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
+          >
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#141413]">Add New Dish</h2>
+              <p className="text-xs text-[#6B6B65] mt-0.5">
+                Publishes instantly to {activeRestaurant.name}&apos;s live QR menu.
+              </p>
+            </div>
+
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-[#575752] mb-1">Dish name</label>
+                <input
+                  type="text"
+                  required
+                  value={dishName}
+                  onChange={(e) => setDishName(e.target.value)}
+                  placeholder="e.g. Paneer Butter Masala Roll"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm text-[#141413]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">Category</label>
+                  <input
+                    type="text"
+                    required
+                    value={dishCategory}
+                    onChange={(e) => setDishCategory(e.target.value)}
+                    placeholder="e.g. Omelette, Roll"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm text-[#141413]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Dietary Type
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F2F2EE]">
+                    <button
+                      type="button"
+                      onClick={() => setDishIsVeg(true)}
+                      className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        dishIsVeg ? 'bg-white text-[#15803D] shadow-xs' : 'text-[#575752]'
+                      }`}
+                    >
+                      <DietIcon isVeg={true} />
+                      Veg
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDishIsVeg(false)}
+                      className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        !dishIsVeg ? 'bg-white text-[#B91C1C] shadow-xs' : 'text-[#575752]'
+                      }`}
+                    >
+                      <DietIcon isVeg={false} />
+                      Non-Veg
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={dishPrice}
+                    onChange={(e) => setDishPrice(e.target.value)}
+                    placeholder="140"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm text-[#141413]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Cost (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={dishCost}
+                    onChange={(e) => setDishCost(e.target.value)}
+                    placeholder="55"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm text-[#141413]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Cook (min)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={dishPrep}
+                    onChange={(e) => setDishPrep(e.target.value)}
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm text-[#141413]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Spicy Level
+                  </label>
+                  <select
+                    value={dishSpice}
+                    onChange={(e) => setDishSpice(e.target.value as SpiceLevel)}
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
+                  >
+                    <option value="Non-Spicy">Non-Spicy</option>
+                    <option value="Mild">Mild</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Spicy">Spicy</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Dish Photo
+                  </label>
+                  <select
+                    value={dishImage}
+                    onChange={(e) => setDishImage(e.target.value)}
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
+                  >
+                    {DISH_IMAGE_PRESETS.map((preset) => (
+                      <option key={preset.url} value={preset.url}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#575752] mb-1">
+                  Short description
+                </label>
+                <input
+                  type="text"
+                  value={dishDesc}
+                  onChange={(e) => setDishDesc(e.target.value)}
+                  placeholder="Key ingredients and style..."
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413]"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 text-xs text-[#141413] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={dishGhee}
+                  onChange={(e) => setDishGhee(e.target.checked)}
+                  className="w-4 h-4 accent-[#166534]"
+                />
+                Offer &ldquo;Prepared in Pure Desi Ghee (+₹20)&rdquo; customization
+              </label>
+            </div>
+
+            {dishNotice && <p className="text-xs font-medium text-[#166534]">{dishNotice}</p>}
+
+            <button
+              type="submit"
+              disabled={dishBusy}
+              className="w-full min-h-[46px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              {dishBusy ? 'Publishing Dish...' : 'Add Dish to Live Menu'}
+            </button>
+          </form>
+
+          {/* Existing Menu List */}
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="font-display text-xl font-semibold text-[#141413]">
+                Live Menu Items ({activeRestaurant.menu.length})
+              </h2>
+              <div className="relative sm:w-64">
+                <Search className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={menuSearch}
+                  onChange={(e) => setMenuSearch(e.target.value)}
+                  placeholder="Filter dishes..."
+                  className="w-full min-h-[38px] pl-9 pr-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#E5E5E0] text-[#6B6B65]">
+                  <tr>
+                    <th className="py-2.5 pr-3 font-medium">Dish</th>
+                    <th className="py-2.5 px-2 font-medium text-right">Price</th>
+                    <th className="py-2.5 px-2 font-medium text-right">Cost</th>
+                    <th className="py-2.5 px-2 font-medium text-right">Margin</th>
+                    <th className="py-2.5 pl-2 font-medium text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECECE7]">
+                  {filteredMenu.map((item) => {
+                    const available = item.isAvailable !== false;
+                    const margin = item.price - (item.costPrice || Math.round(item.price * 0.4));
+                    return (
+                      <tr key={item.id} className="hover:bg-[#FAF9F7]">
+                        <td className="py-3 pr-3">
+                          <div className="flex items-center gap-2.5">
+                            <DietIcon isVeg={item.isVeg} />
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#141413] leading-snug">
+                                {item.name}
+                              </p>
+                              <p className="text-[11px] text-[#6B6B65]">
+                                {item.category} · {item.spiceLevel} · {item.prepMinutes} min
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-[#141413]">
+                          {formatMoney(item.price, currency)}
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono tabular-nums text-[#575752]">
+                          {formatMoney(item.costPrice || Math.round(item.price * 0.4), currency)}
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono tabular-nums text-[#166534] font-medium">
+                          +{formatMoney(margin, currency)}
+                        </td>
+                        <td className="py-3 pl-2 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateDish(activeRestaurant.id, item.id, {
+                                  isAvailable: !available,
+                                })
+                              }
+                              className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                available
+                                  ? 'bg-[#166534]/10 text-[#166534]'
+                                  : 'bg-[#ECECE7] text-[#6B6B65]'
+                              }`}
+                            >
+                              {available ? (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  In Stock
+                                </>
+                              ) : (
+                                <>
+                                  <XCircle className="w-3 h-3" />
+                                  Paused
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteDish(activeRestaurant.id, item.id)}
+                              aria-label={`Delete ${item.name}`}
+                              className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 3: ORDER HISTORY LEDGER ────────────────────────────── */}
+      {subTab === 'orders' && (
+        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Search customer, phone, or token #..."
+                className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F2F2EE] overflow-x-auto">
+              {(['all', 'placed', 'preparing', 'ready', 'completed'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setOrderStatusFilter(st)}
+                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold capitalize transition-colors whitespace-nowrap cursor-pointer ${
+                    orderStatusFilter === st
+                      ? 'bg-white text-[#141413] shadow-xs'
+                      : 'text-[#575752]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E5E5E0] text-[#6B6B65]">
+                <tr>
+                  <th className="py-3 pr-3 font-medium">Token &amp; Time</th>
+                  <th className="py-3 px-3 font-medium">Customer</th>
+                  <th className="py-3 px-3 font-medium">Mode</th>
+                  <th className="py-3 px-3 font-medium">Items</th>
+                  <th className="py-3 px-3 font-medium">Status</th>
+                  <th className="py-3 pl-3 font-medium text-right">Amount / Profit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECECE7]">
+                {filteredOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-[#6B6B65]">
+                      No matching orders found for {activeRestaurant.name}.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOrders.map((ord) => {
+                    const cost = ord.estimatedCost || Math.round(ord.total * 0.4);
+                    const grossProfit = ord.total - cost;
+                    return (
+                      <tr key={ord.id} className="hover:bg-[#FAF9F7]">
+                        <td className="py-3 pr-3 whitespace-nowrap">
+                          <p className="font-mono tabular-nums font-semibold text-[#141413]">
+                            #{ord.tokenNumber}
+                          </p>
+                          <p className="text-[11px] text-[#6B6B65] font-mono tabular-nums">
+                            {new Date(ord.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3">
+                          <p className="font-medium text-[#141413]">{ord.customerName}</p>
+                          <p className="font-mono tabular-nums text-[11px] text-[#6B6B65]">
+                            {ord.customerPhone}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap text-[#575752]">
+                          {ord.fulfillmentType === 'dine_in'
+                            ? `Table ${ord.tableNumber ?? '—'}`
+                            : ord.fulfillmentType === 'takeaway'
+                              ? 'Takeaway'
+                              : 'Counter Queue'}
+                          <p className="text-[11px] text-[#8E8E87] uppercase">
+                            {ord.paymentMethod}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 max-w-xs text-[#141413]">
+                          {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                        </td>
+                        <td className="py-3 px-3">
+                          <select
+                            aria-label={`Change status for order #${ord.tokenNumber}`}
+                            value={ord.status}
+                            onChange={(e) =>
+                              onUpdateOrderStatus(ord.id, e.target.value as OrderStatus)
+                            }
+                            className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white text-xs font-semibold text-[#141413] capitalize"
+                          >
+                            <option value="placed">Placed</option>
+                            <option value="preparing">Preparing</option>
+                            <option value="ready">Ready</option>
+                            <option value="completed">Completed</option>
+                          </select>
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap font-mono tabular-nums">
+                          <p className="font-semibold text-[#141413]">
+                            {formatMoney(ord.total, currency)}
+                          </p>
+                          <p className="text-[11px] text-[#166534]">
+                            +{formatMoney(grossProfit, currency)} gross
+                          </p>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 4: QR TABLE STICKERS & OUTLET BRANDING ─────────────── */}
+      {subTab === 'qr' && (
+        <QrPitchStudio
+          restaurantId={activeRestaurant.id}
+          settings={qrSettingsAdapter}
+          onUpdateSettings={async (patch) => {
+            const updated = await onUpdateRestaurant(activeRestaurant.id, {
+              name: patch.venueName,
+              subtitle: patch.venueSubtitle,
+              venueMode: patch.venueMode,
+            });
+            return {
+              venueName: updated.name,
+              venueSubtitle: updated.subtitle,
+              venueMode: updated.venueMode,
+              currencySymbol: updated.currencySymbol,
+              taxRate: updated.taxRate,
+              estimatedPrepMinutes: updated.estimatedPrepMinutes,
+              address: updated.address,
+              phoneNumbers: updated.phoneNumbers,
+            };
+          }}
+          onSimulateScan={(fulfillment, table) =>
+            onSimulateScan(activeRestaurant.id, fulfillment, table)
+          }
+        />
+      )}
+    </div>
+  );
+}

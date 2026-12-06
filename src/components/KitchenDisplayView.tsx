@@ -10,13 +10,17 @@ import {
   Send,
   History,
 } from 'lucide-react';
-import type { Order, OrderStatus, VenueSettings } from '../types/order';
+import type { Order, OrderStatus, Restaurant, VenueSettings } from '../types/order';
 import { formatMoney } from '../utils/format';
+import { DietIcon } from './DietIcon';
 
 interface KitchenDisplayViewProps {
   orders: Order[];
+  restaurants: Restaurant[];
+  activeRestaurantId: string;
   settings: VenueSettings;
   soundEnabled: boolean;
+  onSelectRestaurant: (restaurantId: string) => void;
   onToggleSound: () => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
   onPingCustomer: (
@@ -48,8 +52,11 @@ function formatFulfillmentShort(order: Order): string {
 
 export function KitchenDisplayView({
   orders,
+  restaurants,
+  activeRestaurantId,
   settings,
   soundEnabled,
+  onSelectRestaurant,
   onToggleSound,
   onUpdateStatus,
   onPingCustomer,
@@ -57,6 +64,7 @@ export function KitchenDisplayView({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mobileColumn, setMobileColumn] = useState<'placed' | 'preparing' | 'ready'>('placed');
   const [showCompleted, setShowCompleted] = useState(false);
+  const [showAllOutlets, setShowAllOutlets] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pingFeedback, setPingFeedback] = useState<Record<string, string>>({});
 
@@ -65,17 +73,22 @@ export function KitchenDisplayView({
     return () => window.clearInterval(id);
   }, []);
 
+  const scopedOrders = useMemo(
+    () => (showAllOutlets ? orders : orders.filter((o) => o.restaurantId === activeRestaurantId)),
+    [orders, showAllOutlets, activeRestaurantId]
+  );
+
   // Order-wise FIFO sorting (oldest token first for active kitchen fulfillment)
   const { placedOrders, preparingOrders, readyOrders, completedOrders } = useMemo(() => {
     const byOldest = (a: Order, b: Order) => a.tokenNumber - b.tokenNumber;
     const byNewest = (a: Order, b: Order) => b.tokenNumber - a.tokenNumber;
     return {
-      placedOrders: orders.filter((o) => o.status === 'placed').sort(byOldest),
-      preparingOrders: orders.filter((o) => o.status === 'preparing').sort(byOldest),
-      readyOrders: orders.filter((o) => o.status === 'ready').sort(byOldest),
-      completedOrders: orders.filter((o) => o.status === 'completed').sort(byNewest),
+      placedOrders: scopedOrders.filter((o) => o.status === 'placed').sort(byOldest),
+      preparingOrders: scopedOrders.filter((o) => o.status === 'preparing').sort(byOldest),
+      readyOrders: scopedOrders.filter((o) => o.status === 'ready').sort(byOldest),
+      completedOrders: scopedOrders.filter((o) => o.status === 'completed').sort(byNewest),
     };
-  }, [orders]);
+  }, [scopedOrders]);
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     setBusyId(orderId);
@@ -178,7 +191,8 @@ export function KitchenDisplayView({
             );
             return (
               <li key={item.cartItemId} className="space-y-1">
-                <div className="flex items-baseline gap-2 text-sm">
+                <div className="flex items-center gap-2 text-sm">
+                  <DietIcon isVeg={item.isVeg} />
                   <span className="font-mono tabular-nums font-semibold text-[#FBBF24] shrink-0">
                     {item.quantity}x
                   </span>
@@ -309,6 +323,29 @@ export function KitchenDisplayView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {restaurants.length > 1 && (
+              <select
+                aria-label="Select kitchen outlet"
+                value={showAllOutlets ? '__all__' : activeRestaurantId}
+                onChange={(e) => {
+                  if (e.target.value === '__all__') {
+                    setShowAllOutlets(true);
+                  } else {
+                    setShowAllOutlets(false);
+                    onSelectRestaurant(e.target.value);
+                  }
+                }}
+                className="min-h-[42px] px-3 rounded-xl bg-[#1B1D1B] border border-[#2D302D] text-xs font-semibold text-[#E5E7E3]"
+              >
+                <option value="__all__">All Kitchens ({restaurants.length})</option>
+                {restaurants.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <button
               type="button"
               onClick={onToggleSound}
