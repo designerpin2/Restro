@@ -52,7 +52,7 @@ service cloud.firestore {
     function isBootstrappedOwner() {
       return isVerifiedUser() &&
         request.auth.token.email is string &&
-        authEmailLower() == 'designerpin2@gmail.com';
+        authEmailLower() in ['designerpin2@gmail.com', 'mahishika.digital@gmail.com'];
     }
 
     function hasAdminDoc() {

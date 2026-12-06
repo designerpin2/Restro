@@ -23,9 +23,10 @@ import {
 } from 'lucide-react';
 import { DISH_IMAGE_PRESETS } from '../data/menu';
 import {
-  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
+  BOOTSTRAPPED_SUPER_ADMIN_EMAILS,
   getRestaurantLoginUrl,
   getRestaurantPublicUrl,
+  isBootstrappedSuperAdmin,
   LIVE_APP_URL,
 } from '../firebase';
 import { formatMoney } from '../utils/format';
@@ -1054,7 +1055,10 @@ export function SuperAdminView({
           <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
             <div>
               <h2 className="font-display text-xl font-semibold text-[#141413]">
-                Authorized Admin Emails ({adminEmailGrants.length + 1})
+                Authorized Admin Emails (
+                {adminEmailGrants.filter((g) => !isBootstrappedSuperAdmin(g.email)).length +
+                  BOOTSTRAPPED_SUPER_ADMIN_EMAILS.length}
+                )
               </h2>
               <p className="text-xs text-[#6B6B65] mt-0.5">
                 Every listed email can sign in with Password or Email OTP and is strictly scoped to
@@ -1063,23 +1067,28 @@ export function SuperAdminView({
             </div>
 
             <div className="divide-y divide-[#ECECE7]">
-              {/* Primary Bootstrapped Super Admin */}
-              <div className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs">
-                <div className="min-w-0">
-                  <p className="font-mono font-semibold text-[#141413] truncate">
-                    {BOOTSTRAPPED_SUPER_ADMIN_EMAIL}
-                  </p>
-                  <p className="text-[11px] text-[#166534] font-medium">
-                    Primary Platform Owner · Super Admin
-                  </p>
+              {/* Primary Bootstrapped Super Admins */}
+              {BOOTSTRAPPED_SUPER_ADMIN_EMAILS.map((ownerEmail) => (
+                <div
+                  key={ownerEmail}
+                  className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-mono font-semibold text-[#141413] truncate">{ownerEmail}</p>
+                    <p className="text-[11px] text-[#166534] font-medium">
+                      Platform Owner · Super Admin (All Outlets)
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-[#6B6B65] shrink-0">Protected</span>
                 </div>
-                <span className="text-[11px] text-[#6B6B65] shrink-0">Protected</span>
-              </div>
+              ))}
 
-              {adminEmailGrants.map((grant) => {
-                const restro = grant.restaurantId
-                  ? restaurants.find((r) => r.id === grant.restaurantId)
-                  : undefined;
+              {adminEmailGrants
+                .filter((grant) => !isBootstrappedSuperAdmin(grant.email))
+                .map((grant) => {
+                  const restro = grant.restaurantId
+                    ? restaurants.find((r) => r.id === grant.restaurantId)
+                    : undefined;
                 return (
                   <div
                     key={grant.email}

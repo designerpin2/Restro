@@ -15,6 +15,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -29,11 +30,11 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAPPED_SUPER_ADMIN_EMAIL,
   db,
   FIREBASE_API_KEY,
   googleProvider,
   handleFirestoreError,
+  isBootstrappedSuperAdmin,
   LIVE_APP_URL,
   OperationType,
   sanitizeHttpUrl,
@@ -361,21 +362,39 @@ export function useLiveOrders(options?: {
       requestedRestaurantId?: string
     ): Promise<AuthSession | null> => {
       if (!user.emailVerified) {
+        try {
+          await user.reload();
+        } catch {
+          // Ignore reload failure
+        }
+      }
+      if (!user.emailVerified) {
         return null;
       }
 
       const email = normalizeEmail(user.email ?? '');
-      const isOwner = email === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
+      const isOwner = isBootstrappedSuperAdmin(email);
 
       let assignedRole: AuthRole | null = isOwner ? 'super_admin' : null;
       let assignedRestaurantId: string | undefined = undefined;
       let displayName = user.displayName || user.email || 'Admin';
 
       if (!isOwner) {
+        // Ensure Firestore receives a fresh JWT with email_verified: true
+        const readGrant = async () => getDoc(doc(db, 'adminEmails', email));
+        const readAdminDoc = async () => getDoc(doc(db, 'admins', user.uid));
+
         // 1. Check email-keyed admin grant set by Super Admin (/adminEmails/{email})
         if (isValidEmail(email)) {
           try {
-            const grantSnap = await getDoc(doc(db, 'adminEmails', email));
+            let grantSnap;
+            try {
+              grantSnap = await readGrant();
+            } catch {
+              // Retry once after forcing a fresh ID token (fixes post-verification stale JWT)
+              await user.getIdToken(true);
+              grantSnap = await readGrant();
+            }
             if (grantSnap.exists()) {
               const data = grantSnap.data() as {
                 role?: AuthRole;
@@ -396,7 +415,13 @@ export function useLiveOrders(options?: {
         // 2. Fallback to UID-keyed admin registry (/admins/{uid})
         if (!assignedRole) {
           try {
-            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+            let adminSnap;
+            try {
+              adminSnap = await readAdminDoc();
+            } catch {
+              await user.getIdToken(true);
+              adminSnap = await readAdminDoc();
+            }
             if (adminSnap.exists()) {
               const data = adminSnap.data() as {
                 role?: AuthRole;
@@ -468,6 +493,17 @@ export function useLiveOrders(options?: {
         return;
       }
 
+      if (!user.emailVerified) {
+        try {
+          await user.reload();
+          if (user.emailVerified) {
+            await user.getIdToken(true);
+          }
+        } catch {
+          // Ignore reload failure
+        }
+      }
+
       const pref = preferredPortalRef.current;
       const session = await resolveAdminSessionForUser(user, pref?.role, pref?.restaurantId);
       setAuthSession(session);
@@ -504,6 +540,11 @@ export function useLiveOrders(options?: {
       signInWithEmailLink(auth, savedEmail, currentHref)
         .then(async (cred) => {
           localStorage.removeItem(EMAIL_OTP_STORAGE_KEY);
+          try {
+            await cred.user.getIdToken(true);
+          } catch {
+            // Ignore token refresh errors
+          }
           const session = await resolveAdminSessionForUser(cred.user, role, restaurantId);
           if (session) {
             setAuthSession(session);
@@ -596,8 +637,7 @@ export function useLiveOrders(options?: {
     }
 
     const isOwner =
-      firebaseUser.emailVerified &&
-      (firebaseUser.email ?? '').toLowerCase() === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase();
+      firebaseUser.emailVerified && isBootstrappedSuperAdmin(firebaseUser.email);
     if (!isOwner && authSession.role !== 'super_admin') return;
 
     seededCloudRef.current = true;
@@ -886,7 +926,7 @@ export function useLiveOrders(options?: {
       const nextEmail = normalizeEmail(params.newAdminEmail);
       const prevEmail = normalizeEmail(params.previousAdminEmail);
 
-      if (nextEmail && isValidEmail(nextEmail) && nextEmail !== BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase()) {
+      if (nextEmail && isValidEmail(nextEmail) && !isBootstrappedSuperAdmin(nextEmail)) {
         const grantRef = doc(db, 'adminEmails', nextEmail);
         const existingGrant = await getDoc(grantRef);
         if (existingGrant.exists()) {
@@ -916,7 +956,7 @@ export function useLiveOrders(options?: {
         prevEmail &&
         prevEmail !== nextEmail &&
         isValidEmail(prevEmail) &&
-        prevEmail !== BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase()
+        !isBootstrappedSuperAdmin(prevEmail)
       ) {
         const prevRef = doc(db, 'adminEmails', prevEmail);
         const prevSnap = await getDoc(prevRef);
@@ -977,6 +1017,14 @@ export function useLiveOrders(options?: {
       }
 
       const cred = await signInWithEmailAndPassword(auth, email, input.password);
+      try {
+        await cred.user.reload();
+        if (cred.user.emailVerified) {
+          await cred.user.getIdToken(true);
+        }
+      } catch {
+        // Ignore reload/token refresh failure
+      }
       if (!cred.user.emailVerified) {
         try {
           await sendEmailVerification(cred.user, {
@@ -1128,6 +1176,11 @@ export function useLiveOrders(options?: {
       setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
       const cred = await signInWithEmailLink(auth, email, emailLinkUrl);
       try {
+        await cred.user.getIdToken(true);
+      } catch {
+        // Ignore token refresh errors
+      }
+      try {
         localStorage.removeItem(EMAIL_OTP_STORAGE_KEY);
       } catch {
         // Ignore storage errors
@@ -1198,6 +1251,14 @@ export function useLiveOrders(options?: {
       if (!isValidEmail(email)) {
         throw new Error('Please enter a valid email address.');
       }
+      if (isBootstrappedSuperAdmin(email) && input.role === 'super_admin') {
+        return;
+      }
+
+      if (input.role === 'restro_admin' && input.restaurantId) {
+        await ensureRestaurantPersisted(input.restaurantId);
+      }
+
       const grantRef = doc(db, 'adminEmails', email);
       const existing = await getDoc(grantRef);
       const displayName = (input.displayName?.trim() || email.split('@')[0] || 'Admin').slice(0, 100);
@@ -1216,9 +1277,10 @@ export function useLiveOrders(options?: {
           await updateDoc(grantRef, {
             role: input.role,
             displayName,
-            ...(input.role === 'restro_admin' && input.restaurantId
-              ? { restaurantId: input.restaurantId }
-              : {}),
+            restaurantId:
+              input.role === 'restro_admin' && input.restaurantId
+                ? input.restaurantId
+                : deleteField(),
             updatedAt: serverTimestamp(),
           });
         } else {
@@ -1227,11 +1289,30 @@ export function useLiveOrders(options?: {
             createdAt: serverTimestamp(),
           });
         }
+
+        // Keep restaurant private settings card in sync when assigning a Restaurant Admin email
+        if (input.role === 'restro_admin' && input.restaurantId) {
+          const privRef = doc(db, 'restaurants', input.restaurantId, 'private', 'settings');
+          const privSnap = await getDoc(privRef);
+          if (privSnap.exists()) {
+            await updateDoc(privRef, {
+              adminEmail: email,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(privRef, {
+              restaurantId: input.restaurantId,
+              restaurantEmail: '',
+              adminEmail: email,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `adminEmails/${email}`);
       }
     },
-    []
+    [ensureRestaurantPersisted]
   );
 
   const removeAdminEmailGrant = useCallback(async (emailInput: string) => {
@@ -1240,11 +1321,32 @@ export function useLiveOrders(options?: {
     }
     const email = normalizeEmail(emailInput);
     if (!isValidEmail(email)) return;
-    if (email === BOOTSTRAPPED_SUPER_ADMIN_EMAIL.toLowerCase()) {
-      throw new Error('The primary platform owner email cannot be removed.');
+    if (isBootstrappedSuperAdmin(email)) {
+      throw new Error('Protected platform owner emails cannot be removed.');
     }
     try {
-      await deleteDoc(doc(db, 'adminEmails', email));
+      const grantRef = doc(db, 'adminEmails', email);
+      const grantSnap = await getDoc(grantRef);
+      const assignedRestroId =
+        grantSnap.exists() && grantSnap.data().role === 'restro_admin'
+          ? (grantSnap.data().restaurantId as string | undefined)
+          : undefined;
+
+      await deleteDoc(grantRef);
+
+      if (assignedRestroId) {
+        const privRef = doc(db, 'restaurants', assignedRestroId, 'private', 'settings');
+        const privSnap = await getDoc(privRef);
+        if (
+          privSnap.exists() &&
+          normalizeEmail(privSnap.data().adminEmail as string | undefined) === email
+        ) {
+          await updateDoc(privRef, {
+            adminEmail: '',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `adminEmails/${email}`);
     }

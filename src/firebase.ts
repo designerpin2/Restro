@@ -12,8 +12,17 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_API_KEY = firebaseConfig.apiKey;
-export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = 'designerpin2@gmail.com';
+export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
+  'designerpin2@gmail.com',
+  'mahishika.digital@gmail.com',
+] as const;
+export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = BOOTSTRAPPED_SUPER_ADMIN_EMAILS[0];
 export const LIVE_APP_URL = 'https://restro-pink-chi.vercel.app';
+
+export function isBootstrappedSuperAdmin(email?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase();
+  return BOOTSTRAPPED_SUPER_ADMIN_EMAILS.some((adminEmail) => adminEmail === normalized);
+}
 
 export function sanitizeHttpUrl(raw?: string): string {
   const trimmed = (raw ?? '').trim();
