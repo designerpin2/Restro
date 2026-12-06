@@ -1,0 +1,6 @@
+{
+  "name": "Kasa — QR Cafe & Counter Ordering",
+  "description": "Mobile-first QR table and street-counter ordering platform with live Kitchen Display System and instant customer ready pings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
