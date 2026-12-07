@@ -80,6 +80,17 @@ service cloud.firestore {
           get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.role == 'super_admin');
     }
 
+    function hasPrivateRestroEmail(restaurantId) {
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        isValidId(restaurantId) &&
+        exists(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings) &&
+        (
+          get(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings).data.adminEmail == authEmailLower() ||
+          get(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings).data.restaurantEmail == authEmailLower()
+        );
+    }
+
     function isRestroAdminFor(restaurantId) {
       return isSuperAdmin() ||
         (hasAdminDoc() &&
@@ -93,7 +104,8 @@ service cloud.firestore {
           (
             !('restaurantId' in get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data) ||
             get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.restaurantId == restaurantId
-          ));
+          )) ||
+        hasPrivateRestroEmail(restaurantId);
     }
 
     function isAnyAdmin() {
@@ -172,7 +184,7 @@ service cloud.firestore {
           data.customCategories.size() <= 50 &&
           (data.customCategories.size() == 0 || data.customCategories[0] is string)
         )) &&
-        data.menu is list && data.menu.size() <= 120 &&
+        data.menu is list && data.menu.size() <= 200 &&
         (data.menu.size() == 0 || data.menu[0] is map) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;

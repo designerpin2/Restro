@@ -128,6 +128,19 @@ function parseOptionalPlateSizes(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+function extractReadableError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message) as { error?: string };
+      if (parsed?.error) return parsed.error;
+    } catch {
+      // Plain error message
+    }
+    return err.message || fallback;
+  }
+  return fallback;
+}
+
 export function KitchenDisplayView({
   orders,
   restaurants,
@@ -436,7 +449,7 @@ export function KitchenDisplayView({
       window.setTimeout(() => setDishNotice(null), 3500);
     } catch (err) {
       setDishError(
-        err instanceof Error ? err.message : 'Could not save this menu item. Please try again.'
+        extractReadableError(err, 'Could not save this menu item. Please try again.')
       );
     } finally {
       setDishBusy(false);
@@ -456,7 +469,7 @@ export function KitchenDisplayView({
       window.setTimeout(() => setMenuListNotice(null), 2500);
     } catch (err) {
       setMenuListError(
-        err instanceof Error ? err.message : `Could not update availability for "${item.name}".`
+        extractReadableError(err, `Could not update availability for "${item.name}".`)
       );
     } finally {
       setMenuRowBusyId(null);
@@ -474,7 +487,7 @@ export function KitchenDisplayView({
       window.setTimeout(() => setMenuListNotice(null), 2500);
     } catch (err) {
       setMenuListError(
-        err instanceof Error ? err.message : `Could not remove "${item.name}". Please try again.`
+        extractReadableError(err, `Could not remove "${item.name}". Please try again.`)
       );
     } finally {
       setMenuRowBusyId(null);

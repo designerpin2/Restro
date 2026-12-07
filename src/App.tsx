@@ -288,13 +288,30 @@ export default function App() {
     [restaurants, activeRestaurantId]
   );
 
+  // When a Restaurant Admin is signed in, always scope their Admin & Kitchen workspace to their own outlet
+  const adminManagedRestaurant = useMemo(() => {
+    if (isRestroAdmin && authSession?.restaurantId) {
+      return restaurants.find((r) => r.id === authSession.restaurantId) ?? activeRestaurant;
+    }
+    return activeRestaurant;
+  }, [isRestroAdmin, authSession?.restaurantId, restaurants, activeRestaurant]);
+
   const canManageActiveKitchen = useMemo(() => {
     if (isSuperAdmin) return true;
     if (isRestroAdmin) {
-      return !authSession?.restaurantId || authSession.restaurantId === activeRestaurant.id;
+      return !authSession?.restaurantId || authSession.restaurantId === adminManagedRestaurant.id;
     }
     return false;
-  }, [isSuperAdmin, isRestroAdmin, authSession?.restaurantId, activeRestaurant.id]);
+  }, [isSuperAdmin, isRestroAdmin, authSession?.restaurantId, adminManagedRestaurant.id]);
+
+  // Automatically sync activeRestaurantId whenever a Restaurant Admin session restores or switches tabs
+  useEffect(() => {
+    if (!isRestroAdmin || !authSession?.restaurantId) return;
+    const assignedExists = restaurants.some((r) => r.id === authSession.restaurantId);
+    if (assignedExists && activeRestaurantId !== authSession.restaurantId) {
+      setActiveRestaurantId(authSession.restaurantId);
+    }
+  }, [isRestroAdmin, authSession?.restaurantId, restaurants, activeRestaurantId]);
 
   const restroLoginMatch = useMemo(() => {
     if (!restroLoginRoute.isRestroLogin) return null;
@@ -813,7 +830,7 @@ export default function App() {
           <KitchenDisplayView
             orders={orders}
             restaurants={restaurants}
-            activeRestaurant={activeRestaurant}
+            activeRestaurant={isRestroAdmin ? adminManagedRestaurant : activeRestaurant}
             settings={activeVenueSettings}
             soundEnabled={kitchenSoundEnabled}
             canManageActiveOutlet={canManageActiveKitchen}
@@ -841,7 +858,7 @@ export default function App() {
         {activeTab === 'restro_admin' && isAdminAuthenticated && (
           <RestroAdminView
             restaurants={restaurants}
-            activeRestaurant={activeRestaurant}
+            activeRestaurant={adminManagedRestaurant}
             orders={orders}
             adminEmailGrants={adminEmailGrants}
             currentUserEmail={authSession?.email}
