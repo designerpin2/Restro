@@ -656,6 +656,10 @@ export function RestroAdminLoginView({
             </>
           )}
         </div>
+
+        <p className="text-center text-xs text-[#6B6B65]">
+          Design and maintained by @mahishika.digital
+        </p>
       </div>
     </div>
   );

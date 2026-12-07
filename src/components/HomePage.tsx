@@ -1718,7 +1718,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           <div className="space-y-1">
             <p className="font-display text-lg font-semibold text-[#141413]">Kasa</p>
             <p className="text-xs text-[#575752]">
-              QR Cafe &amp; Counter Ordering Platform · Maintained by Mahishka Digal.
+              QR Cafe &amp; Counter Ordering Platform · Design and maintained by @mahishika.digital
             </p>
           </div>
 

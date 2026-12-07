@@ -21,7 +21,7 @@ interface QrPitchStudioProps {
   onSimulateScan: (fulfillment: FulfillmentType, tableNumber?: string) => void;
 }
 
-const MAINTAINER_FOOTER = 'Maintained by Mahishka Digal.';
+const MAINTAINER_FOOTER = 'Design and maintained by @mahishika.digital';
 const MAX_TABLE_QRS = 100;
 
 export function QrPitchStudio({

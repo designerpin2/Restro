@@ -989,6 +989,21 @@ export default function App() {
         )}
       </main>
 
+      {/* Global App Attribution Footer */}
+      <footer
+        className={`no-print border-t py-5 pb-24 md:pb-6 transition-colors ${
+          isDarkHeader
+            ? 'bg-[#121312] border-[#252825] text-[#8D908A]'
+            : 'bg-[#FAF9F7] border-[#E5E5E0] text-[#575752]'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center text-center">
+          <p className="text-xs font-medium tracking-wide">
+            Design and maintained by @mahishika.digital
+          </p>
+        </div>
+      </footer>
+
       {/* Mobile Fixed Bottom Navigation — Public sees ONLY Menu, Track, Kitchen (no Login) */}
       <nav
         aria-label="Mobile navigation"

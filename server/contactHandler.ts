@@ -134,6 +134,8 @@ export async function dispatchSuperAdminInquiry(
     `Phone / WhatsApp: ${payload.ownerPhone}`,
     `Admin Email: ${payload.ownerEmail}`,
     `Submitted At (IST): ${submittedAt}`,
+    '',
+    'Design and maintained by @mahishika.digital',
   ].join('\n');
 
   const htmlBody = `
@@ -149,7 +151,7 @@ export async function dispatchSuperAdminInquiry(
         <tr><td style="padding: 8px 0; color: #575752;">Submitted (IST)</td><td style="padding: 8px 0;">${escapeHtml(submittedAt)}</td></tr>
       </table>
       <p style="margin-top: 18px; padding-top: 12px; border-top: 1px solid #ecece7; font-size: 12px; color: #6b6b65;">
-        Sent from Kasa — QR Cafe &amp; Counter Ordering (Maintained by Mahishka Digal.)
+        Sent from Kasa — QR Cafe &amp; Counter Ordering · Design and maintained by @mahishika.digital
       </p>
     </div>
   `;

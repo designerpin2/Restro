@@ -581,6 +581,10 @@ export function SuperAdminLoginView({
             </button>
           </div>
         </div>
+
+        <p className="text-center text-xs text-[#7D807B]">
+          Design and maintained by @mahishika.digital
+        </p>
       </div>
     </div>
   );
