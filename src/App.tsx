@@ -21,6 +21,7 @@ import { RestroAdminView } from './components/RestroAdminView';
 import { SuperAdminView } from './components/SuperAdminView';
 import { RestroAdminLoginView } from './components/RestroAdminLoginView';
 import { SuperAdminLoginView } from './components/SuperAdminLoginView';
+import { HomePage } from './components/HomePage';
 import { playCustomerReadyChime, playKitchenNewOrderBell } from './utils/sound';
 import type {
   AuthSession,
@@ -77,6 +78,20 @@ function detectRestroLoginRoute(): RestroLoginRouteState {
   }
 
   return { isRestroLogin: false, slug: null };
+}
+
+function detectRootHomeRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+  const isRootPath = pathname === '' || pathname === '/';
+  const hasAppParams =
+    params.has('restaurant') ||
+    params.has('table') ||
+    params.has('mode') ||
+    params.has('view') ||
+    params.has('portal');
+  return isRootPath && !hasAppParams;
 }
 
 function readInitialQueryParams(): {
@@ -137,6 +152,7 @@ export default function App() {
   const [restroLoginRoute, setRestroLoginRoute] = useState<RestroLoginRouteState>(
     detectRestroLoginRoute
   );
+  const [showHomePage, setShowHomePage] = useState<boolean>(detectRootHomeRoute);
   const [activeTab, setActiveTab] = useState<AppTab>(initialParams.tab);
   const [activeRestaurantId, setActiveRestaurantId] = useState<string>(
     initialParams.restaurantId ?? 'swad-41'
@@ -200,6 +216,7 @@ export default function App() {
     const onPopState = () => {
       setIsSuperAdminRoute(detectSuperAdminLoginRoute());
       setRestroLoginRoute(detectRestroLoginRoute());
+      setShowHomePage(detectRootHomeRoute());
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -355,6 +372,7 @@ export default function App() {
       const target = restaurants.find((r) => r.id === targetId);
       setActiveRestaurantId(targetId);
       setRestroLoginRoute({ isRestroLogin: false, slug: null });
+      setShowHomePage(false);
       try {
         const nextPath = target?.username ? `/${target.username}` : '/';
         window.history.replaceState({}, '', nextPath);
@@ -365,10 +383,21 @@ export default function App() {
     }
   }, [authSession, restroLoginRoute.isRestroLogin, restroLoginMatch, activeRestaurantId, restaurants]);
 
-  // If user logs out while on a protected tab, return cleanly to Menu
+  // If a signed-in admin lands on root /, open their admin dashboard directly
+  useEffect(() => {
+    if (authSession && showHomePage && !isSuperAdminRoute && !restroLoginRoute.isRestroLogin) {
+      setShowHomePage(false);
+      setActiveTab(authSession.role === 'super_admin' ? 'super_admin' : 'restro_admin');
+    }
+  }, [authSession, showHomePage, isSuperAdminRoute, restroLoginRoute.isRestroLogin]);
+
+  // If user logs out while on a protected tab, return cleanly to Menu or Home
   useEffect(() => {
     if (!authSession && (activeTab === 'restro_admin' || activeTab === 'super_admin')) {
       setActiveTab('menu');
+      if (detectRootHomeRoute()) {
+        setShowHomePage(true);
+      }
     } else if (isRestroAdmin && activeTab === 'super_admin') {
       setActiveTab('restro_admin');
     }
@@ -558,12 +587,45 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenRestaurantFromHome = (
+    restaurantId: string,
+    nextFulfillment?: FulfillmentType,
+    nextTable?: string
+  ) => {
+    const target = restaurants.find((r) => r.id === restaurantId) ?? activeRestaurant;
+    handleSelectRestaurant(target.id);
+    if (nextFulfillment) {
+      setFulfillmentType(nextFulfillment);
+    }
+    if (nextTable) {
+      setTableNumber(nextTable);
+    }
+    setShowHomePage(false);
+    setActiveTab('menu');
+    try {
+      const basePath = target.username ? `/${target.username}` : `/?restaurant=${target.id}`;
+      const url = new URL(basePath, window.location.origin);
+      if (nextFulfillment === 'street_queue') {
+        url.searchParams.set('mode', 'street');
+      } else if (nextFulfillment === 'takeaway') {
+        url.searchParams.set('mode', 'takeaway');
+      } else if (nextTable) {
+        url.searchParams.set('table', nextTable);
+      }
+      window.history.pushState({}, '', `${url.pathname}${url.search}`);
+    } catch {
+      // Ignore history errors
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleRestroLoginSuccess = (session: AuthSession) => {
     const targetId =
       session.restaurantId || restroLoginMatch?.restaurant.id || activeRestaurant.id;
     const target = restaurants.find((r) => r.id === targetId);
     setActiveRestaurantId(targetId);
     setRestroLoginRoute({ isRestroLogin: false, slug: null });
+    setShowHomePage(false);
     try {
       const nextPath = target?.username ? `/${target.username}` : '/';
       window.history.replaceState({}, '', nextPath);
@@ -587,11 +649,13 @@ export default function App() {
     } catch {
       // Ignore history errors
     }
+    setShowHomePage(!matched);
     setActiveTab('menu');
   };
 
   const handleSuperAdminLoginSuccess = () => {
     setIsSuperAdminRoute(false);
+    setShowHomePage(false);
     window.history.replaceState({}, '', '/');
     setActiveTab('super_admin');
   };
@@ -599,12 +663,16 @@ export default function App() {
   const handleExitSuperAdminRoute = () => {
     setIsSuperAdminRoute(false);
     window.history.replaceState({}, '', '/');
+    setShowHomePage(true);
     setActiveTab('menu');
   };
 
   const handleLogout = () => {
     logout();
     setActiveTab('menu');
+    if (detectRootHomeRoute()) {
+      setShowHomePage(true);
+    }
   };
 
   // Dedicated Super Admin Login URL (/super-admin-login) — hidden from public navigation
@@ -648,6 +716,16 @@ export default function App() {
         onGoogleSignIn={signInWithGoogle}
         onSuccess={handleRestroLoginSuccess}
         onExit={handleExitRestroLoginRoute}
+      />
+    );
+  }
+
+  // Brand Marketing Homepage at root URL (/) when not viewing a specific restaurant or admin session
+  if (showHomePage && !isAdminAuthenticated) {
+    return (
+      <HomePage
+        restaurants={restaurants}
+        onOpenRestaurantDemo={handleOpenRestaurantFromHome}
       />
     );
   }

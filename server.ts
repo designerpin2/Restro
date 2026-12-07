@@ -8,6 +8,11 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { buildStandardModifiers } from './src/data/menu.ts';
 import { createSeedPlatformState } from './src/data/seedData.ts';
 import { extractMenuFromPamphlet, verifyFirebaseIdToken } from './server/scanMenuHandler.ts';
+import {
+  checkInquiryRateLimit,
+  dispatchSuperAdminInquiry,
+  validateInquiryPayload,
+} from './server/contactHandler.ts';
 import type {
   AuthRole,
   CartItem,
@@ -310,6 +315,30 @@ async function startServer() {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Failed to scan menu pamphlet. Please try again.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  // Homepage onboarding inquiry route — delivers directly to Super Admin email addresses
+  app.post('/api/contact', express.json({ limit: '64kb' }), async (req, res) => {
+    const forwarded = req.headers['x-forwarded-for'];
+    const rawIp = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const clientIp = (rawIp || req.ip || 'unknown').split(',')[0].trim();
+
+    if (!checkInquiryRateLimit(clientIp)) {
+      res.status(429).json({
+        error: 'Too many setup requests submitted recently. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+
+    try {
+      const validated = validateInquiryPayload((req.body ?? {}) as Record<string, unknown>);
+      const result = await dispatchSuperAdminInquiry(validated);
+      res.status(200).json(result);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to submit setup inquiry right now.';
       res.status(400).json({ error: message });
     }
   });
