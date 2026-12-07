@@ -1930,6 +1930,7 @@ export function useLiveOrders(options?: {
 
       const nowIso = new Date().toISOString();
       const nextPings = [...existing.pings];
+      let pingsChanged = false;
       if (status === 'ready' && existing.status !== 'ready') {
         const autoPing: CustomerPing = {
           id: `ping-${Date.now().toString(36)}`,
@@ -1938,13 +1939,17 @@ export function useLiveOrders(options?: {
           channel: 'screen',
         };
         nextPings.unshift(autoPing);
+        pingsChanged = true;
       }
 
+      const sanitizedPings = stripUndefined(nextPings.slice(0, 25));
       const patch: Record<string, unknown> = {
         status,
-        pings: nextPings.slice(0, 25),
         updatedAt: serverTimestamp(),
       };
+      if (pingsChanged) {
+        patch.pings = sanitizedPings;
+      }
       if (status === 'preparing' && !existing.preparingAt) {
         patch.preparingAt = nowIso;
       }
@@ -1957,19 +1962,36 @@ export function useLiveOrders(options?: {
 
       const path = `orders/${orderId}`;
       try {
-        await updateDoc(doc(db, 'orders', orderId), patch);
+        await withFreshTokenRetry(() => updateDoc(doc(db, 'orders', orderId), patch));
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
 
-      return {
+      const updatedOrder: Order = {
         ...existing,
         status,
-        pings: nextPings.slice(0, 25),
+        pings: sanitizedPings,
         preparingAt: (patch.preparingAt as string | undefined) ?? existing.preparingAt,
         readyAt: (patch.readyAt as string | undefined) ?? existing.readyAt,
         completedAt: (patch.completedAt as string | undefined) ?? existing.completedAt,
       };
+
+      setRawOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                status: updatedOrder.status,
+                pings: updatedOrder.pings,
+                preparingAt: updatedOrder.preparingAt,
+                readyAt: updatedOrder.readyAt,
+                completedAt: updatedOrder.completedAt,
+              }
+            : o
+        )
+      );
+
+      return updatedOrder;
     },
     []
   );
@@ -1993,17 +2015,23 @@ export function useLiveOrders(options?: {
         sentAt: new Date().toISOString(),
         channel: payload?.channel ?? 'screen',
       };
-      const nextPings = [ping, ...existing.pings].slice(0, 25);
+      const nextPings = stripUndefined([ping, ...existing.pings].slice(0, 25));
 
       const path = `orders/${orderId}`;
       try {
-        await updateDoc(doc(db, 'orders', orderId), {
-          pings: nextPings,
-          updatedAt: serverTimestamp(),
-        });
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'orders', orderId), {
+            pings: nextPings,
+            updatedAt: serverTimestamp(),
+          })
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
+
+      setRawOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, pings: nextPings } : o))
+      );
 
       return { ping, order: { ...existing, pings: nextPings } };
     },

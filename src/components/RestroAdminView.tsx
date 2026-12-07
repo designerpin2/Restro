@@ -126,12 +126,39 @@ function extractReadableError(err: unknown, fallback: string): string {
   return fallback;
 }
 
-const ORDER_STATUS_META: Record<OrderStatus, { label: string; colorClass: string }> = {
-  placed: { label: 'Placed', colorClass: 'text-[#575752]' },
-  preparing: { label: 'Preparing', colorClass: 'text-[#B45309]' },
-  ready: { label: 'Ready', colorClass: 'text-[#166534]' },
-  completed: { label: 'Completed', colorClass: 'text-[#141413]' },
+const ORDER_STATUS_META: Record<
+  OrderStatus,
+  { label: string; dotClass: string; badgeClass: string }
+> = {
+  placed: {
+    label: 'Incoming Queue',
+    dotClass: 'bg-[#B91C1C]',
+    badgeClass: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
+  },
+  preparing: {
+    label: 'Preparing',
+    dotClass: 'bg-[#D97706]',
+    badgeClass: 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
+  },
+  ready: {
+    label: 'Ready to Pick',
+    dotClass: 'bg-[#166534]',
+    badgeClass: 'bg-[#F0FDF4] text-[#166534] border-[#BBF7D0]',
+  },
+  completed: {
+    label: 'Order Complete',
+    dotClass: 'bg-[#141413]',
+    badgeClass: 'bg-[#F2F2EE] text-[#141413] border-[#D6D6CF]',
+  },
 };
+
+const ORDER_FILTER_OPTIONS: { key: 'all' | OrderStatus; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'placed', label: 'Incoming Queue' },
+  { key: 'preparing', label: 'Preparing' },
+  { key: 'ready', label: 'Ready to Pick' },
+  { key: 'completed', label: 'Order Complete' },
+];
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Raw Ingredients',
@@ -1494,18 +1521,18 @@ export function RestroAdminView({
             </div>
 
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F2F2EE] overflow-x-auto no-scrollbar w-full sm:w-auto">
-              {(['all', 'placed', 'preparing', 'ready', 'completed'] as const).map((st) => (
+              {ORDER_FILTER_OPTIONS.map((opt) => (
                 <button
-                  key={st}
+                  key={opt.key}
                   type="button"
-                  onClick={() => setOrderStatusFilter(st)}
-                  className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold capitalize transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    orderStatusFilter === st
+                  onClick={() => setOrderStatusFilter(opt.key)}
+                  className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    orderStatusFilter === opt.key
                       ? 'bg-white text-[#141413] shadow-xs'
                       : 'text-[#575752]'
                   }`}
                 >
-                  {st}
+                  {opt.label}
                 </button>
               ))}
             </div>
@@ -1573,9 +1600,17 @@ export function RestroAdminView({
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                      <span className="text-[11px] font-medium text-[#6B6B65]">Order Status</span>
-                      <span className={`font-semibold ${statusMeta.colorClass}`}>
+                    <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                      <span className="text-[11px] font-medium text-[#6B6B65]">
+                        Kitchen Status (View Only)
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${statusMeta.badgeClass}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                          aria-hidden="true"
+                        />
                         {statusMeta.label}
                       </span>
                     </div>
@@ -1647,9 +1682,35 @@ export function RestroAdminView({
                           {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <span className={`font-semibold ${statusMeta.colorClass}`}>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${statusMeta.badgeClass}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                              aria-hidden="true"
+                            />
                             {statusMeta.label}
                           </span>
+                          {(ord.completedAt || ord.readyAt || ord.preparingAt) && (
+                            <p className="mt-1 font-mono tabular-nums text-[10px] text-[#6B6B65]">
+                              {ord.completedAt
+                                ? `Done ${new Date(ord.completedAt).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}`
+                                : ord.readyAt
+                                  ? `Ready ${new Date(ord.readyAt).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}`
+                                  : ord.preparingAt
+                                    ? `Prep ${new Date(ord.preparingAt).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`
+                                    : null}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 pl-3 text-right whitespace-nowrap font-mono tabular-nums">
                           <p className="font-semibold text-[#141413]">

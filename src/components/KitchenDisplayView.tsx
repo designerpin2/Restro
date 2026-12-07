@@ -190,6 +190,8 @@ export function KitchenDisplayView({
   const [mobileColumn, setMobileColumn] = useState<KitchenColumn>('placed');
   const [showAllOutlets, setShowAllOutlets] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [ticketNotice, setTicketNotice] = useState<string | null>(null);
   const [pingFeedback, setPingFeedback] = useState<Record<string, string>>({});
 
   // Kitchen Menu Add & Edit state (visible only to logged-in admin)
@@ -366,9 +368,24 @@ export function KitchenDisplayView({
   };
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
     setBusyId(orderId);
+    setTicketError(null);
+    setTicketNotice(null);
     try {
       await onUpdateStatus(orderId, nextStatus);
+      const stageLabel =
+        nextStatus === 'preparing'
+          ? 'Preparing'
+          : nextStatus === 'ready'
+            ? 'Ready to Pick'
+            : nextStatus === 'completed'
+              ? 'Order Complete'
+              : 'Incoming Queue';
+      if (targetOrder) {
+        setTicketNotice(`Order #${targetOrder.tokenNumber} moved to ${stageLabel}.`);
+        window.setTimeout(() => setTicketNotice(null), 3000);
+      }
       if (nextStatus === 'ready') {
         setPingFeedback((prev) => ({ ...prev, [orderId]: 'Ready alert sent to phone' }));
         window.setTimeout(() => {
@@ -379,6 +396,13 @@ export function KitchenDisplayView({
           });
         }, 3500);
       }
+    } catch (err) {
+      setTicketError(
+        extractReadableError(
+          err,
+          `Could not move order${targetOrder ? ` #${targetOrder.tokenNumber}` : ''} to ${nextStatus}. Please try again.`
+        )
+      );
     } finally {
       setBusyId(null);
     }
@@ -386,6 +410,7 @@ export function KitchenDisplayView({
 
   const handleScreenPing = async (order: Order) => {
     setBusyId(order.id);
+    setTicketError(null);
     try {
       await onPingCustomer(order.id, {
         message: buildPickupText(order, settings.venueName),
@@ -399,6 +424,10 @@ export function KitchenDisplayView({
           return copy;
         });
       }, 3000);
+    } catch (err) {
+      setTicketError(
+        extractReadableError(err, `Could not send ping for order #${order.tokenNumber}.`)
+      );
     } finally {
       setBusyId(null);
     }
@@ -681,11 +710,11 @@ export function KitchenDisplayView({
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={() => handleStatusChange(order.id, 'preparing')}
+                onClick={() => void handleStatusChange(order.id, 'preparing')}
                 className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <ChefHat className="w-4 h-4" />
-                Start Preparing
+                {isBusy ? 'Moving to Preparing...' : 'Start Preparing'}
               </button>
             )}
 
@@ -693,11 +722,11 @@ export function KitchenDisplayView({
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={() => handleStatusChange(order.id, 'ready')}
+                onClick={() => void handleStatusChange(order.id, 'ready')}
                 className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#166534] hover:bg-[#15803D] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                Mark Ready &amp; Ping
+                {isBusy ? 'Updating...' : 'Mark Ready & Ping'}
               </button>
             )}
 
@@ -738,10 +767,10 @@ export function KitchenDisplayView({
                 <button
                   type="button"
                   disabled={isBusy}
-                  onClick={() => handleStatusChange(order.id, 'completed')}
-                  className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#272B27] hover:bg-[#353A35] text-[#D4D6D2] text-xs font-semibold transition-colors cursor-pointer"
+                  onClick={() => void handleStatusChange(order.id, 'completed')}
+                  className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#272B27] hover:bg-[#353A35] disabled:opacity-60 text-[#D4D6D2] text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  Mark Order Complete
+                  {isBusy ? 'Completing...' : 'Mark Order Complete'}
                 </button>
 
                 {order.pings.length > 0 && (
@@ -991,6 +1020,33 @@ export function KitchenDisplayView({
                 </button>
               ))}
             </div>
+
+            {/* Ticket Status Feedback / Error Banner */}
+            {ticketError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#450A0A] border border-[#7F1D1D] px-4 py-3 text-xs text-[#FCA5A5] flex items-center justify-between gap-3"
+              >
+                <span>{ticketError}</span>
+                <button
+                  type="button"
+                  onClick={() => setTicketError(null)}
+                  aria-label="Dismiss error"
+                  className="text-[#FCA5A5] hover:text-white shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {ticketNotice && (
+              <div
+                role="status"
+                className="rounded-xl bg-[#14532D]/40 border border-[#166534] px-4 py-2.5 text-xs font-medium text-[#BBF7D0]"
+              >
+                {ticketNotice}
+              </div>
+            )}
 
             {/* 4-Column Kitchen Board */}
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-start">

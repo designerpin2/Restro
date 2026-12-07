@@ -508,10 +508,9 @@ service cloud.firestore {
         incoming().tax == existing().tax &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isRestroAdminFor(existing().restaurantId) &&
         (
           isSuperAdmin() ||
-          existing().status != 'completed'
+          (isOutletAdminOnly(existing().restaurantId) && existing().status != 'completed')
         ) &&
         (
           // Action 1: Advance kitchen status (with optional auto-ping)

@@ -21,7 +21,7 @@ interface QrPitchStudioProps {
   onSimulateScan: (fulfillment: FulfillmentType, tableNumber?: string) => void;
 }
 
-const MAINTAINER_FOOTER = 'Maintained by @mahishika.digital';
+const MAINTAINER_FOOTER = 'Maintained by Mahishka Digal.';
 const MAX_TABLE_QRS = 100;
 
 export function QrPitchStudio({
@@ -405,7 +405,7 @@ export function QrPitchStudio({
                     <span className="font-mono tabular-nums font-semibold text-[#141413]">
                       {tablePosterList.length}
                     </span>{' '}
-                    ready-to-print dark Table QR posters (Table 1 – Table {tablePosterList.length})
+                    ready-to-print Table QR posters (Table 1 – Table {tablePosterList.length})
                   </p>
                   <button
                     type="button"
@@ -452,7 +452,7 @@ export function QrPitchStudio({
                     className="min-h-[44px] px-4 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
-                    Print Dark Poster
+                    Print Poster
                   </button>
                 </div>
               </div>
@@ -461,7 +461,7 @@ export function QrPitchStudio({
         </div>
       </div>
 
-      {/* Generated Solid Dark QR Poster Output */}
+      {/* Generated Light Mode QR Poster Output */}
       {effectiveQrTarget === 'table' ? (
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2 no-print">
@@ -482,41 +482,43 @@ export function QrPitchStudio({
               return (
                 <article
                   key={tableNum}
-                  className="print-dark-card rounded-3xl bg-[#141413] text-[#F7F7F5] border border-[#2D302D] p-5 sm:p-6 flex flex-col justify-between text-center space-y-5"
+                  className="print-light-card rounded-3xl bg-white text-[#141413] border border-[#E5E5E0] shadow-xs p-5 sm:p-6 flex flex-col justify-between text-center space-y-5"
                 >
                   <div className="space-y-1.5">
-                    <p className="font-mono tabular-nums text-[11px] font-semibold uppercase tracking-[0.14em] text-[#86EFAC]">
+                    <p className="font-mono tabular-nums text-[11px] font-semibold uppercase tracking-[0.14em] text-[#166534]">
                       TABLE {tableNum} · SCAN TO ORDER
                     </p>
-                    <h3 className="font-display text-2xl font-semibold text-white leading-tight">
+                    <h3 className="font-display text-2xl font-semibold text-[#141413] leading-tight">
                       {displayVenueName}
                     </h3>
-                    <p className="text-xs text-[#D4D6D2] leading-relaxed">{displaySubtitle}</p>
+                    <p className="text-xs text-[#575752] leading-relaxed">{displaySubtitle}</p>
                   </div>
 
                   <div className="flex justify-center">
-                    <div className="inline-flex p-3.5 rounded-2xl bg-white">
-                      <QRCodeSVG
-                        value={url}
-                        size={172}
-                        level="M"
-                        bgColor="#FFFFFF"
-                        fgColor="#141413"
-                        className="max-w-full h-auto"
-                      />
+                    <div className="inline-flex p-3.5 rounded-2xl bg-[#FAF9F7] border border-[#E5E5E0]">
+                      <div className="rounded-xl bg-white p-2">
+                        <QRCodeSVG
+                          value={url}
+                          size={172}
+                          level="M"
+                          bgColor="#FFFFFF"
+                          fgColor="#141413"
+                          className="max-w-full h-auto"
+                        />
+                      </div>
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <p className="font-mono tabular-nums text-base font-semibold text-white tracking-wide">
+                    <p className="font-mono tabular-nums text-base font-semibold text-[#141413] tracking-wide">
                       TABLE {tableNum}
                     </p>
-                    <p className="text-[11px] text-[#B6B9B4] leading-relaxed">
+                    <p className="text-[11px] text-[#575752] leading-relaxed">
                       1. Scan with camera · 2. Order &amp; pay via UPI · 3. Served fresh at your
                       table
                     </p>
                     {settings.address && (
-                      <p className="text-[10px] text-[#9B9F99] leading-relaxed pt-0.5">
+                      <p className="text-[10px] text-[#6B6B65] leading-relaxed pt-0.5">
                         {settings.address}
                         {settings.phoneNumbers?.length
                           ? ` · ${settings.phoneNumbers.join(' / ')}`
@@ -530,7 +532,7 @@ export function QrPitchStudio({
                     <button
                       type="button"
                       onClick={() => onSimulateScan('dine_in', String(tableNum))}
-                      className="min-h-[38px] px-2.5 rounded-xl bg-[#166534] hover:bg-[#15803D] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[38px] px-2.5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       Test Scan
@@ -538,10 +540,10 @@ export function QrPitchStudio({
                     <button
                       type="button"
                       onClick={() => handleCopyLink(url, copyKey)}
-                      className="min-h-[38px] px-2.5 rounded-xl bg-[#232623] hover:bg-[#2F332F] border border-[#343834] text-[#F7F7F5] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[38px] px-2.5 rounded-xl bg-[#FAF9F7] hover:bg-[#F2F2EE] border border-[#E5E5E0] text-[#141413] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       {copiedKey === copyKey ? (
-                        <Check className="w-3.5 h-3.5 text-[#86EFAC]" />
+                        <Check className="w-3.5 h-3.5 text-[#166534]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
@@ -549,8 +551,8 @@ export function QrPitchStudio({
                     </button>
                   </div>
 
-                  <div className="pt-3 border-t border-[#2A2D2A]">
-                    <p className="text-[11px] font-medium tracking-wide text-[#E5E7E3]">
+                  <div className="print-footer-box rounded-xl bg-[#F7F7F5] border border-[#D8D8D1] px-3.5 py-2.5">
+                    <p className="text-[11px] font-semibold tracking-wide text-[#141413]">
                       {MAINTAINER_FOOTER}
                     </p>
                   </div>
@@ -561,54 +563,58 @@ export function QrPitchStudio({
         </section>
       ) : (
         <section className="flex justify-center">
-          <article className="print-dark-card w-full max-w-md rounded-3xl bg-[#141413] text-[#F7F7F5] border border-[#2D302D] p-6 sm:p-9 text-center space-y-5 sm:space-y-6">
+          <article className="print-light-card w-full max-w-md rounded-3xl bg-white text-[#141413] border border-[#E5E5E0] shadow-xs p-6 sm:p-9 text-center space-y-5 sm:space-y-6">
             <div className="space-y-2">
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#86EFAC]">
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#166534]">
                 {effectiveQrTarget === 'takeaway'
                   ? 'TAKEAWAY COUNTER · SKIP THE LINE'
                   : 'EXPRESS STREET QUEUE · ORDER & GET PINGED'}
               </p>
-              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white leading-tight">
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#141413] leading-tight">
                 {displayVenueName}
               </h2>
-              <p className="text-xs sm:text-sm text-[#D4D6D2] leading-relaxed">{displaySubtitle}</p>
+              <p className="text-xs sm:text-sm text-[#575752] leading-relaxed">{displaySubtitle}</p>
             </div>
 
             <div className="flex justify-center">
-              <div className="inline-flex max-w-full p-4 rounded-2xl bg-white">
-                <QRCodeSVG
-                  value={singlePosterUrl}
-                  size={210}
-                  level="M"
-                  bgColor="#FFFFFF"
-                  fgColor="#141413"
-                  className="max-w-full h-auto"
-                />
+              <div className="inline-flex max-w-full p-4 rounded-2xl bg-[#FAF9F7] border border-[#E5E5E0]">
+                <div className="rounded-xl bg-white p-2">
+                  <QRCodeSVG
+                    value={singlePosterUrl}
+                    size={210}
+                    level="M"
+                    bgColor="#FFFFFF"
+                    fgColor="#141413"
+                    className="max-w-full h-auto"
+                  />
+                </div>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <p className="font-mono tabular-nums text-sm font-semibold text-white tracking-wide">
+              <p className="font-mono tabular-nums text-sm font-semibold text-[#141413] tracking-wide">
                 {effectiveQrTarget === 'takeaway' ? 'TAKEAWAY PICKUP' : 'COUNTER QUEUE'}
               </p>
-              <p className="text-xs text-[#B6B9B4] leading-relaxed">
+              <p className="text-xs text-[#575752] leading-relaxed">
                 1. Scan with phone camera · 2. Add dishes &amp; pay via UPI · 3. Get pinged when
                 ready
               </p>
             </div>
 
             {settings.address && (
-              <p className="text-[11px] text-[#9B9F99] leading-relaxed">
+              <p className="text-[11px] text-[#6B6B65] leading-relaxed">
                 {settings.address}
                 {settings.phoneNumbers?.length ? ` · ${settings.phoneNumbers.join(' / ')}` : ''}
               </p>
             )}
 
-            <div className="pt-3.5 border-t border-[#2A2D2A] space-y-1.5">
-              <p className="text-xs font-medium tracking-wide text-[#E5E7E3]">
-                {MAINTAINER_FOOTER}
-              </p>
-              <p className="text-[10px] font-mono text-[#7D827B] break-all no-print">
+            <div className="space-y-2.5">
+              <div className="print-footer-box rounded-xl bg-[#F7F7F5] border border-[#D8D8D1] px-4 py-3">
+                <p className="text-xs font-semibold tracking-wide text-[#141413]">
+                  {MAINTAINER_FOOTER}
+                </p>
+              </div>
+              <p className="text-[10px] font-mono text-[#6B6B65] break-all no-print">
                 {singlePosterUrl}
               </p>
             </div>

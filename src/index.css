@@ -60,6 +60,23 @@
     margin: 0 auto !important;
     break-inside: avoid;
   }
+  .print-light-card {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    background-color: #ffffff !important;
+    color: #141413 !important;
+    border: 1px solid #d4d4ce !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-footer-box {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    background-color: #f7f7f5 !important;
+    border: 1px solid #d8d8d1 !important;
+    color: #141413 !important;
+  }
   .print-dark-card {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
