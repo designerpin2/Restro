@@ -365,7 +365,9 @@ export function useLiveOrders(options?: {
     restaurantId?: string;
   } | null>(() => {
     try {
-      const raw = sessionStorage.getItem(PORTAL_PREF_STORAGE_KEY);
+      const raw =
+        sessionStorage.getItem(PORTAL_PREF_STORAGE_KEY) ||
+        localStorage.getItem(PORTAL_PREF_STORAGE_KEY);
       return raw ? (JSON.parse(raw) as { role: AuthRole; restaurantId?: string }) : null;
     } catch {
       return null;
@@ -384,9 +386,12 @@ export function useLiveOrders(options?: {
     preferredPortalRef.current = pref;
     try {
       if (pref) {
-        sessionStorage.setItem(PORTAL_PREF_STORAGE_KEY, JSON.stringify(pref));
+        const serialized = JSON.stringify(pref);
+        sessionStorage.setItem(PORTAL_PREF_STORAGE_KEY, serialized);
+        localStorage.setItem(PORTAL_PREF_STORAGE_KEY, serialized);
       } else {
         sessionStorage.removeItem(PORTAL_PREF_STORAGE_KEY);
+        localStorage.removeItem(PORTAL_PREF_STORAGE_KEY);
       }
     } catch {
       // Ignore storage errors
@@ -539,26 +544,38 @@ export function useLiveOrders(options?: {
         }
 
         // 3. Fallback to restaurant private settings (adminEmail / restaurantEmail)
-        if (!assignedRole && requestedRestaurantId && isValidEmail(email)) {
-          try {
-            const privSnap = await getDoc(
-              doc(db, 'restaurants', requestedRestaurantId, 'private', 'settings')
-            );
-            if (privSnap.exists()) {
-              const data = privSnap.data() as {
-                adminEmail?: string;
-                restaurantEmail?: string;
-              };
-              const matchesPriv =
-                normalizeEmail(data.adminEmail) === email ||
-                normalizeEmail(data.restaurantEmail) === email;
-              if (matchesPriv) {
-                assignedRole = 'restro_admin';
-                assignedRestaurantId = requestedRestaurantId;
+        if (!assignedRole && isValidEmail(email)) {
+          const candidateIds = requestedRestaurantId
+            ? [
+                requestedRestaurantId,
+                ...restaurantsRef.current
+                  .map((r) => r.id)
+                  .filter((id) => id !== requestedRestaurantId),
+              ]
+            : restaurantsRef.current.map((r) => r.id);
+
+          for (const candidateId of candidateIds) {
+            try {
+              const privSnap = await getDoc(
+                doc(db, 'restaurants', candidateId, 'private', 'settings')
+              );
+              if (privSnap.exists()) {
+                const data = privSnap.data() as {
+                  adminEmail?: string;
+                  restaurantEmail?: string;
+                };
+                const matchesPriv =
+                  normalizeEmail(data.adminEmail) === email ||
+                  normalizeEmail(data.restaurantEmail) === email;
+                if (matchesPriv) {
+                  assignedRole = 'restro_admin';
+                  assignedRestaurantId = candidateId;
+                  break;
+                }
               }
+            } catch {
+              // Private settings not accessible for this candidate outlet
             }
-          } catch {
-            // Private settings not accessible for this email
           }
         }
       }
@@ -745,7 +762,18 @@ export function useLiveOrders(options?: {
             expenses: [],
           };
         });
-        setCloudRestaurants(docs);
+        setCloudRestaurants((prev) => {
+          // Preserve a restro_admin's own paused restaurant doc if merged via direct listener
+          const assignedId =
+            authSessionRef.current?.role === 'restro_admin'
+              ? authSessionRef.current.restaurantId
+              : undefined;
+          if (assignedId && !docs.some((d) => d.id === assignedId)) {
+            const preserved = prev?.find((p) => p.id === assignedId);
+            if (preserved) return [...docs, preserved];
+          }
+          return docs;
+        });
         setIsConnected(true);
         setIsLoading(false);
       },
@@ -757,6 +785,54 @@ export function useLiveOrders(options?: {
     );
     return unsub;
   }, [isSuperAdminActive]);
+
+  // 2a. Directly subscribe to a Restaurant Admin's assigned outlet so even paused outlets load properly
+  const assignedRestroIdForDirectSub =
+    authSession?.role === 'restro_admin' ? authSession.restaurantId : undefined;
+  useEffect(() => {
+    if (!assignedRestroIdForDirectSub) return;
+    const ref = doc(db, 'restaurants', assignedRestroIdForDirectSub);
+    const unsub = onSnapshot(
+      ref,
+      (docSnap) => {
+        if (!docSnap.exists()) return;
+        const d = docSnap.data();
+        const mapped: Restaurant = {
+          id: String(d.id || docSnap.id),
+          name: String(d.name || 'Restaurant'),
+          subtitle: String(d.subtitle || ''),
+          venueMode: d.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+          currencySymbol: String(d.currencySymbol || '₹'),
+          taxRate: Number(d.taxRate) || 0,
+          estimatedPrepMinutes: Number(d.estimatedPrepMinutes) || 10,
+          address: String(d.address || ''),
+          phoneNumbers: Array.isArray(d.phoneNumbers) ? d.phoneNumbers.map(String) : [],
+          ownerName: String(d.ownerName || 'Outlet Owner'),
+          ownerPhone: String(d.ownerPhone || '—'),
+          headOfChefName: typeof d.headOfChefName === 'string' ? d.headOfChefName : undefined,
+          chefName: String(d.chefName || 'Head Chef'),
+          chefSpecialty: String(d.chefSpecialty || ''),
+          kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
+          username: typeof d.username === 'string' && d.username ? d.username : undefined,
+          customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
+          isActive: d.isActive !== false,
+          createdAt: toIsoString(d.createdAt),
+          customCategories: sanitizeCustomCategories(d.customCategories),
+          menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
+          expenses: [],
+        };
+        setCloudRestaurants((prev) => {
+          const list = prev ?? [];
+          const exists = list.some((r) => r.id === mapped.id);
+          return exists ? list.map((r) => (r.id === mapped.id ? mapped : r)) : [...list, mapped];
+        });
+      },
+      () => {
+        // Ignore if doc is not seeded yet
+      }
+    );
+    return unsub;
+  }, [assignedRestroIdForDirectSub]);
 
   // 2b. Load uploaded dish photos (/restaurants/{id}/dishMedia) once per restaurant that references dishMedia:
   const mediaNeededKey = useMemo(() => {
@@ -2020,6 +2096,13 @@ export function useLiveOrders(options?: {
             newAdminEmail: adminEmail,
           });
         }
+        if (restaurantEmail && restaurantEmail !== adminEmail) {
+          await syncRestaurantAdminGrant({
+            restaurantId: id,
+            restaurantName: created.name,
+            newAdminEmail: restaurantEmail,
+          });
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
@@ -2212,8 +2295,35 @@ export function useLiveOrders(options?: {
             restaurantId,
             restaurantName: updated.name,
             newAdminEmail: nextAdminEmail,
-            previousAdminEmail: existing.adminEmail,
+            previousAdminEmail:
+              existing.adminEmail && normalizeEmail(existing.adminEmail) !== nextRestroEmail
+                ? existing.adminEmail
+                : undefined,
           });
+
+          if (nextRestroEmail && nextRestroEmail !== nextAdminEmail) {
+            await syncRestaurantAdminGrant({
+              restaurantId,
+              restaurantName: updated.name,
+              newAdminEmail: nextRestroEmail,
+              previousAdminEmail:
+                existing.restaurantEmail &&
+                normalizeEmail(existing.restaurantEmail) !== nextAdminEmail
+                  ? existing.restaurantEmail
+                  : undefined,
+            });
+          } else if (
+            existing.restaurantEmail &&
+            normalizeEmail(existing.restaurantEmail) !== nextAdminEmail &&
+            normalizeEmail(existing.restaurantEmail) !== nextRestroEmail
+          ) {
+            await syncRestaurantAdminGrant({
+              restaurantId,
+              restaurantName: updated.name,
+              newAdminEmail: undefined,
+              previousAdminEmail: existing.restaurantEmail,
+            });
+          }
 
           updated.restaurantEmail = nextRestroEmail || undefined;
           updated.adminEmail = nextAdminEmail || undefined;

@@ -131,8 +131,25 @@ function parseOptionalPlateSizes(
 function extractReadableError(err: unknown, fallback: string): string {
   if (err instanceof Error) {
     try {
-      const parsed = JSON.parse(err.message) as { error?: string };
-      if (parsed?.error) return parsed.error;
+      const parsed = JSON.parse(err.message) as {
+        error?: string;
+        path?: string | null;
+        authInfo?: { email?: string | null; emailVerified?: boolean | null };
+      };
+      if (parsed?.error) {
+        const lower = parsed.error.toLowerCase();
+        if (lower.includes('missing or insufficient permissions')) {
+          const email = parsed.authInfo?.email;
+          if (!email) {
+            return 'Your kitchen admin session expired. Please log out and sign in again.';
+          }
+          if (parsed.authInfo?.emailVerified === false) {
+            return `Email ${email} is not verified yet. Verify your email, then sign in again.`;
+          }
+          return `Permission denied for ${email}${parsed.path ? ` on ${parsed.path}` : ''}. Confirm this email is assigned to this outlet, or log out and sign back in.`;
+        }
+        return parsed.error;
+      }
     } catch {
       // Plain error message
     }

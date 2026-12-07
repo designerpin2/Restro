@@ -72,12 +72,26 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/adminEmails/$(authEmailLower()));
     }
 
+    function adminDocData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function emailGrantData() {
+      return get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data;
+    }
+
+    function privateSettingsData(restaurantId) {
+      return get(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings).data;
+    }
+
     function isSuperAdmin() {
       return isBootstrappedOwner() ||
         (hasAdminDoc() &&
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin') ||
+          'role' in adminDocData() &&
+          adminDocData().role == 'super_admin') ||
         (hasEmailGrant() &&
-          get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.role == 'super_admin');
+          'role' in emailGrantData() &&
+          emailGrantData().role == 'super_admin');
     }
 
     function hasPrivateRestroEmail(restaurantId) {
@@ -86,26 +100,37 @@ service cloud.firestore {
         isValidId(restaurantId) &&
         exists(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings) &&
         (
-          get(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings).data.adminEmail == authEmailLower() ||
-          get(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings).data.restaurantEmail == authEmailLower()
+          ('adminEmail' in privateSettingsData(restaurantId) &&
+            privateSettingsData(restaurantId).adminEmail is string &&
+            privateSettingsData(restaurantId).adminEmail.lower() == authEmailLower()) ||
+          ('restaurantEmail' in privateSettingsData(restaurantId) &&
+            privateSettingsData(restaurantId).restaurantEmail is string &&
+            privateSettingsData(restaurantId).restaurantEmail.lower() == authEmailLower())
         );
     }
 
-    function isRestroAdminFor(restaurantId) {
-      return isSuperAdmin() ||
-        (hasAdminDoc() &&
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'restro_admin' &&
+    function isOutletAdminOnly(restaurantId) {
+      return (hasAdminDoc() &&
+          'role' in adminDocData() &&
+          adminDocData().role == 'restro_admin' &&
           (
-            !('restaurantId' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
-            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.restaurantId == restaurantId
+            !('restaurantId' in adminDocData()) ||
+            adminDocData().restaurantId == '' ||
+            adminDocData().restaurantId == restaurantId
           )) ||
         (hasEmailGrant() &&
-          get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.role == 'restro_admin' &&
+          'role' in emailGrantData() &&
+          emailGrantData().role == 'restro_admin' &&
           (
-            !('restaurantId' in get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data) ||
-            get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data.restaurantId == restaurantId
+            !('restaurantId' in emailGrantData()) ||
+            emailGrantData().restaurantId == '' ||
+            emailGrantData().restaurantId == restaurantId
           )) ||
         hasPrivateRestroEmail(restaurantId);
+    }
+
+    function isRestroAdminFor(restaurantId) {
+      return isSuperAdmin() || isOutletAdminOnly(restaurantId);
     }
 
     function isAnyAdmin() {
@@ -309,6 +334,7 @@ service cloud.firestore {
         authEmailLower() == emailId ||
         isSuperAdmin() ||
         (
+          'role' in existing() &&
           existing().role == 'restro_admin' &&
           'restaurantId' in existing() &&
           isRestroAdminFor(existing().restaurantId)
@@ -316,6 +342,7 @@ service cloud.firestore {
       );
       allow list: if isSuperAdmin() || (
         isVerifiedUser() &&
+        'role' in resource.data &&
         resource.data.role == 'restro_admin' &&
         'restaurantId' in resource.data &&
         isRestroAdminFor(resource.data.restaurantId)
@@ -389,7 +416,7 @@ service cloud.firestore {
             ])
           ) ||
           (
-            isRestroAdminFor(restaurantId) &&
+            isOutletAdminOnly(restaurantId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
               'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
