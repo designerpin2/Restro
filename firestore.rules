@@ -144,8 +144,8 @@ service cloud.firestore {
           'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-          'kitchenHygieneNote', 'username', 'customUrl', 'isActive', 'menu',
-          'createdAt', 'updatedAt'
+          'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
+          'customCategories', 'menu', 'createdAt', 'updatedAt'
         ]) &&
         data.id == restaurantId &&
         isValidId(data.id) &&
@@ -167,6 +167,11 @@ service cloud.firestore {
         (!('username' in data) || isValidUsername(data.username)) &&
         (!('customUrl' in data) || isValidHttpUrl(data.customUrl)) &&
         data.isActive is bool &&
+        (!('customCategories' in data) || (
+          data.customCategories is list &&
+          data.customCategories.size() <= 50 &&
+          (data.customCategories.size() == 0 || data.customCategories[0] is string)
+        )) &&
         data.menu is list && data.menu.size() <= 120 &&
         (data.menu.size() == 0 || data.menu[0] is map) &&
         data.createdAt is timestamp &&
@@ -351,7 +356,10 @@ service cloud.firestore {
         isValidRestaurant(incoming(), restaurantId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isSuperAdmin();
+        (
+          isSuperAdmin() ||
+          (restaurantId in ['swad-41', 'delhi-tawa-express'] && isRestroAdminFor(restaurantId))
+        );
       allow update: if isVerifiedUser() && isValidId(restaurantId) &&
         isValidRestaurant(incoming(), restaurantId) &&
         incoming().id == existing().id &&
@@ -364,7 +372,8 @@ service cloud.firestore {
               'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-              'kitchenHygieneNote', 'username', 'customUrl', 'isActive', 'menu', 'updatedAt'
+              'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
+              'customCategories', 'menu', 'updatedAt'
             ])
           ) ||
           (
@@ -372,7 +381,8 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
               'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
-              'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'menu', 'updatedAt'
+              'chefName', 'chefSpecialty', 'kitchenHygieneNote',
+              'customCategories', 'menu', 'updatedAt'
             ])
           )
         );

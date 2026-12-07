@@ -253,6 +253,9 @@ export default function App() {
     addBulkDishes,
     updateDish,
     deleteDish,
+    addMenuCategory,
+    renameMenuCategory,
+    deleteMenuCategory,
     addExpense,
     deleteExpense,
   } = useLiveOrders({
@@ -829,6 +832,9 @@ export default function App() {
             onAddBulkDishes={addBulkDishes}
             onUpdateDish={updateDish}
             onDeleteDish={deleteDish}
+            onAddCategory={addMenuCategory}
+            onRenameCategory={renameMenuCategory}
+            onDeleteCategory={deleteMenuCategory}
           />
         )}
 
@@ -847,11 +853,13 @@ export default function App() {
             onAddBulkDishes={addBulkDishes}
             onUpdateDish={updateDish}
             onDeleteDish={deleteDish}
+            onAddCategory={addMenuCategory}
+            onRenameCategory={renameMenuCategory}
+            onDeleteCategory={deleteMenuCategory}
             onAddAdminEmailGrant={addAdminEmailGrant}
             onRemoveAdminEmailGrant={removeAdminEmailGrant}
             onAddExpense={addExpense}
             onDeleteExpense={deleteExpense}
-            onUpdateOrderStatus={updateOrderStatus}
             onSimulateScan={handleSimulateScan}
           />
         )}

@@ -253,6 +253,44 @@ function isValidEmail(email: string): boolean {
   return EMAIL_REGEX.test(email);
 }
 
+function sanitizeCustomCategories(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    const cleaned = String(entry ?? '').trim().slice(0, 48);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+async function withFreshTokenRetry<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    const msg = err instanceof Error ? err.message : String(err);
+    const isPermDenied =
+      code === 'permission-denied' || msg.toLowerCase().includes('missing or insufficient permissions');
+    if (isPermDenied && auth.currentUser) {
+      try {
+        await auth.currentUser.reload();
+        await auth.currentUser.getIdToken(true);
+      } catch {
+        // Ignore refresh error and let retry produce real error
+      }
+      return await operation();
+    }
+    throw err;
+  }
+}
+
 function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     id: r.id,
@@ -273,6 +311,10 @@ function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<
     menu: stripUndefined(r.menu.slice(0, 120)),
     updatedAt: serverTimestamp(),
   };
+  const customCategories = sanitizeCustomCategories(r.customCategories);
+  if (customCategories.length > 0) {
+    payload.customCategories = customCategories;
+  }
   if (r.headOfChefName && r.headOfChefName.trim()) {
     payload.headOfChefName = r.headOfChefName.trim().slice(0, 100);
   }
@@ -675,6 +717,7 @@ export function useLiveOrders(options?: {
             customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
             isActive: d.isActive !== false,
             createdAt: toIsoString(d.createdAt),
+            customCategories: sanitizeCustomCategories(d.customCategories),
             menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
             expenses: [],
           };
@@ -1041,13 +1084,11 @@ export function useLiveOrders(options?: {
     return unsub;
   }, [authReady, adminUid, adminRole, adminRestaurantId]);
 
-  // Helper: ensure a seeded restaurant exists in Firestore before updating it (returns raw unresolved menu)
+  // Helper: ensure a seeded restaurant exists in Firestore before updating it (always reads fresh doc)
   const ensureRestaurantPersisted = useCallback(async (restaurantId: string): Promise<Restaurant> => {
     const ref = doc(db, 'restaurants', restaurantId);
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      const rawExisting = cloudRestaurantsRef.current?.find((r) => r.id === restaurantId);
-      if (rawExisting) return rawExisting;
       const d = snap.data();
       return {
         id: String(d.id || snap.id),
@@ -1069,6 +1110,7 @@ export function useLiveOrders(options?: {
         customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
         isActive: d.isActive !== false,
         createdAt: toIsoString(d.createdAt),
+        customCategories: sanitizeCustomCategories(d.customCategories),
         menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
         expenses: [],
       };
@@ -1079,9 +1121,21 @@ export function useLiveOrders(options?: {
     if (!localTarget) {
       throw new Error('Restaurant not found.');
     }
-    await setDoc(ref, buildRestaurantFirestorePayload(localTarget, true));
+    await withFreshTokenRetry(() =>
+      setDoc(ref, buildRestaurantFirestorePayload(localTarget, true))
+    );
     return localTarget;
   }, [initialSeed.restaurants]);
+
+  const applyLocalRestaurantPatch = useCallback(
+    (restaurantId: string, updater: (prev: Restaurant) => Restaurant) => {
+      setCloudRestaurants((prev) => {
+        if (!prev || prev.length === 0) return prev;
+        return prev.map((r) => (r.id === restaurantId ? updater(r) : r));
+      });
+    },
+    []
+  );
 
   // Helper: upsert/revoke an email admin grant in /adminEmails/{email}
   const syncRestaurantAdminGrant = useCallback(
@@ -1976,6 +2030,7 @@ export function useLiveOrders(options?: {
         'chefName',
         'chefSpecialty',
         'kitchenHygieneNote',
+        'customCategories',
         'menu',
       ];
       const superOnlyKeys: (keyof Restaurant)[] = [
@@ -2030,7 +2085,15 @@ export function useLiveOrders(options?: {
 
       const path = `restaurants/${restaurantId}`;
       try {
-        await updateDoc(doc(db, 'restaurants', restaurantId), updatePayload);
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), updatePayload)
+        );
+        applyLocalRestaurantPatch(restaurantId, (prev) => ({
+          ...prev,
+          ...patch,
+          username: updated.username,
+          customUrl: updated.customUrl,
+        }));
 
         // Super Admin can update isolated PII restaurantEmail & adminEmail + email access grants
         if (isSuper && ('restaurantEmail' in patch || 'adminEmail' in patch)) {
@@ -2085,7 +2148,7 @@ export function useLiveOrders(options?: {
       }
       return updated;
     },
-    [ensureRestaurantPersisted, syncRestaurantAdminGrant]
+    [ensureRestaurantPersisted, syncRestaurantAdminGrant, applyLocalRestaurantPatch]
   );
 
   const uploadDishImage = useCallback(
@@ -2103,23 +2166,27 @@ export function useLiveOrders(options?: {
       }
 
       const dataUrl = await readFileAsDataUrl(file);
-      if (!dataUrl.startsWith('data:image/') || dataUrl.length > 740_000) {
+      if (!dataUrl.startsWith('data:image/') || dataUrl.length > 720_000) {
         throw new Error('Encoded image exceeds the 500 KB storage limit. Please choose a smaller image.');
       }
 
       await ensureRestaurantPersisted(restaurantId);
       const mediaId = `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const path = `restaurants/${restaurantId}/dishMedia/${mediaId}`;
+      const normalizedMime =
+        file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase();
 
       try {
-        await setDoc(doc(db, 'restaurants', restaurantId, 'dishMedia', mediaId), {
-          id: mediaId,
-          restaurantId,
-          mimeType: file.type.toLowerCase(),
-          byteSize: file.size,
-          dataUrl,
-          createdAt: serverTimestamp(),
-        });
+        await withFreshTokenRetry(() =>
+          setDoc(doc(db, 'restaurants', restaurantId, 'dishMedia', mediaId), {
+            id: mediaId,
+            restaurantId,
+            mimeType: normalizedMime,
+            sizeBytes: file.size,
+            dataUrl,
+            createdAt: serverTimestamp(),
+          })
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
@@ -2151,10 +2218,11 @@ export function useLiveOrders(options?: {
         extraGroups
       );
 
+      const cleanCategory = input.category.trim().slice(0, 48) || 'Specials';
       const newDish: MenuItem = stripUndefined({
         id: `dish-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
         name: input.name.trim().slice(0, 100),
-        category: input.category.trim().slice(0, 48) || 'Specials',
+        category: cleanCategory,
         description:
           input.description.trim().slice(0, 220) ||
           'Freshly prepared to order in our hygienic kitchen.',
@@ -2171,18 +2239,30 @@ export function useLiveOrders(options?: {
       });
 
       const nextMenu = [newDish, ...existing.menu].slice(0, 120);
+      const nextCategories = sanitizeCustomCategories([
+        ...(existing.customCategories ?? []),
+        cleanCategory,
+      ]);
       const path = `restaurants/${restaurantId}`;
       try {
-        await updateDoc(doc(db, 'restaurants', restaurantId), {
-          menu: stripUndefined(nextMenu),
-          updatedAt: serverTimestamp(),
-        });
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            menu: stripUndefined(nextMenu),
+            customCategories: nextCategories,
+            updatedAt: serverTimestamp(),
+          })
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      return { ...existing, menu: nextMenu };
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        menu: nextMenu,
+        customCategories: nextCategories,
+      }));
+      return { ...existing, menu: nextMenu, customCategories: nextCategories };
     },
-    [ensureRestaurantPersisted]
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
   );
 
   const addBulkDishes = useCallback(
@@ -2236,18 +2316,33 @@ export function useLiveOrders(options?: {
       }
 
       const nextMenu = [...toAdd, ...existing.menu].slice(0, 120);
+      const nextCategories = sanitizeCustomCategories([
+        ...(existing.customCategories ?? []),
+        ...toAdd.map((d) => d.category),
+      ]);
       const path = `restaurants/${restaurantId}`;
       try {
-        await updateDoc(doc(db, 'restaurants', restaurantId), {
-          menu: stripUndefined(nextMenu),
-          updatedAt: serverTimestamp(),
-        });
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            menu: stripUndefined(nextMenu),
+            customCategories: nextCategories,
+            updatedAt: serverTimestamp(),
+          })
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      return { restaurant: { ...existing, menu: nextMenu }, addedCount: toAdd.length };
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        menu: nextMenu,
+        customCategories: nextCategories,
+      }));
+      return {
+        restaurant: { ...existing, menu: nextMenu, customCategories: nextCategories },
+        addedCount: toAdd.length,
+      };
     },
-    [ensureRestaurantPersisted]
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
   );
 
   const updateDish = useCallback(
@@ -2260,9 +2355,15 @@ export function useLiveOrders(options?: {
         throw new Error('Authentication required.');
       }
       const existing = await ensureRestaurantPersisted(restaurantId);
+      const targetExists = existing.menu.some((item) => item.id === itemId);
+      if (!targetExists) {
+        throw new Error('This dish was already removed or could not be found. Refreshing list.');
+      }
+
       const nextMenu = existing.menu.map((item) => {
         if (item.id !== itemId) return item;
 
+        const currentModifiers = Array.isArray(item.modifiers) ? item.modifiers : [];
         const nextSpice: SpiceLevel | undefined =
           patch.spiceLevel === null
             ? undefined
@@ -2278,7 +2379,7 @@ export function useLiveOrders(options?: {
               : item.plateSizes;
 
         const rawPrice =
-          typeof patch.price === 'number' && patch.price > 0
+          typeof patch.price === 'number' && Number.isFinite(patch.price) && patch.price > 0
             ? roundMoney(patch.price)
             : item.price;
 
@@ -2288,12 +2389,13 @@ export function useLiveOrders(options?: {
           patch.includeDesiGheeOption !== undefined;
 
         let finalPrice = rawPrice;
-        let finalPriceLabel = item.priceLabel;
+        let finalPriceLabel =
+          typeof patch.price === 'number' && !nextPlateSizes ? undefined : item.priceLabel;
         let finalPlateSizes = nextPlateSizes;
-        let finalModifiers = item.modifiers;
+        let finalModifiers = currentModifiers;
 
         if (shouldRebuildModifiers) {
-          const hasGheeCurrently = item.modifiers.some((g) => g.id === 'cooking-medium');
+          const hasGheeCurrently = currentModifiers.some((g) => g.id === 'cooking-medium');
           const includeGhee =
             patch.includeDesiGheeOption !== undefined
               ? patch.includeDesiGheeOption
@@ -2322,12 +2424,12 @@ export function useLiveOrders(options?: {
               : item.description,
           price: finalPrice,
           costPrice:
-            typeof patch.costPrice === 'number' && patch.costPrice >= 0
+            typeof patch.costPrice === 'number' && Number.isFinite(patch.costPrice) && patch.costPrice >= 0
               ? roundMoney(patch.costPrice)
               : item.costPrice,
           priceLabel: finalPriceLabel,
           prepMinutes:
-            typeof patch.prepMinutes === 'number' && patch.prepMinutes >= 1
+            typeof patch.prepMinutes === 'number' && Number.isFinite(patch.prepMinutes) && patch.prepMinutes >= 1
               ? Math.min(60, Math.round(patch.prepMinutes))
               : item.prepMinutes,
           spiceLevel: nextSpice,
@@ -2344,18 +2446,40 @@ export function useLiveOrders(options?: {
         return stripUndefined(merged);
       });
 
+      const updatedCategory =
+        typeof patch.category === 'string' && patch.category.trim()
+          ? patch.category.trim().slice(0, 48)
+          : undefined;
+      const updatePayload: Record<string, unknown> = {
+        menu: stripUndefined(nextMenu),
+        updatedAt: serverTimestamp(),
+      };
+      let nextCategories = existing.customCategories ?? [];
+      if (updatedCategory) {
+        nextCategories = sanitizeCustomCategories([...nextCategories, updatedCategory]);
+        updatePayload.customCategories = nextCategories;
+      }
+
       const path = `restaurants/${restaurantId}`;
       try {
-        await updateDoc(doc(db, 'restaurants', restaurantId), {
-          menu: stripUndefined(nextMenu),
-          updatedAt: serverTimestamp(),
-        });
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), updatePayload)
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
-      return { ...existing, menu: nextMenu };
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        menu: nextMenu,
+        customCategories: updatedCategory ? nextCategories : prev.customCategories,
+      }));
+      return {
+        ...existing,
+        menu: nextMenu,
+        customCategories: updatedCategory ? nextCategories : existing.customCategories,
+      };
     },
-    [ensureRestaurantPersisted]
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
   );
 
   const deleteDish = useCallback(
@@ -2367,16 +2491,165 @@ export function useLiveOrders(options?: {
       const nextMenu = existing.menu.filter((m) => m.id !== itemId);
       const path = `restaurants/${restaurantId}`;
       try {
-        await updateDoc(doc(db, 'restaurants', restaurantId), {
-          menu: stripUndefined(nextMenu),
-          updatedAt: serverTimestamp(),
-        });
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            menu: stripUndefined(nextMenu),
+            updatedAt: serverTimestamp(),
+          })
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        menu: nextMenu,
+      }));
       return { ...existing, menu: nextMenu };
     },
-    [ensureRestaurantPersisted]
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
+  );
+
+  const addMenuCategory = useCallback(
+    async (restaurantId: string, categoryName: string): Promise<Restaurant> => {
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      const clean = categoryName.trim().slice(0, 48);
+      if (!clean) {
+        throw new Error('Enter a category name.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const allCurrent = sanitizeCustomCategories([
+        ...(existing.customCategories ?? []),
+        ...existing.menu.map((m) => m.category),
+      ]);
+      if (allCurrent.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+        throw new Error(`Category "${clean}" already exists.`);
+      }
+      const nextCategories = sanitizeCustomCategories([...allCurrent, clean]);
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            customCategories: nextCategories,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        customCategories: nextCategories,
+      }));
+      return { ...existing, customCategories: nextCategories };
+    },
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
+  );
+
+  const renameMenuCategory = useCallback(
+    async (restaurantId: string, oldName: string, newName: string): Promise<Restaurant> => {
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      const from = oldName.trim();
+      const to = newName.trim().slice(0, 48);
+      if (!from || !to) {
+        throw new Error('Enter a valid category name.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const nextMenu = existing.menu.map((item) =>
+        item.category.toLowerCase() === from.toLowerCase() ? { ...item, category: to } : item
+      );
+      const allCurrent = sanitizeCustomCategories([
+        ...(existing.customCategories ?? []),
+        ...existing.menu.map((m) => m.category),
+      ]);
+      const nextCategories = sanitizeCustomCategories(
+        allCurrent.map((c) => (c.toLowerCase() === from.toLowerCase() ? to : c))
+      );
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            customCategories: nextCategories,
+            menu: stripUndefined(nextMenu),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        customCategories: nextCategories,
+        menu: nextMenu,
+      }));
+      return { ...existing, customCategories: nextCategories, menu: nextMenu };
+    },
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
+  );
+
+  const deleteMenuCategory = useCallback(
+    async (
+      restaurantId: string,
+      categoryName: string,
+      fallbackCategory?: string
+    ): Promise<Restaurant> => {
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      const target = categoryName.trim();
+      if (!target) {
+        throw new Error('Select a category to remove.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const allCurrent = sanitizeCustomCategories([
+        ...(existing.customCategories ?? []),
+        ...existing.menu.map((m) => m.category),
+      ]);
+      const remaining = allCurrent.filter((c) => c.toLowerCase() !== target.toLowerCase());
+      const reassignTo =
+        fallbackCategory?.trim().slice(0, 48) ||
+        remaining[0] ||
+        (target.toLowerCase() === 'specials' ? 'Menu' : 'Specials');
+
+      const affectedCount = existing.menu.filter(
+        (m) => m.category.toLowerCase() === target.toLowerCase()
+      ).length;
+      const nextMenu =
+        affectedCount > 0
+          ? existing.menu.map((item) =>
+              item.category.toLowerCase() === target.toLowerCase()
+                ? { ...item, category: reassignTo }
+                : item
+            )
+          : existing.menu;
+      const nextCategories =
+        affectedCount > 0
+          ? sanitizeCustomCategories([...remaining, reassignTo])
+          : remaining;
+
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            customCategories: nextCategories,
+            menu: stripUndefined(nextMenu),
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        customCategories: nextCategories,
+        menu: nextMenu,
+      }));
+      return { ...existing, customCategories: nextCategories, menu: nextMenu };
+    },
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
   );
 
   const addExpense = useCallback(
@@ -2459,6 +2732,9 @@ export function useLiveOrders(options?: {
     addBulkDishes,
     updateDish,
     deleteDish,
+    addMenuCategory,
+    renameMenuCategory,
+    deleteMenuCategory,
     addExpense,
     deleteExpense,
   };

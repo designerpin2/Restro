@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -26,6 +26,7 @@ import { formatMoney } from '../utils/format';
 import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
+import { MenuCategoriesManager } from './MenuCategoriesManager';
 import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { QrPitchStudio } from './QrPitchStudio';
 import { SalesReportPanel } from './SalesReportPanel';
@@ -68,6 +69,17 @@ interface RestroAdminViewProps {
     patch: UpdateDishInput
   ) => Promise<Restaurant>;
   onDeleteDish: (restaurantId: string, itemId: string) => Promise<Restaurant>;
+  onAddCategory: (restaurantId: string, categoryName: string) => Promise<Restaurant>;
+  onRenameCategory: (
+    restaurantId: string,
+    oldName: string,
+    newName: string
+  ) => Promise<Restaurant>;
+  onDeleteCategory: (
+    restaurantId: string,
+    categoryName: string,
+    fallbackCategory?: string
+  ) => Promise<Restaurant>;
   onAddAdminEmailGrant: (input: {
     email: string;
     role: AuthRole;
@@ -81,9 +93,28 @@ interface RestroAdminViewProps {
     input: { category: ExpenseCategory; description: string; amount: number }
   ) => Promise<Restaurant>;
   onDeleteExpense: (restaurantId: string, expenseId: string) => Promise<Restaurant>;
-  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
   onSimulateScan: (restaurantId: string, fulfillment: FulfillmentType, tableNumber?: string) => void;
 }
+
+function extractReadableError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message) as { error?: string };
+      if (parsed?.error) return parsed.error;
+    } catch {
+      // Plain error message
+    }
+    return err.message || fallback;
+  }
+  return fallback;
+}
+
+const ORDER_STATUS_META: Record<OrderStatus, { label: string; colorClass: string }> = {
+  placed: { label: 'Placed', colorClass: 'text-[#575752]' },
+  preparing: { label: 'Preparing', colorClass: 'text-[#B45309]' },
+  ready: { label: 'Ready', colorClass: 'text-[#166534]' },
+  completed: { label: 'Completed', colorClass: 'text-[#141413]' },
+};
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Raw Ingredients',
@@ -107,11 +138,13 @@ export function RestroAdminView({
   onAddBulkDishes,
   onUpdateDish,
   onDeleteDish,
+  onAddCategory,
+  onRenameCategory,
+  onDeleteCategory,
   onAddAdminEmailGrant,
   onRemoveAdminEmailGrant,
   onAddExpense,
   onDeleteExpense,
-  onUpdateOrderStatus,
   onSimulateScan,
 }: RestroAdminViewProps) {
   const [subTab, setSubTab] = useState<AdminSubTab>('pnl');
@@ -123,6 +156,7 @@ export function RestroAdminView({
   const [expBusy, setExpBusy] = useState(false);
 
   // Add / Edit dish form state
+  const dishFormRef = useRef<HTMLFormElement | null>(null);
   const [editingDishId, setEditingDishId] = useState<string | null>(null);
   const [dishName, setDishName] = useState('');
   const [dishCategory, setDishCategory] = useState('Omelette');
@@ -140,6 +174,10 @@ export function RestroAdminView({
   const [dishDesc, setDishDesc] = useState('');
   const [dishBusy, setDishBusy] = useState(false);
   const [dishNotice, setDishNotice] = useState<string | null>(null);
+  const [dishError, setDishError] = useState<string | null>(null);
+  const [menuRowBusyId, setMenuRowBusyId] = useState<string | null>(null);
+  const [menuListError, setMenuListError] = useState<string | null>(null);
+  const [menuListNotice, setMenuListNotice] = useState<string | null>(null);
 
   // Multi-Chef / Kitchen Team access state
   const [teamEmail, setTeamEmail] = useState('');
@@ -152,13 +190,25 @@ export function RestroAdminView({
 
   // Filters
   const [menuSearch, setMenuSearch] = useState('');
+  const [menuCategoryFilter, setMenuCategoryFilter] = useState('All');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | OrderStatus>('all');
 
-  const existingCategories = useMemo(
-    () => Array.from(new Set(activeRestaurant.menu.map((m) => m.category).filter(Boolean))),
-    [activeRestaurant.menu]
-  );
+  const existingCategories = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const addUnique = (val?: string) => {
+      const cleaned = (val ?? '').trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(cleaned);
+    };
+    (activeRestaurant.customCategories ?? []).forEach(addUnique);
+    activeRestaurant.menu.forEach((m) => addUnique(m.category));
+    return out;
+  }, [activeRestaurant.customCategories, activeRestaurant.menu]);
 
   const outletTeamGrants = useMemo(
     () =>
@@ -256,13 +306,17 @@ export function RestroAdminView({
 
   const filteredMenu = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
-    return activeRestaurant.menu.filter(
-      (item) =>
+    return activeRestaurant.menu.filter((item) => {
+      const matchesCat =
+        menuCategoryFilter === 'All' ||
+        item.category.toLowerCase() === menuCategoryFilter.toLowerCase();
+      const matchesQuery =
         !q ||
         item.name.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-    );
-  }, [activeRestaurant.menu, menuSearch]);
+        item.category.toLowerCase().includes(q);
+      return matchesCat && matchesQuery;
+    });
+  }, [activeRestaurant.menu, menuSearch, menuCategoryFilter]);
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -325,11 +379,51 @@ export function RestroAdminView({
     setPlateHalf(item.plateSizes?.half ? String(item.plateSizes.half) : '');
     setPlateQuarter(item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '');
     setDishIsVeg(item.isVeg);
-    setDishGhee(item.modifiers.some((g) => g.id === 'cooking-medium'));
+    setDishGhee(
+      Array.isArray(item.modifiers) && item.modifiers.some((g) => g.id === 'cooking-medium')
+    );
     setDishImageRef('');
     setDishImagePreview(item.image || '/assets/dishes/special.jpg');
     setDishDesc(item.description);
     setDishNotice(null);
+    setDishError(null);
+    dishFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleToggleDishAvailability = async (item: MenuItem) => {
+    const nextAvailable = item.isAvailable === false;
+    setMenuRowBusyId(item.id);
+    setMenuListError(null);
+    setMenuListNotice(null);
+    try {
+      await onUpdateDish(activeRestaurant.id, item.id, { isAvailable: nextAvailable });
+      setMenuListNotice(
+        `"${item.name}" marked ${nextAvailable ? 'In Stock' : 'Paused'}.`
+      );
+      window.setTimeout(() => setMenuListNotice(null), 2800);
+    } catch (err) {
+      setMenuListError(
+        extractReadableError(err, `Could not update availability for "${item.name}".`)
+      );
+    } finally {
+      setMenuRowBusyId(null);
+    }
+  };
+
+  const handleDeleteDishItem = async (item: MenuItem) => {
+    setMenuRowBusyId(item.id);
+    setMenuListError(null);
+    setMenuListNotice(null);
+    try {
+      if (editingDishId === item.id) resetDishForm();
+      await onDeleteDish(activeRestaurant.id, item.id);
+      setMenuListNotice(`Deleted "${item.name}" from the live menu.`);
+      window.setTimeout(() => setMenuListNotice(null), 2800);
+    } catch (err) {
+      setMenuListError(extractReadableError(err, `Could not delete "${item.name}".`));
+    } finally {
+      setMenuRowBusyId(null);
+    }
   };
 
   const handleUploadDishPhoto = async (file: File) => {
@@ -412,6 +506,7 @@ export function RestroAdminView({
 
     setDishBusy(true);
     setDishNotice(null);
+    setDishError(null);
     try {
       const costVal = Number(dishCost);
       const resolvedCost =
@@ -454,6 +549,13 @@ export function RestroAdminView({
         resetDishForm();
       }
       window.setTimeout(() => setDishNotice(null), 3500);
+    } catch (err) {
+      setDishError(
+        extractReadableError(
+          err,
+          editingDishId ? 'Could not save dish changes.' : 'Could not publish dish.'
+        )
+      );
     } finally {
       setDishBusy(false);
     }
@@ -829,7 +931,7 @@ export function RestroAdminView({
         />
       )}
 
-      {/* ── SUB-TAB 2: MENU BUILDER (PAMPHLET SCANNER + ADD / EDIT) ────── */}
+      {/* ── SUB-TAB 2: MENU BUILDER (PAMPHLET SCANNER + CATEGORIES + ADD / EDIT) ── */}
       {subTab === 'menu' && (
         <div className="space-y-6">
           <MenuPamphletScanner
@@ -839,9 +941,23 @@ export function RestroAdminView({
             tone="light"
           />
 
+          <MenuCategoriesManager
+            menu={activeRestaurant.menu}
+            customCategories={activeRestaurant.customCategories}
+            selectedCategoryFilter={menuCategoryFilter}
+            onSelectCategoryFilter={setMenuCategoryFilter}
+            onAddCategory={(name) => onAddCategory(activeRestaurant.id, name)}
+            onRenameCategory={(oldName, newName) =>
+              onRenameCategory(activeRestaurant.id, oldName, newName)
+            }
+            onDeleteCategory={(name) => onDeleteCategory(activeRestaurant.id, name)}
+            tone="light"
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Add / Edit Dish Form */}
           <form
+            ref={dishFormRef}
             onSubmit={handleSaveDish}
             className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
           >
@@ -1057,6 +1173,14 @@ export function RestroAdminView({
               </label>
             </div>
 
+            {dishError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs font-medium text-[#B91C1C]"
+              >
+                {dishError}
+              </div>
+            )}
             {dishNotice && <p className="text-xs font-medium text-[#166534]">{dishNotice}</p>}
 
             <button
@@ -1078,9 +1202,12 @@ export function RestroAdminView({
           {/* Existing Menu List */}
           <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="font-display text-xl font-semibold text-[#141413]">
-                Live Menu Items ({activeRestaurant.menu.length})
-              </h2>
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#141413]">
+                  Live Menu Items ({filteredMenu.length}
+                  {menuCategoryFilter !== 'All' ? ` in ${menuCategoryFilter}` : ''})
+                </h2>
+              </div>
               <div className="relative w-full sm:w-64">
                 <Search className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -1093,98 +1220,113 @@ export function RestroAdminView({
               </div>
             </div>
 
+            {menuListError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs font-medium text-[#B91C1C]"
+              >
+                {menuListError}
+              </div>
+            )}
+            {menuListNotice && (
+              <p className="text-xs font-medium text-[#166534]">{menuListNotice}</p>
+            )}
+
             {/* Mobile Card List */}
             <div className="md:hidden divide-y divide-[#ECECE7]">
-              {filteredMenu.map((item) => {
-                const available = item.isAvailable !== false;
-                const cost = item.costPrice || Math.round(item.price * 0.4);
-                const margin = item.price - cost;
-                return (
-                  <div
-                    key={item.id}
-                    className={`py-3.5 space-y-3 ${
-                      editingDishId === item.id ? 'bg-[#166534]/5 -mx-2 px-2 rounded-xl' : ''
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <img
-                        src={item.image || '/assets/dishes/special.jpg'}
-                        alt={item.name}
-                        className="h-12 w-12 rounded-xl object-cover border border-[#E5E5E0] shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <DietIcon isVeg={item.isVeg} />
-                          <p className="font-semibold text-sm text-[#141413] leading-snug truncate">
-                            {item.name}
+              {filteredMenu.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[#6B6B65]">
+                  No dishes match this filter.
+                </p>
+              ) : (
+                filteredMenu.map((item) => {
+                  const available = item.isAvailable !== false;
+                  const cost = item.costPrice || Math.round(item.price * 0.4);
+                  const margin = item.price - cost;
+                  const isRowBusy = menuRowBusyId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`py-3.5 space-y-3 ${
+                        editingDishId === item.id ? 'bg-[#166534]/5 -mx-2 px-2 rounded-xl' : ''
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <img
+                          src={item.image || '/assets/dishes/special.jpg'}
+                          alt={item.name}
+                          className="h-12 w-12 rounded-xl object-cover border border-[#E5E5E0] shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <DietIcon isVeg={item.isVeg} />
+                            <p className="font-semibold text-sm text-[#141413] leading-snug truncate">
+                              {item.name}
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-[#6B6B65] mt-0.5">
+                            {item.category}
+                            {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes} min
                           </p>
-                        </div>
-                        <p className="text-[11px] text-[#6B6B65] mt-0.5">
-                          {item.category}
-                          {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes} min
-                        </p>
-                        <div className="mt-1 flex items-center gap-2 font-mono tabular-nums text-xs">
-                          <span className="font-semibold text-[#141413]">
-                            {item.priceLabel || formatMoney(item.price, currency)}
-                          </span>
-                          <span className="text-[#6B6B65]">Cost {formatMoney(cost, currency)}</span>
-                          <span className="text-[#166534] font-medium">
-                            +{formatMoney(margin, currency)}
-                          </span>
+                          <div className="mt-1 flex items-center gap-2 font-mono tabular-nums text-xs">
+                            <span className="font-semibold text-[#141413]">
+                              {item.priceLabel || formatMoney(item.price, currency)}
+                            </span>
+                            <span className="text-[#6B6B65]">Cost {formatMoney(cost, currency)}</span>
+                            <span className="text-[#166534] font-medium">
+                              +{formatMoney(margin, currency)}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startEditDish(item)}
-                        aria-label={`Edit ${item.name}`}
-                        className="flex-1 min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-xs font-semibold text-[#141413] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateDish(activeRestaurant.id, item.id, {
-                            isAvailable: !available,
-                          })
-                        }
-                        className={`flex-1 min-h-[38px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                          available
-                            ? 'bg-[#166534]/10 text-[#166534]'
-                            : 'bg-[#ECECE7] text-[#6B6B65]'
-                        }`}
-                      >
-                        {available ? (
-                          <>
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            In Stock
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="w-3.5 h-3.5" />
-                            Paused
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (editingDishId === item.id) resetDishForm();
-                          onDeleteDish(activeRestaurant.id, item.id);
-                        }}
-                        aria-label={`Delete ${item.name}`}
-                        className="min-h-[38px] min-w-[38px] rounded-lg border border-[#E5E5E0] flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isRowBusy}
+                          onClick={() => startEditDish(item)}
+                          aria-label={`Edit ${item.name}`}
+                          className="flex-1 min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] disabled:opacity-50 text-xs font-semibold text-[#141413] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRowBusy}
+                          onClick={() => void handleToggleDishAvailability(item)}
+                          className={`flex-1 min-h-[38px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer ${
+                            available
+                              ? 'bg-[#166534]/10 text-[#166534]'
+                              : 'bg-[#ECECE7] text-[#6B6B65]'
+                          }`}
+                        >
+                          {available ? (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {isRowBusy ? 'Saving...' : 'In Stock'}
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="w-3.5 h-3.5" />
+                              {isRowBusy ? 'Saving...' : 'Paused'}
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRowBusy}
+                          onClick={() => void handleDeleteDishItem(item)}
+                          aria-label={`Delete ${item.name}`}
+                          className="min-h-[38px] min-w-[38px] rounded-lg border border-[#E5E5E0] flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
 
             {/* Desktop Table */}
@@ -1200,97 +1342,102 @@ export function RestroAdminView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECECE7]">
-                  {filteredMenu.map((item) => {
-                    const available = item.isAvailable !== false;
-                    const margin = item.price - (item.costPrice || Math.round(item.price * 0.4));
-                    return (
-                      <tr
-                        key={item.id}
-                        className={`hover:bg-[#FAF9F7] ${
-                          editingDishId === item.id ? 'bg-[#166534]/5' : ''
-                        }`}
-                      >
-                        <td className="py-3 pr-3">
-                          <div className="flex items-center gap-2.5">
-                            <img
-                              src={item.image || '/assets/dishes/special.jpg'}
-                              alt={item.name}
-                              className="h-9 w-9 rounded-lg object-cover border border-[#E5E5E0] shrink-0"
-                            />
-                            <DietIcon isVeg={item.isVeg} />
-                            <div className="min-w-0">
-                              <p className="font-semibold text-[#141413] leading-snug">
-                                {item.name}
-                              </p>
-                              <p className="text-[11px] text-[#6B6B65]">
-                                {item.category}
-                                {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}{' '}
-                                min
-                              </p>
+                  {filteredMenu.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-[#6B6B65]">
+                        No dishes match this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredMenu.map((item) => {
+                      const available = item.isAvailable !== false;
+                      const margin = item.price - (item.costPrice || Math.round(item.price * 0.4));
+                      const isRowBusy = menuRowBusyId === item.id;
+                      return (
+                        <tr
+                          key={item.id}
+                          className={`hover:bg-[#FAF9F7] ${
+                            editingDishId === item.id ? 'bg-[#166534]/5' : ''
+                          }`}
+                        >
+                          <td className="py-3 pr-3">
+                            <div className="flex items-center gap-2.5">
+                              <img
+                                src={item.image || '/assets/dishes/special.jpg'}
+                                alt={item.name}
+                                className="h-9 w-9 rounded-lg object-cover border border-[#E5E5E0] shrink-0"
+                              />
+                              <DietIcon isVeg={item.isVeg} />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-[#141413] leading-snug">
+                                  {item.name}
+                                </p>
+                                <p className="text-[11px] text-[#6B6B65]">
+                                  {item.category}
+                                  {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} ·{' '}
+                                  {item.prepMinutes} min
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-[#141413]">
-                          {item.priceLabel || formatMoney(item.price, currency)}
-                        </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums text-[#575752]">
-                          {formatMoney(item.costPrice || Math.round(item.price * 0.4), currency)}
-                        </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums text-[#166534] font-medium">
-                          +{formatMoney(margin, currency)}
-                        </td>
-                        <td className="py-3 pl-2 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => startEditDish(item)}
-                              aria-label={`Edit ${item.name}`}
-                              className="min-h-[32px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-[11px] font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Pencil className="w-3 h-3" />
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateDish(activeRestaurant.id, item.id, {
-                                  isAvailable: !available,
-                                })
-                              }
-                              className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                                available
-                                  ? 'bg-[#166534]/10 text-[#166534]'
-                                  : 'bg-[#ECECE7] text-[#6B6B65]'
-                              }`}
-                            >
-                              {available ? (
-                                <>
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  In Stock
-                                </>
-                              ) : (
-                                <>
-                                  <XCircle className="w-3 h-3" />
-                                  Paused
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (editingDishId === item.id) resetDishForm();
-                                onDeleteDish(activeRestaurant.id, item.id);
-                              }}
-                              aria-label={`Delete ${item.name}`}
-                              className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          </td>
+                          <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-[#141413]">
+                            {item.priceLabel || formatMoney(item.price, currency)}
+                          </td>
+                          <td className="py-3 px-2 text-right font-mono tabular-nums text-[#575752]">
+                            {formatMoney(item.costPrice || Math.round(item.price * 0.4), currency)}
+                          </td>
+                          <td className="py-3 px-2 text-right font-mono tabular-nums text-[#166534] font-medium">
+                            +{formatMoney(margin, currency)}
+                          </td>
+                          <td className="py-3 pl-2 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => startEditDish(item)}
+                                aria-label={`Edit ${item.name}`}
+                                className="min-h-[32px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] disabled:opacity-50 text-[11px] font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => void handleToggleDishAvailability(item)}
+                                className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer ${
+                                  available
+                                    ? 'bg-[#166534]/10 text-[#166534]'
+                                    : 'bg-[#ECECE7] text-[#6B6B65]'
+                                }`}
+                              >
+                                {available ? (
+                                  <>
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    {isRowBusy ? 'Saving...' : 'In Stock'}
+                                  </>
+                                ) : (
+                                  <>
+                                    <XCircle className="w-3 h-3" />
+                                    {isRowBusy ? 'Saving...' : 'Paused'}
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => void handleDeleteDishItem(item)}
+                                aria-label={`Delete ${item.name}`}
+                                className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] disabled:opacity-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1299,9 +1446,24 @@ export function RestroAdminView({
         </div>
       )}
 
-      {/* ── SUB-TAB 3: ORDER HISTORY LEDGER ────────────────────────────── */}
+      {/* ── SUB-TAB 3: ORDER HISTORY LEDGER (READ-ONLY) ────────────────── */}
       {subTab === 'orders' && (
         <div className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-[#ECECE7]">
+            <div>
+              <h2 className="font-display text-lg sm:text-xl font-semibold text-[#141413]">
+                Order History Ledger
+              </h2>
+              <p className="text-xs text-[#6B6B65] mt-0.5">
+                Read-only record of all orders for {activeRestaurant.name}. Live kitchen status changes
+                are handled on the Kitchen Control Desk.
+              </p>
+            </div>
+            <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
+              {filteredOrders.length} of {restaurantOrders.length} orders
+            </span>
+          </div>
+
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 sm:max-w-sm">
               <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1332,7 +1494,7 @@ export function RestroAdminView({
             </div>
           </div>
 
-          {/* Mobile Card List */}
+          {/* Mobile Card List (Read-Only) */}
           <div className="md:hidden divide-y divide-[#ECECE7]">
             {filteredOrders.length === 0 ? (
               <p className="py-8 text-center text-xs text-[#6B6B65]">
@@ -1342,6 +1504,7 @@ export function RestroAdminView({
               filteredOrders.map((ord) => {
                 const cost = ord.estimatedCost || Math.round(ord.total * 0.4);
                 const grossProfit = ord.total - cost;
+                const statusMeta = ORDER_STATUS_META[ord.status];
                 return (
                   <div key={ord.id} className="py-3.5 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -1350,6 +1513,10 @@ export function RestroAdminView({
                           #{ord.tokenNumber}{' '}
                           <span className="text-[11px] font-normal text-[#6B6B65]">
                             ·{' '}
+                            {new Date(ord.createdAt).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}{' '}
                             {new Date(ord.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit',
@@ -1389,21 +1556,11 @@ export function RestroAdminView({
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
                       <span className="text-[11px] font-medium text-[#6B6B65]">Order Status</span>
-                      <select
-                        aria-label={`Change status for order #${ord.tokenNumber}`}
-                        value={ord.status}
-                        onChange={(e) =>
-                          onUpdateOrderStatus(ord.id, e.target.value as OrderStatus)
-                        }
-                        className="min-h-[40px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] capitalize"
-                      >
-                        <option value="placed">Placed</option>
-                        <option value="preparing">Preparing</option>
-                        <option value="ready">Ready</option>
-                        <option value="completed">Completed</option>
-                      </select>
+                      <span className={`font-semibold ${statusMeta.colorClass}`}>
+                        {statusMeta.label}
+                      </span>
                     </div>
                   </div>
                 );
@@ -1411,7 +1568,7 @@ export function RestroAdminView({
             )}
           </div>
 
-          {/* Desktop Table */}
+          {/* Desktop Table (Read-Only) */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[#E5E5E0] text-[#6B6B65]">
@@ -1435,6 +1592,7 @@ export function RestroAdminView({
                   filteredOrders.map((ord) => {
                     const cost = ord.estimatedCost || Math.round(ord.total * 0.4);
                     const grossProfit = ord.total - cost;
+                    const statusMeta = ORDER_STATUS_META[ord.status];
                     return (
                       <tr key={ord.id} className="hover:bg-[#FAF9F7]">
                         <td className="py-3 pr-3 whitespace-nowrap">
@@ -1442,6 +1600,10 @@ export function RestroAdminView({
                             #{ord.tokenNumber}
                           </p>
                           <p className="text-[11px] text-[#6B6B65] font-mono tabular-nums">
+                            {new Date(ord.createdAt).toLocaleDateString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                            })}{' '}
                             {new Date(ord.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit',
@@ -1467,20 +1629,10 @@ export function RestroAdminView({
                         <td className="py-3 px-3 max-w-xs text-[#141413]">
                           {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
                         </td>
-                        <td className="py-3 px-3">
-                          <select
-                            aria-label={`Change status for order #${ord.tokenNumber}`}
-                            value={ord.status}
-                            onChange={(e) =>
-                              onUpdateOrderStatus(ord.id, e.target.value as OrderStatus)
-                            }
-                            className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white text-xs font-semibold text-[#141413] capitalize"
-                          >
-                            <option value="placed">Placed</option>
-                            <option value="preparing">Preparing</option>
-                            <option value="ready">Ready</option>
-                            <option value="completed">Completed</option>
-                          </select>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <span className={`font-semibold ${statusMeta.colorClass}`}>
+                            {statusMeta.label}
+                          </span>
                         </td>
                         <td className="py-3 pl-3 text-right whitespace-nowrap font-mono tabular-nums">
                           <p className="font-semibold text-[#141413]">

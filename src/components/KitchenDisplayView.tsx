@@ -19,6 +19,7 @@ import {
   Eye,
   Pencil,
   X,
+  AlertCircle,
 } from 'lucide-react';
 import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import type {
@@ -34,6 +35,7 @@ import { formatMoney } from '../utils/format';
 import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
+import { MenuCategoriesManager } from './MenuCategoriesManager';
 import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { PublicKitchenShowcase } from './PublicKitchenShowcase';
 
@@ -72,6 +74,17 @@ interface KitchenDisplayViewProps {
     patch: UpdateDishInput
   ) => Promise<Restaurant>;
   onDeleteDish: (restaurantId: string, itemId: string) => Promise<Restaurant>;
+  onAddCategory: (restaurantId: string, categoryName: string) => Promise<Restaurant>;
+  onRenameCategory: (
+    restaurantId: string,
+    oldName: string,
+    newName: string
+  ) => Promise<Restaurant>;
+  onDeleteCategory: (
+    restaurantId: string,
+    categoryName: string,
+    fallbackCategory?: string
+  ) => Promise<Restaurant>;
 }
 
 function sanitizePhoneForLinks(phone: string): string {
@@ -137,6 +150,9 @@ export function KitchenDisplayView({
   onAddBulkDishes,
   onUpdateDish,
   onDeleteDish,
+  onAddCategory,
+  onRenameCategory,
+  onDeleteCategory,
 }: KitchenDisplayViewProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [kitchenTab, setKitchenTab] = useState<KitchenSubView>('tickets');
@@ -165,11 +181,27 @@ export function KitchenDisplayView({
   const [dishImagePreview, setDishImagePreview] = useState('/assets/dishes/special.jpg');
   const [dishBusy, setDishBusy] = useState(false);
   const [dishNotice, setDishNotice] = useState<string | null>(null);
+  const [dishError, setDishError] = useState<string | null>(null);
+  const [menuCategoryFilter, setMenuCategoryFilter] = useState<string>('All');
+  const [menuRowBusyId, setMenuRowBusyId] = useState<string | null>(null);
+  const [menuListError, setMenuListError] = useState<string | null>(null);
+  const [menuListNotice, setMenuListNotice] = useState<string | null>(null);
 
   const existingCategories = useMemo(
-    () => Array.from(new Set(activeRestaurant.menu.map((m) => m.category).filter(Boolean))),
-    [activeRestaurant.menu]
+    () =>
+      Array.from(
+        new Set([
+          ...(activeRestaurant.customCategories ?? []).map((c) => c.trim()).filter(Boolean),
+          ...activeRestaurant.menu.map((m) => m.category.trim()).filter(Boolean),
+        ])
+      ),
+    [activeRestaurant.customCategories, activeRestaurant.menu]
   );
+
+  const filteredKitchenMenu = useMemo(() => {
+    if (menuCategoryFilter === 'All') return activeRestaurant.menu;
+    return activeRestaurant.menu.filter((item) => item.category === menuCategoryFilter);
+  }, [activeRestaurant.menu, menuCategoryFilter]);
 
   // Chef & Owner Profile editor state
   const [headOfChefName, setHeadOfChefName] = useState(
@@ -199,7 +231,7 @@ export function KitchenDisplayView({
   }, [canManageActiveOutlet, kitchenTab]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 10000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -211,17 +243,47 @@ export function KitchenDisplayView({
     [orders, showAllOutlets, canSwitchOutlets, activeRestaurant.id]
   );
 
-  // Order-wise FIFO sorting (oldest token first for active columns, newest first for Completed Order column)
-  const { placedOrders, preparingOrders, readyOrders, completedOrders } = useMemo(() => {
+  // Order-wise FIFO sorting for active columns; Completed column tracks today's count
+  // while keeping the latest 4 cards pinned and auto-hiding older cards after 2 minutes.
+  const {
+    placedOrders,
+    preparingOrders,
+    readyOrders,
+    completedTodayOrders,
+    visibleCompletedOrders,
+  } = useMemo(() => {
     const byOldest = (a: Order, b: Order) => a.tokenNumber - b.tokenNumber;
-    const byNewest = (a: Order, b: Order) => b.tokenNumber - a.tokenNumber;
+    const getCompletedTimeMs = (order: Order) => {
+      const ts = new Date(order.completedAt || order.createdAt).getTime();
+      return Number.isFinite(ts) ? ts : 0;
+    };
+    const byCompletedNewest = (a: Order, b: Order) => {
+      const diff = getCompletedTimeMs(b) - getCompletedTimeMs(a);
+      return diff !== 0 ? diff : b.tokenNumber - a.tokenNumber;
+    };
+
+    const todayStart = new Date(nowMs);
+    todayStart.setHours(0, 0, 0, 0);
+    const startOfTodayMs = todayStart.getTime();
+    const twoMinutesMs = 2 * 60 * 1000;
+
+    const completedToday = scopedOrders
+      .filter((o) => o.status === 'completed' && getCompletedTimeMs(o) >= startOfTodayMs)
+      .sort(byCompletedNewest);
+
+    const visibleCompleted = completedToday.filter((order, index) => {
+      if (index < 4) return true;
+      return nowMs - getCompletedTimeMs(order) < twoMinutesMs;
+    });
+
     return {
       placedOrders: scopedOrders.filter((o) => o.status === 'placed').sort(byOldest),
       preparingOrders: scopedOrders.filter((o) => o.status === 'preparing').sort(byOldest),
       readyOrders: scopedOrders.filter((o) => o.status === 'ready').sort(byOldest),
-      completedOrders: scopedOrders.filter((o) => o.status === 'completed').sort(byNewest),
+      completedTodayOrders: completedToday,
+      visibleCompletedOrders: visibleCompleted,
     };
-  }, [scopedOrders]);
+  }, [scopedOrders, nowMs]);
 
   const resetDishForm = () => {
     setEditingDishId(null);
@@ -239,6 +301,7 @@ export function KitchenDisplayView({
     setDishGhee(true);
     setDishImageRef('');
     setDishImagePreview('/assets/dishes/special.jpg');
+    setDishError(null);
   };
 
   const handleStartEditDish = (item: MenuItem) => {
@@ -254,10 +317,13 @@ export function KitchenDisplayView({
     setPlateHalf(item.plateSizes?.half ? String(item.plateSizes.half) : '');
     setPlateQuarter(item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '');
     setDishIsVeg(item.isVeg);
-    setDishGhee(item.modifiers.some((g) => g.id === 'cooking-medium'));
+    setDishGhee(
+      Array.isArray(item.modifiers) && item.modifiers.some((g) => g.id === 'cooking-medium')
+    );
     setDishImageRef('');
     setDishImagePreview(item.image || '/assets/dishes/special.jpg');
     setDishNotice(null);
+    setDishError(null);
     dishFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -313,15 +379,21 @@ export function KitchenDisplayView({
     const plateSizes = parseOptionalPlateSizes(plateFull, plateHalf, plateQuarter);
     const parsedPrice = Number(dishPrice);
     const derivedMinPlatePrice = plateSizes
-      ? Math.min(...Object.values(plateSizes).filter((v): v is number => typeof v === 'number' && v > 0))
+      ? Math.min(
+          ...Object.values(plateSizes).filter((v): v is number => typeof v === 'number' && v > 0)
+        )
       : 0;
     const effectivePrice =
       Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : derivedMinPlatePrice;
 
-    if (!dishName.trim() || !Number.isFinite(effectivePrice) || effectivePrice <= 0) return;
+    if (!dishName.trim() || !Number.isFinite(effectivePrice) || effectivePrice <= 0) {
+      setDishError('Please enter a dish name and a valid price (or at least one plate size price).');
+      return;
+    }
 
     setDishBusy(true);
     setDishNotice(null);
+    setDishError(null);
     try {
       const costVal = Number(dishCost);
       const effectiveCost =
@@ -362,8 +434,50 @@ export function KitchenDisplayView({
         resetDishForm();
       }
       window.setTimeout(() => setDishNotice(null), 3500);
+    } catch (err) {
+      setDishError(
+        err instanceof Error ? err.message : 'Could not save this menu item. Please try again.'
+      );
     } finally {
       setDishBusy(false);
+    }
+  };
+
+  const handleKitchenToggleAvailability = async (item: MenuItem) => {
+    const nextAvailable = item.isAvailable === false;
+    setMenuRowBusyId(item.id);
+    setMenuListError(null);
+    setMenuListNotice(null);
+    try {
+      await onUpdateDish(activeRestaurant.id, item.id, { isAvailable: nextAvailable });
+      setMenuListNotice(
+        nextAvailable ? `"${item.name}" is back in stock.` : `"${item.name}" paused on live menu.`
+      );
+      window.setTimeout(() => setMenuListNotice(null), 2500);
+    } catch (err) {
+      setMenuListError(
+        err instanceof Error ? err.message : `Could not update availability for "${item.name}".`
+      );
+    } finally {
+      setMenuRowBusyId(null);
+    }
+  };
+
+  const handleKitchenDeleteDish = async (item: MenuItem) => {
+    setMenuRowBusyId(item.id);
+    setMenuListError(null);
+    setMenuListNotice(null);
+    try {
+      await onDeleteDish(activeRestaurant.id, item.id);
+      if (editingDishId === item.id) resetDishForm();
+      setMenuListNotice(`Removed "${item.name}" from the live menu.`);
+      window.setTimeout(() => setMenuListNotice(null), 2500);
+    } catch (err) {
+      setMenuListError(
+        err instanceof Error ? err.message : `Could not remove "${item.name}". Please try again.`
+      );
+    } finally {
+      setMenuRowBusyId(null);
     }
   };
 
@@ -813,9 +927,12 @@ export function KitchenDisplayView({
                 </p>
               </div>
               <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-3.5 sm:px-4 py-3 sm:py-3.5">
-                <p className="text-[11px] sm:text-xs text-[#9B9F99]">4. Order Complete</p>
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-[11px] sm:text-xs text-[#9B9F99]">4. Order Complete</p>
+                  <span className="text-[10px] font-medium text-[#86EFAC]">Today</span>
+                </div>
                 <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#D4D6D2]">
-                  {completedOrders.length}
+                  {completedTodayOrders.length}
                 </p>
               </div>
             </div>
@@ -827,7 +944,7 @@ export function KitchenDisplayView({
                   { key: 'placed', label: 'Queue', count: placedOrders.length },
                   { key: 'preparing', label: 'Prep', count: preparingOrders.length },
                   { key: 'ready', label: 'Ready', count: readyOrders.length },
-                  { key: 'completed', label: 'Done', count: completedOrders.length },
+                  { key: 'completed', label: 'Done', count: completedTodayOrders.length },
                 ] as const
               ).map((tab) => (
                 <button
@@ -906,33 +1023,52 @@ export function KitchenDisplayView({
 
               {/* Column 4: Order Complete (Completed Order) */}
               <div className={`space-y-4 ${mobileColumn !== 'completed' ? 'hidden xl:block' : ''}`}>
-                <div className="flex items-baseline justify-between">
+                <div className="flex items-baseline justify-between gap-2">
                   <h2 className="font-sans text-sm font-semibold text-[#D4D6D2]">
                     04. Order Complete
                   </h2>
-                  <span className="font-mono tabular-nums text-xs text-[#9B9F99]">
-                    {completedOrders.length}
+                  <span className="font-mono tabular-nums text-xs text-[#86EFAC]">
+                    {completedTodayOrders.length} today
                   </span>
                 </div>
-                {completedOrders.length === 0 ? (
+                {completedTodayOrders.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
                     Handed-over orders appear here for quick kitchen reference.
                   </div>
                 ) : (
-                  completedOrders.slice(0, 20).map(renderTicket)
+                  <>
+                    {visibleCompletedOrders.map(renderTicket)}
+                    <p className="text-[11px] text-[#838781] leading-relaxed px-1">
+                      Showing the latest 4 completed orders (extra cards auto-hide after 2 mins).
+                      Full records stay in Restro Admin &rarr; Order History.
+                    </p>
+                  </>
                 )}
               </div>
             </div>
           </>
         )}
 
-        {/* ── VIEW 2: INLINE KITCHEN MENU CUSTOMIZATION (SCANNER + ADD + EDIT) ── */}
+        {/* ── VIEW 2: INLINE KITCHEN MENU CUSTOMIZATION (SCANNER + CATEGORIES + ADD + EDIT) ── */}
         {kitchenTab === 'menu' && (
           <div className="space-y-6">
             <MenuPamphletScanner
               restaurantName={activeRestaurant.name}
               existingCategories={existingCategories}
               onImportDishes={(items) => onAddBulkDishes(activeRestaurant.id, items)}
+              tone="dark"
+            />
+
+            <MenuCategoriesManager
+              menu={activeRestaurant.menu}
+              customCategories={activeRestaurant.customCategories}
+              selectedCategoryFilter={menuCategoryFilter}
+              onSelectCategoryFilter={setMenuCategoryFilter}
+              onAddCategory={(name) => onAddCategory(activeRestaurant.id, name)}
+              onRenameCategory={(oldName, newName) =>
+                onRenameCategory(activeRestaurant.id, oldName, newName)
+              }
+              onDeleteCategory={(name) => onDeleteCategory(activeRestaurant.id, name)}
               tone="dark"
             />
 
@@ -1166,12 +1302,19 @@ export function KitchenDisplayView({
                 </label>
               </div>
 
+              {dishError && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#7F1D1D] bg-[#450A0A]/60 px-3 py-2.5 text-xs text-[#FCA5A5]">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{dishError}</span>
+                </div>
+              )}
+
               {dishNotice && <p className="text-xs font-medium text-[#86EFAC]">{dishNotice}</p>}
 
               <button
                 type="submit"
                 disabled={dishBusy}
-                className="w-full min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#15803D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#15803D] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 {editingDishId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                 {dishBusy
@@ -1187,86 +1330,107 @@ export function KitchenDisplayView({
             <div className="lg:col-span-7 rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-4 sm:p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
                 <h2 className="font-display text-xl font-semibold text-white">
-                  Active Kitchen Menu ({activeRestaurant.menu.length})
+                  Active Kitchen Menu ({filteredKitchenMenu.length}
+                  {menuCategoryFilter !== 'All' ? ` of ${activeRestaurant.menu.length}` : ''})
                 </h2>
-                <span className="text-xs text-[#9B9F99]">Edit, pause out-of-stock, or remove</span>
+                <span className="text-xs text-[#9B9F99]">
+                  {menuCategoryFilter !== 'All'
+                    ? `Filtered by: ${menuCategoryFilter}`
+                    : 'Edit, pause out-of-stock, or remove'}
+                </span>
               </div>
 
+              {menuListError && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#7F1D1D] bg-[#450A0A]/60 px-3 py-2.5 text-xs text-[#FCA5A5]">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{menuListError}</span>
+                </div>
+              )}
+
+              {menuListNotice && (
+                <p className="text-xs font-medium text-[#86EFAC]">{menuListNotice}</p>
+              )}
+
               <div className="divide-y divide-[#252825] max-h-[600px] overflow-y-auto pr-1">
-                {activeRestaurant.menu.map((item) => {
-                  const available = item.isAvailable !== false;
-                  const isBeingEdited = editingDishId === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`py-3.5 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs rounded-lg transition-colors ${
-                        isBeingEdited ? 'bg-[#232923] px-2.5 -mx-2.5' : ''
-                      }`}
-                    >
-                      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                        <div className="pt-0.5 sm:pt-0 shrink-0">
-                          <DietIcon isVeg={item.isVeg} />
+                {filteredKitchenMenu.length === 0 ? (
+                  <p className="py-10 text-center text-xs text-[#838781]">
+                    No dishes found in this category. Add one on the left or switch to All Dishes.
+                  </p>
+                ) : (
+                  filteredKitchenMenu.map((item) => {
+                    const available = item.isAvailable !== false;
+                    const isBeingEdited = editingDishId === item.id;
+                    const isRowBusy = menuRowBusyId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`py-3.5 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs rounded-lg transition-colors ${
+                          isBeingEdited ? 'bg-[#232923] px-2.5 -mx-2.5' : ''
+                        }`}
+                      >
+                        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                          <div className="pt-0.5 sm:pt-0 shrink-0">
+                            <DietIcon isVeg={item.isVeg} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-white leading-snug">{item.name}</p>
+                            <p className="text-[11px] text-[#9B9F99] mt-0.5">
+                              {item.category} ·{' '}
+                              {item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)}
+                              {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}m
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="font-semibold text-white leading-snug">{item.name}</p>
-                          <p className="text-[11px] text-[#9B9F99] mt-0.5">
-                            {item.category} ·{' '}
-                            {item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)}
-                            {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}m
-                          </p>
+                        <div className="flex items-center gap-1.5 shrink-0 pl-6 sm:pl-0">
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() => handleStartEditDish(item)}
+                            className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                              isBeingEdited
+                                ? 'bg-[#F3F3EF] text-[#121312]'
+                                : 'bg-[#272B27] hover:bg-[#353A35] text-[#E5E7E3]'
+                            }`}
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            onClick={() => void handleKitchenToggleAvailability(item)}
+                            className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                              available
+                                ? 'bg-[#166534]/25 text-[#86EFAC]'
+                                : 'bg-[#272B27] text-[#9B9F99]'
+                            }`}
+                          >
+                            {available ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3" />
+                                In Stock
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="w-3 h-3" />
+                                Paused
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRowBusy}
+                            aria-label={`Remove ${item.name}`}
+                            onClick={() => void handleKitchenDeleteDish(item)}
+                            className="min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-lg flex items-center justify-center text-[#9B9F99] hover:text-[#FCA5A5] hover:bg-[#450A0A]/40 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0 pl-6 sm:pl-0">
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditDish(item)}
-                          className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                            isBeingEdited
-                              ? 'bg-[#F3F3EF] text-[#121312]'
-                              : 'bg-[#272B27] hover:bg-[#353A35] text-[#E5E7E3]'
-                          }`}
-                        >
-                          <Pencil className="w-3 h-3" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateDish(activeRestaurant.id, item.id, { isAvailable: !available })
-                          }
-                          className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                            available
-                              ? 'bg-[#166534]/25 text-[#86EFAC]'
-                              : 'bg-[#272B27] text-[#9B9F99]'
-                          }`}
-                        >
-                          {available ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3" />
-                              In Stock
-                            </>
-                          ) : (
-                            <>
-                              <XCircle className="w-3 h-3" />
-                              Paused
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${item.name}`}
-                          onClick={() => {
-                            if (editingDishId === item.id) resetDishForm();
-                            void onDeleteDish(activeRestaurant.id, item.id);
-                          }}
-                          className="min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-lg flex items-center justify-center text-[#9B9F99] hover:text-[#FCA5A5] hover:bg-[#450A0A]/40 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })
+                )}
               </div>
             </div>
             </div>
