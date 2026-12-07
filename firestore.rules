@@ -60,81 +60,98 @@ service cloud.firestore {
         authEmailLower() in ['designerpin2@gmail.com', 'mahishika.digital@gmail.com'];
     }
 
-    function hasAdminDoc() {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    function adminDataMatchesRole(data, requiredRole, restaurantId) {
+      return data.get('role', '') == requiredRole && (
+        requiredRole == 'super_admin' ||
+        data.get('restaurantId', '') == '' ||
+        data.get('restaurantId', '') == restaurantId
+      );
     }
 
-    function hasEmailGrant() {
-      return isVerifiedUser() &&
-        request.auth.token.email is string &&
-        isValidEmailId(authEmailLower()) &&
-        exists(/databases/$(database)/documents/adminEmails/$(authEmailLower()));
+    function adminDataAllowsOutlet(data, restaurantId) {
+      let role = data.get('role', '');
+      return role == 'super_admin' || (
+        role == 'restro_admin' && (
+          data.get('restaurantId', '') == '' ||
+          data.get('restaurantId', '') == restaurantId
+        )
+      );
     }
 
-    function adminDocData() {
-      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    function adminDocHasSuperRole() {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return exists(path) && adminDataMatchesRole(get(path).data, 'super_admin', '');
     }
 
-    function emailGrantData() {
-      return get(/databases/$(database)/documents/adminEmails/$(authEmailLower())).data;
+    function emailGrantPathHasSuperRole(email) {
+      let path = /databases/$(database)/documents/adminEmails/$(email);
+      return exists(path) && adminDataMatchesRole(get(path).data, 'super_admin', '');
     }
 
-    function privateSettingsData(restaurantId) {
-      return get(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings).data;
+    function emailGrantHasSuperRole() {
+      let email = authEmailLower();
+      return isValidEmailId(email) && emailGrantPathHasSuperRole(email);
     }
 
-    function isSuperAdmin() {
-      return isBootstrappedOwner() ||
-        (hasAdminDoc() &&
-          'role' in adminDocData() &&
-          adminDocData().role == 'super_admin') ||
-        (hasEmailGrant() &&
-          'role' in emailGrantData() &&
-          emailGrantData().role == 'super_admin');
+    function adminDocAllowsOutlet(restaurantId) {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return exists(path) && adminDataAllowsOutlet(get(path).data, restaurantId);
+    }
+
+    function emailGrantPathAllowsOutlet(email, restaurantId) {
+      let path = /databases/$(database)/documents/adminEmails/$(email);
+      return exists(path) && adminDataAllowsOutlet(get(path).data, restaurantId);
+    }
+
+    function emailGrantAllowsOutlet(restaurantId) {
+      let email = authEmailLower();
+      return isValidEmailId(email) && emailGrantPathAllowsOutlet(email, restaurantId);
+    }
+
+    function privateSettingsMatchEmail(priv, email) {
+      let adminEmail = priv.get('adminEmail', '');
+      let restroEmail = priv.get('restaurantEmail', '');
+      return (adminEmail is string && adminEmail.trim().lower() == email) ||
+        (restroEmail is string && restroEmail.trim().lower() == email);
+    }
+
+    function privateSettingsPathMatchesEmail(restaurantId, email) {
+      let path = /databases/$(database)/documents/restaurants/$(restaurantId)/private/settings;
+      return exists(path) && privateSettingsMatchEmail(get(path).data, email);
     }
 
     function hasPrivateRestroEmail(restaurantId) {
       return isVerifiedUser() &&
         request.auth.token.email is string &&
         isValidId(restaurantId) &&
-        exists(/databases/$(database)/documents/restaurants/$(restaurantId)/private/settings) &&
-        (
-          ('adminEmail' in privateSettingsData(restaurantId) &&
-            privateSettingsData(restaurantId).adminEmail is string &&
-            privateSettingsData(restaurantId).adminEmail.lower() == authEmailLower()) ||
-          ('restaurantEmail' in privateSettingsData(restaurantId) &&
-            privateSettingsData(restaurantId).restaurantEmail is string &&
-            privateSettingsData(restaurantId).restaurantEmail.lower() == authEmailLower())
-        );
+        privateSettingsPathMatchesEmail(restaurantId, authEmailLower());
     }
 
-    function isOutletAdminOnly(restaurantId) {
-      return (hasAdminDoc() &&
-          'role' in adminDocData() &&
-          adminDocData().role == 'restro_admin' &&
-          (
-            !('restaurantId' in adminDocData()) ||
-            adminDocData().restaurantId == '' ||
-            adminDocData().restaurantId == restaurantId
-          )) ||
-        (hasEmailGrant() &&
-          'role' in emailGrantData() &&
-          emailGrantData().role == 'restro_admin' &&
-          (
-            !('restaurantId' in emailGrantData()) ||
-            emailGrantData().restaurantId == '' ||
-            emailGrantData().restaurantId == restaurantId
-          )) ||
-        hasPrivateRestroEmail(restaurantId);
+    function isSuperAdmin() {
+      return isBootstrappedOwner() ||
+        (isVerifiedUser() && (
+          adminDocHasSuperRole() ||
+          (request.auth.token.email is string && emailGrantHasSuperRole())
+        ));
     }
 
     function isRestroAdminFor(restaurantId) {
-      return isSuperAdmin() || isOutletAdminOnly(restaurantId);
+      return isBootstrappedOwner() ||
+        (isVerifiedUser() && (
+          adminDocAllowsOutlet(restaurantId) ||
+          (request.auth.token.email is string && emailGrantAllowsOutlet(restaurantId)) ||
+          hasPrivateRestroEmail(restaurantId)
+        ));
     }
 
     function isAnyAdmin() {
-      return isSuperAdmin() || hasAdminDoc() || hasEmailGrant();
+      return isBootstrappedOwner() ||
+        (isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          (request.auth.token.email is string &&
+            isValidEmailId(authEmailLower()) &&
+            exists(/databases/$(database)/documents/adminEmails/$(authEmailLower())))
+        ));
     }
 
     function restaurantExistsOrSeeded(restaurantId) {
@@ -332,33 +349,35 @@ service cloud.firestore {
     match /adminEmails/{emailId} {
       allow get: if isVerifiedUser() && isValidEmailId(emailId) && (
         authEmailLower() == emailId ||
-        isSuperAdmin() ||
         (
           'role' in existing() &&
           existing().role == 'restro_admin' &&
           'restaurantId' in existing() &&
           isRestroAdminFor(existing().restaurantId)
-        )
+        ) ||
+        isSuperAdmin()
       );
-      allow list: if isSuperAdmin() || (
-        isVerifiedUser() &&
-        'role' in resource.data &&
-        resource.data.role == 'restro_admin' &&
-        'restaurantId' in resource.data &&
-        isRestroAdminFor(resource.data.restaurantId)
+      allow list: if isVerifiedUser() && (
+        (
+          'role' in resource.data &&
+          resource.data.role == 'restro_admin' &&
+          'restaurantId' in resource.data &&
+          isRestroAdminFor(resource.data.restaurantId)
+        ) ||
+        isSuperAdmin()
       );
       allow create: if isVerifiedUser() && isValidEmailId(emailId) &&
         isValidAdminEmailGrant(incoming(), emailId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isSuperAdmin() ||
           (
             incoming().role == 'restro_admin' &&
             'restaurantId' in incoming() &&
-            isRestroAdminFor(incoming().restaurantId) &&
-            exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId))
-          )
+            exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId)) &&
+            isRestroAdminFor(incoming().restaurantId)
+          ) ||
+          isSuperAdmin()
         );
       allow update: if isVerifiedUser() && isValidEmailId(emailId) &&
         isValidAdminEmailGrant(incoming(), emailId) &&
@@ -367,23 +386,23 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['role', 'restaurantId', 'displayName', 'staffTitle', 'updatedAt']) &&
         (
-          isSuperAdmin() ||
           (
             existing().role == 'restro_admin' &&
             incoming().role == 'restro_admin' &&
             'restaurantId' in existing() &&
             incoming().restaurantId == existing().restaurantId &&
             isRestroAdminFor(existing().restaurantId)
-          )
+          ) ||
+          isSuperAdmin()
         );
       allow delete: if isVerifiedUser() && isValidEmailId(emailId) && (
-        isSuperAdmin() ||
         (
           existing().role == 'restro_admin' &&
           'restaurantId' in existing() &&
-          isRestroAdminFor(existing().restaurantId) &&
-          emailId != authEmailLower()
-        )
+          emailId != authEmailLower() &&
+          isRestroAdminFor(existing().restaurantId)
+        ) ||
+        isSuperAdmin()
       );
     }
 
@@ -406,23 +425,23 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           (
-            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
+              'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
+              'chefName', 'chefSpecialty', 'kitchenHygieneNote',
+              'customCategories', 'menu', 'updatedAt'
+            ]) &&
+            isRestroAdminFor(restaurantId)
+          ) ||
+          (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
               'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
               'customCategories', 'menu', 'updatedAt'
-            ])
-          ) ||
-          (
-            isOutletAdminOnly(restaurantId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
-              'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
-              'chefName', 'chefSpecialty', 'kitchenHygieneNote',
-              'customCategories', 'menu', 'updatedAt'
-            ])
+            ]) &&
+            isSuperAdmin()
           )
         );
       allow delete: if isVerifiedUser() && isValidId(restaurantId) && isSuperAdmin();
@@ -509,8 +528,9 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          isSuperAdmin() ||
-          (isOutletAdminOnly(existing().restaurantId) && existing().status != 'completed')
+          existing().status != 'completed'
+            ? isRestroAdminFor(existing().restaurantId)
+            : isSuperAdmin()
         ) &&
         (
           // Action 1: Advance kitchen status (with optional auto-ping)
