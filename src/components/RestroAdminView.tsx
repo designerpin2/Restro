@@ -16,14 +16,23 @@ import {
   Pencil,
   Save,
   X,
+  Users,
+  Copy,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
-import { DISH_IMAGE_PRESETS } from '../data/menu';
+import { getRestaurantLoginUrl } from '../firebase';
 import { formatMoney } from '../utils/format';
+import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
+import { DishImageUploadField } from './DishImageUploadField';
+import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { QrPitchStudio } from './QrPitchStudio';
 import { SalesReportPanel } from './SalesReportPanel';
 import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import type {
+  AdminEmailGrant,
+  AuthRole,
   ExpenseCategory,
   FulfillmentType,
   MenuItem,
@@ -32,25 +41,41 @@ import type {
   PlateSizePricing,
   Restaurant,
   SpiceLevel,
+  StaffTitle,
   VenueSettings,
 } from '../types/order';
 
-type AdminSubTab = 'pnl' | 'reports' | 'menu' | 'orders' | 'qr';
+type AdminSubTab = 'pnl' | 'reports' | 'menu' | 'orders' | 'team' | 'qr';
 
 interface RestroAdminViewProps {
   restaurants: Restaurant[];
   activeRestaurant: Restaurant;
   orders: Order[];
+  adminEmailGrants: AdminEmailGrant[];
+  currentUserEmail?: string;
   canSwitchOutlets?: boolean;
   onSelectRestaurant: (restaurantId: string) => void;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
+  onUploadDishImage: (restaurantId: string, file: File) => Promise<string>;
   onAddDish: (restaurantId: string, input: AddDishInput) => Promise<Restaurant>;
+  onAddBulkDishes: (
+    restaurantId: string,
+    items: AddDishInput[]
+  ) => Promise<{ restaurant: Restaurant; addedCount: number }>;
   onUpdateDish: (
     restaurantId: string,
     itemId: string,
     patch: UpdateDishInput
   ) => Promise<Restaurant>;
   onDeleteDish: (restaurantId: string, itemId: string) => Promise<Restaurant>;
+  onAddAdminEmailGrant: (input: {
+    email: string;
+    role: AuthRole;
+    restaurantId?: string;
+    displayName?: string;
+    staffTitle?: StaffTitle;
+  }) => Promise<void>;
+  onRemoveAdminEmailGrant: (email: string) => Promise<void>;
   onAddExpense: (
     restaurantId: string,
     input: { category: ExpenseCategory; description: string; amount: number }
@@ -72,12 +97,18 @@ export function RestroAdminView({
   restaurants,
   activeRestaurant,
   orders,
+  adminEmailGrants,
+  currentUserEmail,
   canSwitchOutlets = false,
   onSelectRestaurant,
   onUpdateRestaurant,
+  onUploadDishImage,
   onAddDish,
+  onAddBulkDishes,
   onUpdateDish,
   onDeleteDish,
+  onAddAdminEmailGrant,
+  onRemoveAdminEmailGrant,
   onAddExpense,
   onDeleteExpense,
   onUpdateOrderStatus,
@@ -104,15 +135,48 @@ export function RestroAdminView({
   const [plateQuarter, setPlateQuarter] = useState('');
   const [dishIsVeg, setDishIsVeg] = useState(true);
   const [dishGhee, setDishGhee] = useState(true);
-  const [dishImage, setDishImage] = useState(DISH_IMAGE_PRESETS[0].url);
+  const [dishImageRef, setDishImageRef] = useState('');
+  const [dishImagePreview, setDishImagePreview] = useState('/assets/dishes/special.jpg');
   const [dishDesc, setDishDesc] = useState('');
   const [dishBusy, setDishBusy] = useState(false);
   const [dishNotice, setDishNotice] = useState<string | null>(null);
+
+  // Multi-Chef / Kitchen Team access state
+  const [teamEmail, setTeamEmail] = useState('');
+  const [teamName, setTeamName] = useState('');
+  const [teamTitle, setTeamTitle] = useState<StaffTitle>('Kitchen Chef');
+  const [teamBusy, setTeamBusy] = useState(false);
+  const [teamNotice, setTeamNotice] = useState<string | null>(null);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [copiedLoginLink, setCopiedLoginLink] = useState(false);
 
   // Filters
   const [menuSearch, setMenuSearch] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | OrderStatus>('all');
+
+  const existingCategories = useMemo(
+    () => Array.from(new Set(activeRestaurant.menu.map((m) => m.category).filter(Boolean))),
+    [activeRestaurant.menu]
+  );
+
+  const outletTeamGrants = useMemo(
+    () =>
+      adminEmailGrants.filter(
+        (g) => g.role === 'restro_admin' && g.restaurantId === activeRestaurant.id
+      ),
+    [adminEmailGrants, activeRestaurant.id]
+  );
+
+  const partnerLoginUrl = useMemo(
+    () =>
+      getRestaurantLoginUrl(
+        activeRestaurant.customUrl,
+        activeRestaurant.id,
+        activeRestaurant.username
+      ),
+    [activeRestaurant.customUrl, activeRestaurant.id, activeRestaurant.username]
+  );
 
   const restaurantOrders = useMemo(
     () => orders.filter((o) => o.restaurantId === activeRestaurant.id),
@@ -234,7 +298,7 @@ export function RestroAdminView({
   const resetDishForm = () => {
     setEditingDishId(null);
     setDishName('');
-    setDishCategory('Omelette');
+    setDishCategory(existingCategories[0] || 'Omelette');
     setDishPrice('');
     setDishCost('');
     setDishPrep('10');
@@ -244,7 +308,8 @@ export function RestroAdminView({
     setPlateQuarter('');
     setDishIsVeg(true);
     setDishGhee(true);
-    setDishImage(DISH_IMAGE_PRESETS[0].url);
+    setDishImageRef('');
+    setDishImagePreview('/assets/dishes/special.jpg');
     setDishDesc('');
   };
 
@@ -260,10 +325,68 @@ export function RestroAdminView({
     setPlateHalf(item.plateSizes?.half ? String(item.plateSizes.half) : '');
     setPlateQuarter(item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '');
     setDishIsVeg(item.isVeg);
-    setDishGhee(item.modifiers.some((g) => g.id === 'ghee'));
-    setDishImage(item.image || DISH_IMAGE_PRESETS[0].url);
+    setDishGhee(item.modifiers.some((g) => g.id === 'cooking-medium'));
+    setDishImageRef('');
+    setDishImagePreview(item.image || '/assets/dishes/special.jpg');
     setDishDesc(item.description);
     setDishNotice(null);
+  };
+
+  const handleUploadDishPhoto = async (file: File) => {
+    const imageRef = await onUploadDishImage(activeRestaurant.id, file);
+    const previewDataUrl = URL.createObjectURL(file);
+    setDishImageRef(imageRef);
+    setDishImagePreview(previewDataUrl);
+    return { imageRef, previewDataUrl };
+  };
+
+  const handleAddTeamMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamEmail.trim()) return;
+    setTeamBusy(true);
+    setTeamError(null);
+    setTeamNotice(null);
+    try {
+      await onAddAdminEmailGrant({
+        email: teamEmail.trim(),
+        role: 'restro_admin',
+        restaurantId: activeRestaurant.id,
+        displayName: teamName.trim() || undefined,
+        staffTitle: teamTitle,
+      });
+      setTeamNotice(
+        `Added ${teamEmail.trim().toLowerCase()} as ${teamTitle} for ${activeRestaurant.name}. They can now log in via Password or Email OTP.`
+      );
+      setTeamEmail('');
+      setTeamName('');
+      window.setTimeout(() => setTeamNotice(null), 5000);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not add kitchen staff member.');
+    } finally {
+      setTeamBusy(false);
+    }
+  };
+
+  const handleRemoveTeamMember = async (email: string) => {
+    setTeamError(null);
+    setTeamNotice(null);
+    try {
+      await onRemoveAdminEmailGrant(email);
+      setTeamNotice(`Removed ${email} from ${activeRestaurant.name}'s team.`);
+      window.setTimeout(() => setTeamNotice(null), 4000);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not remove team member.');
+    }
+  };
+
+  const handleCopyPartnerLogin = async () => {
+    try {
+      await navigator.clipboard.writeText(partnerLoginUrl);
+      setCopiedLoginLink(true);
+      window.setTimeout(() => setCopiedLoginLink(false), 2000);
+    } catch {
+      // Clipboard blocked
+    }
   };
 
   const buildPlateSizesInput = (): PlateSizePricing | undefined => {
@@ -307,7 +430,7 @@ export function RestroAdminView({
           spiceLevel: dishSpice || null,
           plateSizes: plateSizes ?? null,
           isVeg: dishIsVeg,
-          image: dishImage,
+          image: dishImageRef || undefined,
           includeDesiGheeOption: dishGhee,
         });
         setDishNotice(`Updated "${dishName.trim()}" live on ${activeRestaurant.name}'s menu.`);
@@ -324,7 +447,7 @@ export function RestroAdminView({
           spiceLevel: dishSpice || undefined,
           plateSizes,
           isVeg: dishIsVeg,
-          image: dishImage,
+          image: dishImageRef || '/assets/dishes/special.jpg',
           includeDesiGheeOption: dishGhee,
         });
         setDishNotice(`Added "${dishName.trim()}" live to ${activeRestaurant.name}'s menu.`);
@@ -450,6 +573,7 @@ export function RestroAdminView({
             { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
             { id: 'menu', label: `Menu (${activeRestaurant.menu.length})`, icon: UtensilsCrossed },
             { id: 'orders', label: `Order History (${restaurantOrders.length})`, icon: Receipt },
+            { id: 'team', label: `Team & Chefs (${outletTeamGrants.length})`, icon: Users },
             { id: 'qr', label: 'QR Stickers', icon: QrCode },
           ] as const
         ).map((tab) => {
@@ -705,9 +829,17 @@ export function RestroAdminView({
         />
       )}
 
-      {/* ── SUB-TAB 2: MENU BUILDER (ADD / EDIT / STOCK TOGGLE) ────────── */}
+      {/* ── SUB-TAB 2: MENU BUILDER (PAMPHLET SCANNER + ADD / EDIT) ────── */}
       {subTab === 'menu' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          <MenuPamphletScanner
+            restaurantName={activeRestaurant.name}
+            existingCategories={existingCategories}
+            onImportDishes={(items) => onAddBulkDishes(activeRestaurant.id, items)}
+            tone="light"
+          />
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Add / Edit Dish Form */}
           <form
             onSubmit={handleSaveDish}
@@ -749,18 +881,13 @@ export function RestroAdminView({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">Category</label>
-                  <input
-                    type="text"
-                    required
-                    value={dishCategory}
-                    onChange={(e) => setDishCategory(e.target.value)}
-                    placeholder="e.g. Omelette, Roll"
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm text-[#141413]"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <CategorySelectField
+                  value={dishCategory}
+                  onChange={setDishCategory}
+                  existingCategories={existingCategories}
+                  tone="light"
+                />
                 <div>
                   <label className="block text-xs font-medium text-[#575752] mb-1">
                     Dietary Type
@@ -833,40 +960,37 @@ export function RestroAdminView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Spicy Level <span className="text-[#8E8E87]">(optional)</span>
-                  </label>
-                  <select
-                    value={dishSpice}
-                    onChange={(e) => setDishSpice(e.target.value as SpiceLevel | '')}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
-                  >
-                    <option value="">Not specified</option>
-                    <option value="Non-Spicy">Non-Spicy</option>
-                    <option value="Mild">Mild</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Spicy">Spicy</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Dish Photo
-                  </label>
-                  <select
-                    value={dishImage}
-                    onChange={(e) => setDishImage(e.target.value)}
-                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
-                  >
-                    {DISH_IMAGE_PRESETS.map((preset) => (
-                      <option key={preset.url} value={preset.url}>
-                        {preset.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-[#575752] mb-1">
+                  Spicy Level <span className="text-[#8E8E87]">(optional)</span>
+                </label>
+                <select
+                  value={dishSpice}
+                  onChange={(e) => setDishSpice(e.target.value as SpiceLevel | '')}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
+                >
+                  <option value="">Not specified</option>
+                  <option value="Non-Spicy">Non-Spicy</option>
+                  <option value="Mild">Mild</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Spicy">Spicy</option>
+                </select>
               </div>
+
+              <DishImageUploadField
+                previewUrl={dishImagePreview}
+                hasCustomImage={
+                  Boolean(dishImageRef) ||
+                  (dishImagePreview !== '/assets/dishes/special.jpg' &&
+                    !dishImagePreview.endsWith('/special.jpg'))
+                }
+                onUploadFile={handleUploadDishPhoto}
+                onClear={() => {
+                  setDishImageRef('/assets/dishes/special.jpg');
+                  setDishImagePreview('/assets/dishes/special.jpg');
+                }}
+                tone="light"
+              />
 
               <div className="rounded-xl border border-[#ECECE7] bg-[#FAF9F7] p-3 space-y-2">
                 <p className="text-xs font-medium text-[#575752]">
@@ -993,6 +1117,11 @@ export function RestroAdminView({
                       >
                         <td className="py-3 pr-3">
                           <div className="flex items-center gap-2.5">
+                            <img
+                              src={item.image || '/assets/dishes/special.jpg'}
+                              alt={item.name}
+                              className="h-9 w-9 rounded-lg object-cover border border-[#E5E5E0] shrink-0"
+                            />
                             <DietIcon isVeg={item.isVeg} />
                             <div className="min-w-0">
                               <p className="font-semibold text-[#141413] leading-snug">
@@ -1071,6 +1200,7 @@ export function RestroAdminView({
               </table>
             </div>
           </div>
+        </div>
         </div>
       )}
 
@@ -1195,10 +1325,186 @@ export function RestroAdminView({
         </div>
       )}
 
-      {/* ── SUB-TAB 4: QR TABLE STICKERS & OUTLET BRANDING ─────────────── */}
+      {/* ── SUB-TAB 4: MULTI-CHEF & KITCHEN TEAM ACCESS ────────────────── */}
+      {subTab === 'team' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleAddTeamMember}
+            className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
+          >
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#141413]">
+                Add Kitchen Chef or Staff Login
+              </h2>
+              <p className="text-xs text-[#6B6B65] mt-0.5">
+                Add 2–3 kitchen chefs, managers, or cashiers to{' '}
+                <strong>{activeRestaurant.name}</strong>. Every authorized member can sign in on
+                their own device to accept incoming orders, mark Preparing → Ready → Complete, and
+                ping customers.
+              </p>
+            </div>
+
+            {teamError && (
+              <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]">
+                {teamError}
+              </div>
+            )}
+            {teamNotice && (
+              <div className="p-3 rounded-xl bg-[#166534]/10 border border-[#166534]/25 text-xs text-[#14532D]">
+                {teamNotice}
+              </div>
+            )}
+
+            <div className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-[#575752] mb-1">
+                  Chef / Staff Email ID
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={teamEmail}
+                  onChange={(e) => setTeamEmail(e.target.value)}
+                  placeholder="chef1@restaurant.com"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="e.g. Chef Ravi"
+                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#575752] mb-1">
+                    Kitchen Role
+                  </label>
+                  <select
+                    value={teamTitle}
+                    onChange={(e) => setTeamTitle(e.target.value as StaffTitle)}
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
+                  >
+                    <option value="Kitchen Chef">Kitchen Chef</option>
+                    <option value="Head Chef">Head Chef</option>
+                    <option value="Manager">Manager</option>
+                    <option value="Cashier">Cashier</option>
+                    <option value="Owner">Owner</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={teamBusy}
+              className="w-full min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {teamBusy ? 'Authorizing Staff...' : 'Add Team Member'}
+            </button>
+
+            <div className="pt-4 border-t border-[#ECECE7] space-y-2 text-xs">
+              <p className="font-semibold text-[#141413]">Share Kitchen Login Link with Staff</p>
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0]">
+                <span className="font-mono text-[11px] text-[#575752] truncate">
+                  {partnerLoginUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyPartnerLogin}
+                  className="text-[#166534] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedLoginLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#141413]">
+                Active Kitchen &amp; Admin Team ({outletTeamGrants.length})
+              </h2>
+              <p className="text-xs text-[#6B6B65] mt-0.5">
+                All listed staff members can sign in simultaneously using Email + Password or Email
+                OTP and operate the live kitchen board for {activeRestaurant.name}.
+              </p>
+            </div>
+
+            {outletTeamGrants.length === 0 ? (
+              <p className="text-xs text-[#6B6B65] py-8 text-center">
+                No additional chefs or staff added yet. Add your kitchen chefs on the left so they
+                can log in on their phones or kitchen tablet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#ECECE7]">
+                {outletTeamGrants.map((member) => {
+                  const isSelf =
+                    currentUserEmail &&
+                    member.email.toLowerCase() === currentUserEmail.toLowerCase();
+                  return (
+                    <div
+                      key={member.email}
+                      className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-semibold text-[#141413] truncate">
+                            {member.displayName}
+                          </p>
+                          <span className="px-2 py-0.5 rounded-md bg-[#166534]/10 text-[#166534] text-[10px] font-bold">
+                            {member.staffTitle || 'Kitchen Staff'}
+                          </span>
+                          {isSelf && (
+                            <span className="text-[10px] font-semibold text-[#6B6B65]">(You)</span>
+                          )}
+                        </div>
+                        <p className="font-mono text-[11px] text-[#575752] truncate mt-0.5">
+                          {member.email}
+                        </p>
+                      </div>
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTeamMember(member.email)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-[#8E8E87] hover:text-[#B91C1C] hover:border-[#FECACA] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── SUB-TAB 5: QR TABLE STICKERS & OUTLET BRANDING ─────────────── */}
       {subTab === 'qr' && (
         <QrPitchStudio
           restaurantId={activeRestaurant.id}
+          username={activeRestaurant.username}
           customUrl={activeRestaurant.customUrl}
           settings={qrSettingsAdapter}
           onUpdateSettings={async (patch) => {

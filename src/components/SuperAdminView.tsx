@@ -20,17 +20,21 @@ import {
   Trash2,
   Save,
   X,
+  AtSign,
 } from 'lucide-react';
-import { DISH_IMAGE_PRESETS } from '../data/menu';
 import {
   BOOTSTRAPPED_SUPER_ADMIN_EMAILS,
   getRestaurantLoginUrl,
   getRestaurantPublicUrl,
   isBootstrappedSuperAdmin,
   LIVE_APP_URL,
+  sanitizeUsername,
 } from '../firebase';
 import { formatMoney } from '../utils/format';
+import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
+import { DishImageUploadField } from './DishImageUploadField';
+import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { SalesReportPanel } from './SalesReportPanel';
 import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
 import type {
@@ -40,6 +44,7 @@ import type {
   OrderStatus,
   Restaurant,
   SpiceLevel,
+  StaffTitle,
   VenueMode,
 } from '../types/order';
 
@@ -56,9 +61,15 @@ interface SuperAdminViewProps {
     role: AuthRole;
     restaurantId?: string;
     displayName?: string;
+    staffTitle?: StaffTitle;
   }) => Promise<void>;
   onRemoveAdminEmailGrant: (email: string) => Promise<void>;
+  onUploadDishImage: (restaurantId: string, file: File) => Promise<string>;
   onAddDish: (restaurantId: string, input: AddDishInput) => Promise<Restaurant>;
+  onAddBulkDishes: (
+    restaurantId: string,
+    items: AddDishInput[]
+  ) => Promise<{ restaurant: Restaurant; addedCount: number }>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
   onPingCustomer: (orderId: string) => Promise<unknown>;
   onOpenRestaurantMenu: (restaurantId: string) => void;
@@ -74,7 +85,9 @@ export function SuperAdminView({
   onUpdateRestaurant,
   onAddAdminEmailGrant,
   onRemoveAdminEmailGrant,
+  onUploadDishImage,
   onAddDish,
+  onAddBulkDishes,
   onUpdateOrderStatus,
   onPingCustomer,
   onOpenRestaurantMenu,
@@ -98,6 +111,7 @@ export function SuperAdminView({
   const [rHygieneNote, setRHygieneNote] = useState('');
   const [rRestaurantEmail, setRRestaurantEmail] = useState('');
   const [rAdminEmail, setRAdminEmail] = useState('');
+  const [rUsername, setRUsername] = useState('');
   const [rCustomUrl, setRCustomUrl] = useState('');
   const [rMode, setRMode] = useState<VenueMode>('hybrid');
   const [rPrep, setRPrep] = useState('10');
@@ -111,6 +125,7 @@ export function SuperAdminView({
   const [grantEmail, setGrantEmail] = useState('');
   const [grantName, setGrantName] = useState('');
   const [grantRole, setGrantRole] = useState<AuthRole>('restro_admin');
+  const [grantStaffTitle, setGrantStaffTitle] = useState<StaffTitle>('Kitchen Chef');
   const [grantRestroId, setGrantRestroId] = useState<string>(restaurants[0]?.id ?? 'swad-41');
   const [grantBusy, setGrantBusy] = useState(false);
   const [grantNotice, setGrantNotice] = useState<string | null>(null);
@@ -134,7 +149,8 @@ export function SuperAdminView({
   const [dishSpice, setDishSpice] = useState<SpiceLevel>('Medium');
   const [dishIsVeg, setDishIsVeg] = useState(true);
   const [dishGhee, setDishGhee] = useState(false);
-  const [dishImage, setDishImage] = useState(DISH_IMAGE_PRESETS[5].url);
+  const [dishImageRef, setDishImageRef] = useState('');
+  const [dishImagePreview, setDishImagePreview] = useState('/assets/dishes/special.jpg');
   const [dishDesc, setDishDesc] = useState('');
   const [dishBusy, setDishBusy] = useState(false);
   const [dishFeedback, setDishFeedback] = useState<string | null>(null);
@@ -193,6 +209,7 @@ export function SuperAdminView({
     setRHygieneNote('');
     setRRestaurantEmail('');
     setRAdminEmail('');
+    setRUsername('');
     setRCustomUrl('');
     setRMode('hybrid');
     setRPrep('10');
@@ -214,7 +231,8 @@ export function SuperAdminView({
     setRHygieneNote(restro.kitchenHygieneNote);
     setRRestaurantEmail(restro.restaurantEmail ?? '');
     setRAdminEmail(restro.adminEmail ?? '');
-    setRCustomUrl(restro.customUrl ?? getRestaurantPublicUrl(undefined, restro.id));
+    setRUsername(restro.username ?? '');
+    setRCustomUrl(restro.customUrl ?? getRestaurantPublicUrl(undefined, restro.id, restro.username));
     setRMode(restro.venueMode);
     setRPrep(String(restro.estimatedPrepMinutes));
     setRIsActive(restro.isActive !== false);
@@ -233,6 +251,13 @@ export function SuperAdminView({
     }
   };
 
+  const previewCleanUsername = sanitizeUsername(rUsername);
+  const previewStorefrontUrl = getRestaurantPublicUrl(
+    rCustomUrl.trim() || LIVE_APP_URL,
+    editingRestroId || 'new-outlet',
+    previewCleanUsername || undefined
+  );
+
   const handleSaveRestaurant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rName.trim()) return;
@@ -240,6 +265,15 @@ export function SuperAdminView({
     setRNotice(null);
     setRError(null);
     try {
+      const cleanedUsername = rUsername.trim();
+      const computedCustomUrl = cleanedUsername
+        ? getRestaurantPublicUrl(
+            rCustomUrl.trim() || LIVE_APP_URL,
+            editingRestroId || 'outlet',
+            sanitizeUsername(cleanedUsername) || undefined
+          )
+        : rCustomUrl.trim();
+
       if (editingRestroId) {
         const updated = await onUpdateRestaurant(editingRestroId, {
           name: rName.trim(),
@@ -256,13 +290,14 @@ export function SuperAdminView({
           kitchenHygieneNote: rHygieneNote.trim() || 'Open Hygienic Kitchen · Prepared Fresh on Order',
           restaurantEmail: rRestaurantEmail.trim(),
           adminEmail: rAdminEmail.trim(),
-          customUrl: rCustomUrl.trim(),
+          username: cleanedUsername,
+          customUrl: computedCustomUrl,
           isActive: rIsActive,
         });
         setShowAddRestro(false);
         resetRestaurantForm();
         setRNotice(
-          `Saved changes for "${updated.name}" (emails, URL & kitchen profile synced live).`
+          `Saved changes for "${updated.name}" (username URL, emails & kitchen profile synced live).`
         );
       } else {
         const created = await onCreateRestaurant({
@@ -278,7 +313,8 @@ export function SuperAdminView({
           kitchenHygieneNote: rHygieneNote.trim() || undefined,
           restaurantEmail: rRestaurantEmail.trim() || undefined,
           adminEmail: rAdminEmail.trim() || undefined,
-          customUrl: rCustomUrl.trim() || undefined,
+          username: cleanedUsername || undefined,
+          customUrl: computedCustomUrl || undefined,
           venueMode: rMode,
           estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
         });
@@ -286,7 +322,7 @@ export function SuperAdminView({
         resetRestaurantForm();
         setTargetRestroId(created.id);
         setRNotice(
-          `Onboarded "${created.name}" live${created.adminEmail ? ` with admin login ${created.adminEmail}` : ''}.`
+          `Onboarded "${created.name}" live${created.username ? ` at /${created.username}` : ''}${created.adminEmail ? ` with admin login ${created.adminEmail}` : ''}.`
         );
       }
       window.setTimeout(() => setRNotice(null), 5000);
@@ -309,10 +345,11 @@ export function SuperAdminView({
         role: grantRole,
         restaurantId: grantRole === 'restro_admin' ? grantRestroId : undefined,
         displayName: grantName.trim() || undefined,
+        staffTitle: grantRole === 'restro_admin' ? grantStaffTitle : undefined,
       });
       setGrantNotice(
         `Authorized ${grantEmail.trim().toLowerCase()} as ${
-          grantRole === 'super_admin' ? 'Super Admin' : 'Restaurant Admin'
+          grantRole === 'super_admin' ? 'Super Admin' : `${grantStaffTitle} (Restaurant Admin)`
         }.`
       );
       setGrantEmail('');
@@ -323,6 +360,14 @@ export function SuperAdminView({
     } finally {
       setGrantBusy(false);
     }
+  };
+
+  const handleSuperDishPhotoUpload = async (file: File) => {
+    const imageRef = await onUploadDishImage(targetRestroId, file);
+    const previewDataUrl = URL.createObjectURL(file);
+    setDishImageRef(imageRef);
+    setDishImagePreview(previewDataUrl);
+    return { imageRef, previewDataUrl };
   };
 
   const handlePublishDish = async (e: React.FormEvent) => {
@@ -342,7 +387,7 @@ export function SuperAdminView({
         prepMinutes: Math.max(1, Math.round(Number(dishPrep) || 10)),
         spiceLevel: dishSpice,
         isVeg: dishIsVeg,
-        image: dishImage,
+        image: dishImageRef || '/assets/dishes/special.jpg',
         includeDesiGheeOption: dishGhee,
       });
       const targetName = restaurants.find((r) => r.id === targetRestroId)?.name ?? 'Restaurant';
@@ -351,6 +396,8 @@ export function SuperAdminView({
       setDishPrice('');
       setDishCost('');
       setDishDesc('');
+      setDishImageRef('');
+      setDishImagePreview('/assets/dishes/special.jpg');
       window.setTimeout(() => setDishFeedback(null), 3500);
     } finally {
       setDishBusy(false);
@@ -524,13 +571,50 @@ export function SuperAdminView({
                 </div>
               )}
 
-              {/* Primary Access, Emails & Restaurant URL Section */}
+              {/* Primary Access, Username URL & Emails Section */}
               <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0] space-y-3">
                 <p className="text-xs font-semibold text-[#141413] flex items-center gap-1.5">
                   <Mail className="w-3.5 h-3.5 text-[#166534]" />
-                  Emails &amp; Restaurant Portal URL
+                  Username URL, Emails &amp; Restaurant Portal Link
                 </p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#575752] mb-1">
+                      Restaurant Username (URL Handle)
+                    </label>
+                    <div className="relative">
+                      <AtSign className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={rUsername}
+                        onChange={(e) =>
+                          setRUsername(
+                            e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40)
+                          )
+                        }
+                        placeholder="e.g. swad41nangloi"
+                        className="w-full min-h-[42px] pl-8 pr-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#6B6B65]">
+                      Creates clean path <span className="font-mono">/{previewCleanUsername || 'your-username'}</span> on your domain.
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#575752] mb-1">
+                      Base Domain / Storefront URL
+                    </label>
+                    <input
+                      type="text"
+                      value={rCustomUrl}
+                      onChange={(e) => setRCustomUrl(e.target.value)}
+                      placeholder="https://resto-public-chi.vercel.app"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
+                    />
+                    <p className="mt-1 text-[11px] text-[#166534] font-mono truncate" title={previewStorefrontUrl}>
+                      Live URL: {previewStorefrontUrl}
+                    </p>
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-[#575752] mb-1">
                       Restaurant Contact Email
@@ -545,7 +629,7 @@ export function SuperAdminView({
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Restaurant Admin Login Email
+                      Primary Restaurant Admin Email
                     </label>
                     <input
                       type="email"
@@ -555,22 +639,7 @@ export function SuperAdminView({
                       className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm"
                     />
                     <p className="mt-1 text-[11px] text-[#6B6B65]">
-                      Authorized to log in via Password or Email OTP.
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Restaurant URL
-                    </label>
-                    <input
-                      type="url"
-                      value={rCustomUrl}
-                      onChange={(e) => setRCustomUrl(e.target.value)}
-                      placeholder={`${LIVE_APP_URL}/?restaurant=my-outlet`}
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
-                    />
-                    <p className="mt-1 text-[11px] text-[#6B6B65]">
-                      Base URL for QR stickers &amp; restaurant partner login link.
+                      Add more chefs/staff anytime in Admin Emails or the Restro Admin Team tab.
                     </p>
                   </div>
                 </div>
@@ -769,8 +838,11 @@ export function SuperAdminView({
               const rOpsCost = restro.expenses.reduce((s, e) => s + e.amount, 0);
               const rProfit = rRevenue - rFoodCost - rOpsCost;
               const activeKitchen = rOrders.filter((o) => o.status !== 'completed').length;
-              const publicUrl = getRestaurantPublicUrl(restro.customUrl, restro.id);
-              const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id);
+              const publicUrl = getRestaurantPublicUrl(restro.customUrl, restro.id, restro.username);
+              const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id, restro.username);
+              const teamCount = adminEmailGrants.filter(
+                (g) => g.role === 'restro_admin' && g.restaurantId === restro.id
+              ).length;
 
               return (
                 <article
@@ -786,13 +858,26 @@ export function SuperAdminView({
                             : 'Dine-In Tables + Takeaway'}
                           <span aria-hidden="true"> · </span>
                           {restro.menu.length} dishes
+                          {teamCount > 0 && (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              {teamCount} staff {teamCount === 1 ? 'login' : 'logins'}
+                            </>
+                          )}
                           {!restro.isActive && (
                             <span className="ml-2 text-[#B91C1C] font-semibold">· Paused</span>
                           )}
                         </p>
-                        <h3 className="mt-1 font-display text-2xl font-semibold text-[#141413]">
-                          {restro.name}
-                        </h3>
+                        <div className="mt-1 flex items-center gap-2 flex-wrap">
+                          <h3 className="font-display text-2xl font-semibold text-[#141413]">
+                            {restro.name}
+                          </h3>
+                          {restro.username && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#166534]/10 text-[#166534] font-mono text-[11px] font-semibold">
+                              /{restro.username}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="font-mono tabular-nums text-xs font-semibold text-[#B45309]">
@@ -981,7 +1066,7 @@ export function SuperAdminView({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#575752] mb-1">Role</label>
                   <select
@@ -989,28 +1074,46 @@ export function SuperAdminView({
                     onChange={(e) => setGrantRole(e.target.value as AuthRole)}
                     className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
                   >
-                    <option value="restro_admin">Restaurant Admin</option>
+                    <option value="restro_admin">Restaurant Admin / Chef</option>
                     <option value="super_admin">Super Admin</option>
                   </select>
                 </div>
 
                 {grantRole === 'restro_admin' && (
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Assigned Restaurant
-                    </label>
-                    <select
-                      value={grantRestroId}
-                      onChange={(e) => setGrantRestroId(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
-                    >
-                      {restaurants.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-[#575752] mb-1">
+                        Kitchen Staff Title
+                      </label>
+                      <select
+                        value={grantStaffTitle}
+                        onChange={(e) => setGrantStaffTitle(e.target.value as StaffTitle)}
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
+                      >
+                        <option value="Kitchen Chef">Kitchen Chef</option>
+                        <option value="Head Chef">Head Chef</option>
+                        <option value="Manager">Manager</option>
+                        <option value="Owner">Owner</option>
+                        <option value="Cashier">Cashier</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-medium text-[#575752] mb-1">
+                        Assigned Restaurant
+                      </label>
+                      <select
+                        value={grantRestroId}
+                        onChange={(e) => setGrantRestroId(e.target.value)}
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
+                      >
+                        {restaurants.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
                 )}
               </div>
             </div>
@@ -1102,7 +1205,7 @@ export function SuperAdminView({
                         {grant.displayName} ·{' '}
                         {grant.role === 'super_admin'
                           ? 'Super Admin (All Outlets)'
-                          : `Restaurant Admin (${restro?.name ?? grant.restaurantId ?? 'Assigned'})`}
+                          : `${grant.staffTitle || 'Restaurant Admin'} · ${restro?.name ?? grant.restaurantId ?? 'Assigned'}`}
                       </p>
                     </div>
                     <button
@@ -1345,9 +1448,21 @@ export function SuperAdminView({
         </div>
       )}
 
-      {/* ── SUB-TAB 3: MULTI-RESTAURANT DISH PUBLISHER ─────────────────── */}
+      {/* ── SUB-TAB 3: MULTI-RESTAURANT DISH PUBLISHER & PAMPHLET SCANNER ── */}
       {subTab === 'dish_publisher' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-6">
+          {selectedTargetRestaurant && (
+            <MenuPamphletScanner
+              restaurantName={selectedTargetRestaurant.name}
+              existingCategories={Array.from(
+                new Set(selectedTargetRestaurant.menu.map((m) => m.category).filter(Boolean))
+              )}
+              onImportDishes={(items) => onAddBulkDishes(selectedTargetRestaurant.id, items)}
+              tone="light"
+            />
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handlePublishDish}
             className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
@@ -1390,17 +1505,16 @@ export function SuperAdminView({
                   className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">Category</label>
-                <input
-                  type="text"
-                  required
-                  value={dishCategory}
-                  onChange={(e) => setDishCategory(e.target.value)}
-                  placeholder="e.g. Street Plates"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                />
-              </div>
+              <CategorySelectField
+                value={dishCategory}
+                onChange={setDishCategory}
+                existingCategories={Array.from(
+                  new Set(
+                    (selectedTargetRestaurant?.menu ?? []).map((m) => m.category).filter(Boolean)
+                  )
+                )}
+                tone="light"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1485,33 +1599,26 @@ export function SuperAdminView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">Dish Image</label>
-                <select
-                  value={dishImage}
-                  onChange={(e) => setDishImage(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium"
-                >
-                  {DISH_IMAGE_PRESETS.map((p) => (
-                    <option key={p.url} value={p.url}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">
-                  Description
-                </label>
-                <input
-                  type="text"
-                  value={dishDesc}
-                  onChange={(e) => setDishDesc(e.target.value)}
-                  placeholder="Short description..."
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
-                />
-              </div>
+            <DishImageUploadField
+              previewUrl={dishImagePreview}
+              hasCustomImage={Boolean(dishImageRef)}
+              onUploadFile={handleSuperDishPhotoUpload}
+              onClear={() => {
+                setDishImageRef('');
+                setDishImagePreview('/assets/dishes/special.jpg');
+              }}
+              tone="light"
+            />
+
+            <div>
+              <label className="block text-xs font-medium text-[#575752] mb-1">Description</label>
+              <input
+                type="text"
+                value={dishDesc}
+                onChange={(e) => setDishDesc(e.target.value)}
+                placeholder="Short description..."
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
+              />
             </div>
 
             <label className="flex items-center gap-2.5 text-xs text-[#141413] cursor-pointer">
@@ -1549,7 +1656,8 @@ export function SuperAdminView({
 
             {!selectedTargetRestaurant || selectedTargetRestaurant.menu.length === 0 ? (
               <p className="text-xs text-[#6B6B65] py-8 text-center">
-                No dishes yet in this restaurant. Use the form on the left to add dishes immediately.
+                No dishes yet in this restaurant. Use the pamphlet scanner above or the form on the
+                left to add dishes immediately.
               </p>
             ) : (
               <div className="divide-y divide-[#ECECE7] max-h-[520px] overflow-y-auto pr-1">
@@ -1559,6 +1667,11 @@ export function SuperAdminView({
                     className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={item.image || '/assets/dishes/special.jpg'}
+                        alt={item.name}
+                        className="h-9 w-9 rounded-lg object-cover border border-[#E5E5E0] shrink-0"
+                      />
                       <DietIcon isVeg={item.isVeg} />
                       <div className="min-w-0">
                         <p className="font-semibold text-[#141413] truncate">{item.name}</p>
@@ -1575,6 +1688,7 @@ export function SuperAdminView({
                 ))}
               </div>
             )}
+          </div>
           </div>
         </div>
       )}

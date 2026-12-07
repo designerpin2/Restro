@@ -18,6 +18,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -32,12 +33,14 @@ import {
   auth,
   db,
   FIREBASE_API_KEY,
+  getRestaurantPublicUrl,
   googleProvider,
   handleFirestoreError,
   isBootstrappedSuperAdmin,
   LIVE_APP_URL,
   OperationType,
   sanitizeHttpUrl,
+  sanitizeUsername,
 } from '../firebase';
 import { buildPlateSizeModifier, buildStandardModifiers } from '../data/menu';
 import { createSeedPlatformState } from '../data/seedData';
@@ -58,6 +61,7 @@ import type {
   PlateSizePricing,
   Restaurant,
   SpiceLevel,
+  StaffTitle,
   VenueMode,
 } from '../types/order';
 
@@ -101,6 +105,7 @@ export interface CreateRestaurantInput {
   estimatedPrepMinutes?: number;
   restaurantEmail?: string;
   adminEmail?: string;
+  username?: string;
   customUrl?: string;
 }
 
@@ -210,9 +215,34 @@ function computeEstimatedMinutes(items: CartItem[], fallback: number): number {
 
 function sanitizeImageUrl(raw: unknown): string {
   const str = String(raw ?? '').trim();
+  if (str.startsWith('dishMedia:')) return str.slice(0, 120);
   if (str.startsWith('/assets/') || str.startsWith('/src/assets/')) return str;
   if (str.startsWith('https://')) return str;
   return '/assets/dishes/special.jpg';
+}
+
+const MAX_DISH_IMAGE_BYTES = 500 * 1024; // 500 KB strict cap
+const ALLOWED_DISH_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not read image file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function normalizeEmail(raw?: string): string {
@@ -246,6 +276,10 @@ function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<
   if (r.headOfChefName && r.headOfChefName.trim()) {
     payload.headOfChefName = r.headOfChefName.trim().slice(0, 100);
   }
+  const safeUsername = sanitizeUsername(r.username);
+  if (safeUsername) {
+    payload.username = safeUsername;
+  }
   const safeCustomUrl = sanitizeHttpUrl(r.customUrl);
   if (safeCustomUrl) {
     payload.customUrl = safeCustomUrl.slice(0, 240);
@@ -267,6 +301,10 @@ export function useLiveOrders(options?: {
     Record<string, { restaurantEmail?: string; adminEmail?: string }>
   >({});
   const [adminEmailGrants, setAdminEmailGrants] = useState<AdminEmailGrant[]>([]);
+  const [dishMediaByRestro, setDishMediaByRestro] = useState<
+    Record<string, Record<string, string>>
+  >({});
+  const loadedDishMediaRestrosRef = useRef<Set<string>>(new Set());
   const [expensesByRestaurant, setExpensesByRestaurant] = useState<Record<string, DailyExpense[]>>({});
   const [rawOrders, setRawOrders] = useState<Order[]>([]);
   const [orderContactsMap, setOrderContactsMap] = useState<Record<string, string>>({});
@@ -322,7 +360,7 @@ export function useLiveOrders(options?: {
   const knownPingCountsRef = useRef<Map<string, number>>(new Map());
   const seededCloudRef = useRef(false);
 
-  // Combine cloud restaurants + admin-only isolated private email settings + admin expenses
+  // Combine cloud restaurants + resolved dishMedia photos + admin-only private settings + expenses
   const restaurants = useMemo<Restaurant[]>(() => {
     const base =
       cloudRestaurants && cloudRestaurants.length > 0
@@ -330,14 +368,33 @@ export function useLiveOrders(options?: {
         : initialSeed.restaurants;
     return base.map((r) => {
       const priv = privateSettingsByRestro[r.id];
+      const mediaMap = dishMediaByRestro[r.id];
+      const resolvedMenu = r.menu.map((item) => {
+        if (item.image && item.image.startsWith('dishMedia:')) {
+          const mediaId = item.image.slice('dishMedia:'.length);
+          const resolvedDataUrl = mediaMap?.[mediaId];
+          return {
+            ...item,
+            image: resolvedDataUrl || '/assets/dishes/special.jpg',
+          };
+        }
+        return item;
+      });
       return {
         ...r,
+        menu: resolvedMenu,
         restaurantEmail: priv?.restaurantEmail ?? r.restaurantEmail,
         adminEmail: priv?.adminEmail ?? r.adminEmail,
         expenses: expensesByRestaurant[r.id] ?? r.expenses ?? [],
       };
     });
-  }, [cloudRestaurants, privateSettingsByRestro, expensesByRestaurant, initialSeed.restaurants]);
+  }, [
+    cloudRestaurants,
+    dishMediaByRestro,
+    privateSettingsByRestro,
+    expensesByRestaurant,
+    initialSeed.restaurants,
+  ]);
 
   const restaurantsRef = useRef(restaurants);
   restaurantsRef.current = restaurants;
@@ -603,6 +660,7 @@ export function useLiveOrders(options?: {
             chefName: String(d.chefName || 'Head Chef'),
             chefSpecialty: String(d.chefSpecialty || ''),
             kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
+            username: typeof d.username === 'string' && d.username ? d.username : undefined,
             customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
             isActive: d.isActive !== false,
             createdAt: toIsoString(d.createdAt),
@@ -622,6 +680,66 @@ export function useLiveOrders(options?: {
     );
     return unsub;
   }, [isSuperAdminActive]);
+
+  // 2b. Load uploaded dish photos (/restaurants/{id}/dishMedia) once per restaurant that references dishMedia:
+  const mediaNeededKey = useMemo(() => {
+    const source = cloudRestaurants ?? [];
+    return source
+      .filter((r) => r.menu.some((m) => m.image && m.image.startsWith('dishMedia:')))
+      .map((r) => `${r.id}:${r.menu.filter((m) => m.image?.startsWith('dishMedia:')).length}`)
+      .join('|');
+  }, [cloudRestaurants]);
+
+  useEffect(() => {
+    const source = cloudRestaurants ?? [];
+    const restrosWithMedia = source.filter((r) =>
+      r.menu.some((m) => m.image && m.image.startsWith('dishMedia:'))
+    );
+    if (restrosWithMedia.length === 0) return;
+
+    let cancelled = false;
+    const loadMissing = async () => {
+      for (const restro of restrosWithMedia) {
+        const neededIds = restro.menu
+          .filter((m) => m.image?.startsWith('dishMedia:'))
+          .map((m) => m.image.slice('dishMedia:'.length));
+        const existingMap = dishMediaByRestro[restro.id] ?? {};
+        const missingSome = neededIds.some((id) => !existingMap[id]);
+        if (!missingSome && loadedDishMediaRestrosRef.current.has(restro.id)) {
+          continue;
+        }
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, 'restaurants', restro.id, 'dishMedia'),
+              where('restaurantId', '==', restro.id),
+              limit(120)
+            )
+          );
+          if (cancelled) return;
+          const nextMap: Record<string, string> = {};
+          snap.docs.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (typeof d.dataUrl === 'string' && d.dataUrl.startsWith('data:image/')) {
+              nextMap[docSnap.id] = d.dataUrl;
+            }
+          });
+          loadedDishMediaRestrosRef.current.add(restro.id);
+          setDishMediaByRestro((prev) => ({
+            ...prev,
+            [restro.id]: { ...(prev[restro.id] ?? {}), ...nextMap },
+          }));
+        } catch (err) {
+          console.warn('Could not load dish media for', restro.id, err);
+        }
+      }
+    };
+    void loadMissing();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaNeededKey]);
 
   // 3. One-time cloud seeding of initial outlets when bootstrapped owner signs in and /restaurants is empty
   useEffect(() => {
@@ -867,13 +985,27 @@ export function useLiveOrders(options?: {
     };
   }, [authReady, adminUid, adminRole, adminRestaurantId, restaurantIdsKey]);
 
-  // 8. Super Admin email grants listener (/adminEmails)
+  // 8. Admin email grants listener (/adminEmails) — Super Admin sees all; Restro Admin sees own restaurant's team
   useEffect(() => {
-    if (!authReady || !adminUid || adminRole !== 'super_admin') {
+    if (!authReady || !adminUid || !adminRole) {
       setAdminEmailGrants([]);
       return;
     }
-    const q = query(collection(db, 'adminEmails'), limit(100));
+    const q =
+      adminRole === 'super_admin'
+        ? query(collection(db, 'adminEmails'), limit(150))
+        : adminRestaurantId
+          ? query(
+              collection(db, 'adminEmails'),
+              where('restaurantId', '==', adminRestaurantId),
+              where('role', '==', 'restro_admin'),
+              limit(50)
+            )
+          : null;
+    if (!q) {
+      setAdminEmailGrants([]);
+      return;
+    }
     const unsub = onSnapshot(
       q,
       (snapshot) => {
@@ -884,6 +1016,7 @@ export function useLiveOrders(options?: {
             role: d.role === 'super_admin' ? 'super_admin' : 'restro_admin',
             restaurantId: typeof d.restaurantId === 'string' ? d.restaurantId : undefined,
             displayName: String(d.displayName || d.email || docSnap.id),
+            staffTitle: typeof d.staffTitle === 'string' ? (d.staffTitle as StaffTitle) : undefined,
             createdAt: toIsoString(d.createdAt),
             updatedAt: toIsoString(d.updatedAt),
           };
@@ -895,18 +1028,42 @@ export function useLiveOrders(options?: {
       }
     );
     return unsub;
-  }, [authReady, adminUid, adminRole]);
+  }, [authReady, adminUid, adminRole, adminRestaurantId]);
 
-  // Helper: ensure a seeded restaurant exists in Firestore before updating it
+  // Helper: ensure a seeded restaurant exists in Firestore before updating it (returns raw unresolved menu)
   const ensureRestaurantPersisted = useCallback(async (restaurantId: string): Promise<Restaurant> => {
     const ref = doc(db, 'restaurants', restaurantId);
     const snap = await getDoc(ref);
     if (snap.exists()) {
-      const existing = restaurantsRef.current.find((r) => r.id === restaurantId);
-      if (existing) return existing;
+      const rawExisting = cloudRestaurantsRef.current?.find((r) => r.id === restaurantId);
+      if (rawExisting) return rawExisting;
+      const d = snap.data();
+      return {
+        id: String(d.id || snap.id),
+        name: String(d.name || 'Restaurant'),
+        subtitle: String(d.subtitle || ''),
+        venueMode: d.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+        currencySymbol: String(d.currencySymbol || '₹'),
+        taxRate: Number(d.taxRate) || 0,
+        estimatedPrepMinutes: Number(d.estimatedPrepMinutes) || 10,
+        address: String(d.address || ''),
+        phoneNumbers: Array.isArray(d.phoneNumbers) ? d.phoneNumbers.map(String) : [],
+        ownerName: String(d.ownerName || 'Outlet Owner'),
+        ownerPhone: String(d.ownerPhone || '—'),
+        headOfChefName: typeof d.headOfChefName === 'string' ? d.headOfChefName : undefined,
+        chefName: String(d.chefName || 'Head Chef'),
+        chefSpecialty: String(d.chefSpecialty || ''),
+        kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
+        username: typeof d.username === 'string' && d.username ? d.username : undefined,
+        customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
+        isActive: d.isActive !== false,
+        createdAt: toIsoString(d.createdAt),
+        menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
+        expenses: [],
+      };
     }
     const localTarget =
-      restaurantsRef.current.find((r) => r.id === restaurantId) ??
+      cloudRestaurantsRef.current?.find((r) => r.id === restaurantId) ??
       initialSeed.restaurants.find((r) => r.id === restaurantId);
     if (!localTarget) {
       throw new Error('Restaurant not found.');
@@ -1243,65 +1400,106 @@ export function useLiveOrders(options?: {
       role: AuthRole;
       restaurantId?: string;
       displayName?: string;
+      staffTitle?: StaffTitle;
     }) => {
-      if (authSessionRef.current?.role !== 'super_admin') {
-        throw new Error('Super Admin access required.');
+      const session = authSessionRef.current;
+      if (!session) {
+        throw new Error('Admin sign-in required.');
       }
+      const isSuper = session.role === 'super_admin';
+      const effectiveRole: AuthRole = isSuper ? input.role : 'restro_admin';
+      const effectiveRestroId = isSuper ? input.restaurantId : session.restaurantId;
+
+      if (effectiveRole === 'restro_admin' && !effectiveRestroId) {
+        throw new Error('Please choose a restaurant outlet for this staff account.');
+      }
+
       const email = normalizeEmail(input.email);
       if (!isValidEmail(email)) {
         throw new Error('Please enter a valid email address.');
       }
-      if (isBootstrappedSuperAdmin(email) && input.role === 'super_admin') {
-        return;
+      if (isBootstrappedSuperAdmin(email)) {
+        if (effectiveRole === 'super_admin') return;
+        throw new Error('Platform owner emails are already authorized as Super Admins.');
       }
 
-      if (input.role === 'restro_admin' && input.restaurantId) {
-        await ensureRestaurantPersisted(input.restaurantId);
+      if (effectiveRole === 'restro_admin' && effectiveRestroId) {
+        await ensureRestaurantPersisted(effectiveRestroId);
       }
 
       const grantRef = doc(db, 'adminEmails', email);
-      const existing = await getDoc(grantRef);
-      const displayName = (input.displayName?.trim() || email.split('@')[0] || 'Admin').slice(0, 100);
-      const payload: Record<string, unknown> = {
-        email,
-        role: input.role,
-        displayName,
-        updatedAt: serverTimestamp(),
-      };
-      if (input.role === 'restro_admin' && input.restaurantId) {
-        payload.restaurantId = input.restaurantId;
-      }
+      const displayName = (input.displayName?.trim() || email.split('@')[0] || 'Kitchen Staff').slice(
+        0,
+        100
+      );
+      const validTitles: StaffTitle[] = [
+        'Owner',
+        'Manager',
+        'Head Chef',
+        'Kitchen Chef',
+        'Cashier',
+      ];
+      const staffTitle: StaffTitle | undefined =
+        effectiveRole === 'restro_admin'
+          ? input.staffTitle && validTitles.includes(input.staffTitle)
+            ? input.staffTitle
+            : 'Kitchen Chef'
+          : undefined;
 
       try {
-        if (existing.exists()) {
-          await updateDoc(grantRef, {
-            role: input.role,
-            displayName,
-            restaurantId:
-              input.role === 'restro_admin' && input.restaurantId
-                ? input.restaurantId
-                : deleteField(),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(grantRef, {
-            ...payload,
-            createdAt: serverTimestamp(),
-          });
+        // Note: Restro Admin can only read grants for their own restaurant, so wrap getDoc cleanly
+        let existsAlready = false;
+        try {
+          const existing = await getDoc(grantRef);
+          existsAlready = existing.exists();
+        } catch {
+          existsAlready = false;
         }
 
-        // Keep restaurant private settings card in sync when assigning a Restaurant Admin email
-        if (input.role === 'restro_admin' && input.restaurantId) {
-          const privRef = doc(db, 'restaurants', input.restaurantId, 'private', 'settings');
+        if (existsAlready) {
+          const updateData: Record<string, unknown> = {
+            role: effectiveRole,
+            displayName,
+            restaurantId:
+              effectiveRole === 'restro_admin' && effectiveRestroId
+                ? effectiveRestroId
+                : deleteField(),
+            staffTitle: staffTitle ?? deleteField(),
+            updatedAt: serverTimestamp(),
+          };
+          await updateDoc(grantRef, updateData);
+        } else {
+          const createData: Record<string, unknown> = {
+            email,
+            role: effectiveRole,
+            displayName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (effectiveRole === 'restro_admin' && effectiveRestroId) {
+            createData.restaurantId = effectiveRestroId;
+          }
+          if (staffTitle) {
+            createData.staffTitle = staffTitle;
+          }
+          await setDoc(grantRef, createData);
+        }
+
+        // Only Super Admin updates /restaurants/{id}/private/settings (rules restrict private/settings writes to Super Admin)
+        if (isSuper && effectiveRole === 'restro_admin' && effectiveRestroId) {
+          const privRef = doc(db, 'restaurants', effectiveRestroId, 'private', 'settings');
           const privSnap = await getDoc(privRef);
           if (privSnap.exists()) {
-            await updateDoc(privRef, {
-              adminEmail: email,
-              updatedAt: serverTimestamp(),
-            });
+            const currentAdminEmail = normalizeEmail(privSnap.data().adminEmail as string | undefined);
+            if (!currentAdminEmail) {
+              await updateDoc(privRef, {
+                adminEmail: email,
+                updatedAt: serverTimestamp(),
+              });
+            }
           } else {
             await setDoc(privRef, {
-              restaurantId: input.restaurantId,
+              restaurantId: effectiveRestroId,
               restaurantEmail: '',
               adminEmail: email,
               updatedAt: serverTimestamp(),
@@ -1316,25 +1514,43 @@ export function useLiveOrders(options?: {
   );
 
   const removeAdminEmailGrant = useCallback(async (emailInput: string) => {
-    if (authSessionRef.current?.role !== 'super_admin') {
-      throw new Error('Super Admin access required.');
+    const session = authSessionRef.current;
+    if (!session) {
+      throw new Error('Admin sign-in required.');
     }
+    const isSuper = session.role === 'super_admin';
     const email = normalizeEmail(emailInput);
     if (!isValidEmail(email)) return;
     if (isBootstrappedSuperAdmin(email)) {
       throw new Error('Protected platform owner emails cannot be removed.');
     }
+    if (!isSuper && normalizeEmail(session.email) === email) {
+      throw new Error('You cannot remove your own currently signed-in account.');
+    }
+
     try {
       const grantRef = doc(db, 'adminEmails', email);
       const grantSnap = await getDoc(grantRef);
+      if (!grantSnap.exists()) return;
+      const grantData = grantSnap.data();
+
+      if (!isSuper) {
+        if (
+          grantData.role !== 'restro_admin' ||
+          grantData.restaurantId !== session.restaurantId
+        ) {
+          throw new Error('You can only remove team members from your own restaurant.');
+        }
+      }
+
       const assignedRestroId =
-        grantSnap.exists() && grantSnap.data().role === 'restro_admin'
-          ? (grantSnap.data().restaurantId as string | undefined)
+        grantData.role === 'restro_admin'
+          ? (grantData.restaurantId as string | undefined)
           : undefined;
 
       await deleteDoc(grantRef);
 
-      if (assignedRestroId) {
+      if (isSuper && assignedRestroId) {
         const privRef = doc(db, 'restaurants', assignedRestroId, 'private', 'settings');
         const privSnap = await getDoc(privRef);
         if (
@@ -1348,6 +1564,9 @@ export function useLiveOrders(options?: {
         }
       }
     } catch (error) {
+      if (error instanceof Error && error.message.includes('own restaurant')) {
+        throw error;
+      }
       handleFirestoreError(error, OperationType.DELETE, `adminEmails/${email}`);
     }
   }, []);
@@ -1640,8 +1859,23 @@ export function useLiveOrders(options?: {
         throw new Error('Please enter a valid Restaurant Admin Email address.');
       }
 
-      const customUrl =
-        sanitizeHttpUrl(input.customUrl) || `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(id)}`;
+      const rawUsername = input.username?.trim();
+      const username = rawUsername ? sanitizeUsername(rawUsername) : undefined;
+      if (rawUsername && !username) {
+        throw new Error(
+          'Username must be 2–40 lowercase letters, numbers, hyphens, or underscores (e.g. swad41nangloi) and cannot be a reserved route.'
+        );
+      }
+      if (username) {
+        const duplicate = restaurantsRef.current.find(
+          (r) => r.username?.toLowerCase() === username
+        );
+        if (duplicate) {
+          throw new Error(`Username "@${username}" is already assigned to ${duplicate.name}.`);
+        }
+      }
+
+      const customUrl = getRestaurantPublicUrl(input.customUrl, id, username);
 
       const created: Restaurant = {
         id,
@@ -1665,6 +1899,7 @@ export function useLiveOrders(options?: {
         kitchenHygieneNote:
           input.kitchenHygieneNote?.trim().slice(0, 180) ||
           'Open Hygienic Kitchen · Prepared Fresh on Order',
+        username,
         customUrl,
         restaurantEmail: restaurantEmail || undefined,
         adminEmail: adminEmail || undefined,
@@ -1729,17 +1964,43 @@ export function useLiveOrders(options?: {
         'kitchenHygieneNote',
         'menu',
       ];
-      const superOnlyKeys: (keyof Restaurant)[] = ['currencySymbol', 'customUrl', 'isActive'];
+      const superOnlyKeys: (keyof Restaurant)[] = [
+        'currencySymbol',
+        'username',
+        'customUrl',
+        'isActive',
+      ];
       const allowedKeys = isSuper ? [...baseAllowedKeys, ...superOnlyKeys] : baseAllowedKeys;
 
       for (const key of allowedKeys) {
         if (key in patch && patch[key] !== undefined) {
-          if (key === 'customUrl') {
+          if (key === 'username') {
+            const rawUsername = String(patch.username ?? '').trim();
+            if (rawUsername) {
+              const safeUser = sanitizeUsername(rawUsername);
+              if (!safeUser) {
+                throw new Error(
+                  'Username must be 2–40 lowercase letters, numbers, hyphens, or underscores (e.g. swad41nangloi).'
+                );
+              }
+              const duplicate = restaurantsRef.current.find(
+                (r) => r.id !== restaurantId && r.username?.toLowerCase() === safeUser
+              );
+              if (duplicate) {
+                throw new Error(`Username "@${safeUser}" is already used by ${duplicate.name}.`);
+              }
+              updatePayload.username = safeUser;
+              updated.username = safeUser;
+            } else {
+              updatePayload.username = '';
+              updated.username = undefined;
+            }
+          } else if (key === 'customUrl') {
             const rawUrl = String(patch.customUrl ?? '').trim();
             if (rawUrl) {
               const safe = sanitizeHttpUrl(rawUrl);
               if (!safe) {
-                throw new Error('Restaurant URL must start with https:// or http://');
+                throw new Error('Restaurant URL must be a valid domain or https:// link.');
               }
               updatePayload.customUrl = safe.slice(0, 240);
               updated.customUrl = safe.slice(0, 240);
@@ -1813,6 +2074,55 @@ export function useLiveOrders(options?: {
     [ensureRestaurantPersisted, syncRestaurantAdminGrant]
   );
 
+  const uploadDishImage = useCallback(
+    async (restaurantId: string, file: File): Promise<string> => {
+      if (!authSessionRef.current) {
+        throw new Error('Please sign in to upload dish photos.');
+      }
+      if (!ALLOWED_DISH_IMAGE_TYPES.has(file.type.toLowerCase())) {
+        throw new Error('Please upload a JPG, PNG, WebP, or GIF image file.');
+      }
+      if (file.size > MAX_DISH_IMAGE_BYTES) {
+        throw new Error(
+          `Image is ${(file.size / 1024).toFixed(0)} KB. Please upload an image up to 500 KB.`
+        );
+      }
+
+      const dataUrl = await readFileAsDataUrl(file);
+      if (!dataUrl.startsWith('data:image/') || dataUrl.length > 740_000) {
+        throw new Error('Encoded image exceeds the 500 KB storage limit. Please choose a smaller image.');
+      }
+
+      await ensureRestaurantPersisted(restaurantId);
+      const mediaId = `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const path = `restaurants/${restaurantId}/dishMedia/${mediaId}`;
+
+      try {
+        await setDoc(doc(db, 'restaurants', restaurantId, 'dishMedia', mediaId), {
+          id: mediaId,
+          restaurantId,
+          mimeType: file.type.toLowerCase(),
+          byteSize: file.size,
+          dataUrl,
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+
+      setDishMediaByRestro((prev) => ({
+        ...prev,
+        [restaurantId]: {
+          ...(prev[restaurantId] ?? {}),
+          [mediaId]: dataUrl,
+        },
+      }));
+
+      return `dishMedia:${mediaId}`;
+    },
+    [ensureRestaurantPersisted]
+  );
+
   const addDish = useCallback(
     async (restaurantId: string, input: AddDishInput): Promise<Restaurant> => {
       if (!authSessionRef.current) {
@@ -1857,6 +2167,71 @@ export function useLiveOrders(options?: {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
       return { ...existing, menu: nextMenu };
+    },
+    [ensureRestaurantPersisted]
+  );
+
+  const addBulkDishes = useCallback(
+    async (
+      restaurantId: string,
+      items: AddDishInput[]
+    ): Promise<{ restaurant: Restaurant; addedCount: number }> => {
+      if (!authSessionRef.current) {
+        throw new Error('Authentication required.');
+      }
+      if (!Array.isArray(items) || items.length === 0) {
+        throw new Error('Select at least one dish to import.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const nowBase = Date.now().toString(36);
+
+      const builtDishes: MenuItem[] = items
+        .filter((inp) => inp.name.trim() && inp.price > 0)
+        .map((inp, idx) => {
+          const sizeBuild = buildPlateSizeModifier(inp.plateSizes, roundMoney(inp.price));
+          const extraGroups = sizeBuild.modifierGroup ? [sizeBuild.modifierGroup] : [];
+          const modifiers = buildStandardModifiers(
+            inp.spiceLevel,
+            inp.includeDesiGheeOption,
+            extraGroups
+          );
+          return stripUndefined({
+            id: `dish-${nowBase}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            name: inp.name.trim().slice(0, 100),
+            category: inp.category.trim().slice(0, 48) || 'Specials',
+            description:
+              inp.description.trim().slice(0, 220) ||
+              'Freshly prepared to order in our hygienic kitchen.',
+            price: roundMoney(sizeBuild.basePrice),
+            costPrice: roundMoney(inp.costPrice || Math.round(sizeBuild.basePrice * 0.4)),
+            priceLabel: sizeBuild.priceLabel,
+            prepMinutes: Math.max(1, Math.min(60, Math.round(inp.prepMinutes || 10))),
+            spiceLevel: inp.spiceLevel,
+            plateSizes: sizeBuild.plateSizes,
+            isVeg: inp.isVeg,
+            isAvailable: true,
+            image: sanitizeImageUrl(inp.image),
+            modifiers,
+          });
+        });
+
+      const availableSlots = Math.max(0, 120 - existing.menu.length);
+      const toAdd = builtDishes.slice(0, Math.max(availableSlots, 0));
+      if (toAdd.length === 0) {
+        throw new Error('Menu has reached the maximum limit of 120 dishes.');
+      }
+
+      const nextMenu = [...toAdd, ...existing.menu].slice(0, 120);
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await updateDoc(doc(db, 'restaurants', restaurantId), {
+          menu: stripUndefined(nextMenu),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      return { restaurant: { ...existing, menu: nextMenu }, addedCount: toAdd.length };
     },
     [ensureRestaurantPersisted]
   );
@@ -1946,7 +2321,10 @@ export function useLiveOrders(options?: {
           isVeg: typeof patch.isVeg === 'boolean' ? patch.isVeg : item.isVeg,
           isAvailable:
             typeof patch.isAvailable === 'boolean' ? patch.isAvailable : item.isAvailable,
-          image: patch.image ? sanitizeImageUrl(patch.image) : item.image,
+          image:
+            patch.image && !patch.image.startsWith('data:')
+              ? sanitizeImageUrl(patch.image)
+              : item.image,
           modifiers: finalModifiers,
         };
         return stripUndefined(merged);
@@ -2062,7 +2440,9 @@ export function useLiveOrders(options?: {
     pingCustomer,
     createRestaurant,
     updateRestaurant,
+    uploadDishImage,
     addDish,
+    addBulkDishes,
     updateDish,
     deleteDish,
     addExpense,

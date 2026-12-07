@@ -43,11 +43,41 @@ export function isBootstrappedSuperAdmin(email?: string | null): boolean {
   return BOOTSTRAPPED_SUPER_ADMIN_EMAILS.some((adminEmail) => adminEmail === normalized);
 }
 
+export const RESERVED_USERNAMES = new Set([
+  'super-admin-login',
+  'restro-login',
+  'admin',
+  'login',
+  'api',
+  'assets',
+  'src',
+  'r',
+  'menu',
+  'kitchen',
+  'track',
+  'favicon.ico',
+]);
+
+export function sanitizeUsername(raw?: string): string {
+  const cleaned = (raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_-]+/g, '')
+    .replace(/^[^a-z0-9]+/, '')
+    .slice(0, 40);
+  if (cleaned.length < 2) return '';
+  if (RESERVED_USERNAMES.has(cleaned)) return '';
+  return cleaned;
+}
+
 export function sanitizeHttpUrl(raw?: string): string {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return '';
+  const withProtocol =
+    /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(withProtocol);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return '';
     }
@@ -57,17 +87,43 @@ export function sanitizeHttpUrl(raw?: string): string {
   }
 }
 
-export function getRestaurantPublicUrl(customUrl: string | undefined, restaurantId: string): string {
+export function getRestaurantPublicUrl(
+  customUrl: string | undefined,
+  restaurantId: string,
+  username?: string
+): string {
+  const safeUsername = sanitizeUsername(username);
   const safeCustom = sanitizeHttpUrl(customUrl);
-  if (safeCustom) return safeCustom;
+  if (safeCustom) {
+    if (safeUsername) {
+      try {
+        const parsed = new URL(safeCustom);
+        // If customUrl already ends with /<username> or has a custom path, keep it; otherwise append /<username>
+        if (parsed.pathname === '/' || parsed.pathname === '') {
+          return `${parsed.origin}/${encodeURIComponent(safeUsername)}`;
+        }
+      } catch {
+        // Fall through
+      }
+    }
+    return safeCustom;
+  }
+  if (safeUsername) {
+    return `${LIVE_APP_URL}/${encodeURIComponent(safeUsername)}`;
+  }
   return `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(restaurantId)}`;
 }
 
-export function getRestaurantLoginUrl(customUrl: string | undefined, restaurantId: string): string {
-  const base = getRestaurantPublicUrl(customUrl, restaurantId);
+export function getRestaurantLoginUrl(
+  customUrl: string | undefined,
+  restaurantId: string,
+  username?: string
+): string {
+  const base = getRestaurantPublicUrl(customUrl, restaurantId, username);
   try {
     const parsed = new URL(base);
-    if (!parsed.searchParams.get('restaurant')) {
+    const hasSlugPath = parsed.pathname.length > 1;
+    if (!hasSlugPath && !parsed.searchParams.get('restaurant')) {
       parsed.searchParams.set('restaurant', restaurantId);
     }
     parsed.searchParams.set('portal', 'restro-admin');

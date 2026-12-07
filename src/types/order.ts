@@ -12,6 +12,8 @@ export type ReportPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'all'
 
 export type AuthRole = 'restro_admin' | 'super_admin';
 
+export type StaffTitle = 'Owner' | 'Manager' | 'Head Chef' | 'Kitchen Chef' | 'Cashier';
+
 export type ExpenseCategory =
   | 'Raw Ingredients'
   | 'Staff Wages'
@@ -148,6 +150,7 @@ export interface Restaurant {
   chefName: string;
   chefSpecialty: string;
   kitchenHygieneNote: string;
+  username?: string;
   customUrl?: string;
   restaurantEmail?: string;
   adminEmail?: string;
@@ -162,6 +165,7 @@ export interface AdminEmailGrant {
   role: AuthRole;
   restaurantId?: string;
   displayName: string;
+  staffTitle?: StaffTitle;
   createdAt: string;
   updatedAt: string;
 }

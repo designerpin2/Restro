@@ -29,6 +29,11 @@ service cloud.firestore {
         (val.size() == 0 || (val.size() >= 8 && val.size() <= 240 && val.matches('^https?://[a-zA-Z0-9.\\-:/?&=_%+#~]+$')));
     }
 
+    function isValidUsername(val) {
+      return val is string &&
+        (val.size() == 0 || (val.size() >= 2 && val.size() <= 40 && val.matches('^[a-z0-9][a-z0-9_\\-]{1,39}$')));
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -117,12 +122,13 @@ service cloud.firestore {
 
     function isValidAdminEmailGrant(data, emailId) {
       return data.keys().hasAll(['email', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['email', 'role', 'restaurantId', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'role', 'restaurantId', 'displayName', 'staffTitle', 'createdAt', 'updatedAt']) &&
         data.email == emailId &&
         isValidEmailId(data.email) &&
         data.role in ['restro_admin', 'super_admin'] &&
         (!('restaurantId' in data) || isValidId(data.restaurantId)) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('staffTitle' in data) || data.staffTitle in ['Owner', 'Manager', 'Head Chef', 'Kitchen Chef', 'Cashier']) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -138,7 +144,8 @@ service cloud.firestore {
           'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-          'kitchenHygieneNote', 'customUrl', 'isActive', 'menu', 'createdAt', 'updatedAt'
+          'kitchenHygieneNote', 'username', 'customUrl', 'isActive', 'menu',
+          'createdAt', 'updatedAt'
         ]) &&
         data.id == restaurantId &&
         isValidId(data.id) &&
@@ -157,6 +164,7 @@ service cloud.firestore {
         data.chefName is string && data.chefName.size() >= 1 && data.chefName.size() <= 100 &&
         data.chefSpecialty is string && data.chefSpecialty.size() <= 180 &&
         data.kitchenHygieneNote is string && data.kitchenHygieneNote.size() <= 180 &&
+        (!('username' in data) || isValidUsername(data.username)) &&
         (!('customUrl' in data) || isValidHttpUrl(data.customUrl)) &&
         data.isActive is bool &&
         data.menu is list && data.menu.size() <= 120 &&
@@ -184,6 +192,19 @@ service cloud.firestore {
         data.category in ['Raw Ingredients', 'Staff Wages', 'Gas & Utilities', 'Packaging', 'Rent & Misc'] &&
         data.description is string && data.description.size() >= 1 && data.description.size() <= 160 &&
         data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDishMedia(data, restaurantId, mediaId) {
+      return data.keys().hasAll(['id', 'restaurantId', 'dataUrl', 'mimeType', 'sizeBytes', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'restaurantId', 'dataUrl', 'mimeType', 'sizeBytes', 'createdAt']) &&
+        data.id == mediaId &&
+        isValidId(data.id) &&
+        data.restaurantId == restaurantId &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] &&
+        data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 512000 &&
+        data.dataUrl is string && data.dataUrl.size() >= 22 && data.dataUrl.size() <= 720000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$') &&
         data.createdAt is timestamp;
     }
 
@@ -265,24 +286,61 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(uid) && isSuperAdmin();
     }
 
-    // ── 1B. Email-Keyed Admin Grants (/adminEmails/{emailId}) ─────────────
+    // ── 1B. Email-Keyed Admin & Kitchen Team Grants (/adminEmails/{emailId})
     match /adminEmails/{emailId} {
-      allow get: if isVerifiedUser() && isValidEmailId(emailId) &&
-        (authEmailLower() == emailId || isSuperAdmin());
-      allow list: if isSuperAdmin();
+      allow get: if isVerifiedUser() && isValidEmailId(emailId) && (
+        authEmailLower() == emailId ||
+        isSuperAdmin() ||
+        (
+          existing().role == 'restro_admin' &&
+          'restaurantId' in existing() &&
+          isRestroAdminFor(existing().restaurantId)
+        )
+      );
+      allow list: if isSuperAdmin() || (
+        isVerifiedUser() &&
+        resource.data.role == 'restro_admin' &&
+        'restaurantId' in resource.data &&
+        isRestroAdminFor(resource.data.restaurantId)
+      );
       allow create: if isVerifiedUser() && isValidEmailId(emailId) &&
         isValidAdminEmailGrant(incoming(), emailId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isSuperAdmin();
+        (
+          isSuperAdmin() ||
+          (
+            incoming().role == 'restro_admin' &&
+            'restaurantId' in incoming() &&
+            isRestroAdminFor(incoming().restaurantId) &&
+            exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId))
+          )
+        );
       allow update: if isVerifiedUser() && isValidEmailId(emailId) &&
         isValidAdminEmailGrant(incoming(), emailId) &&
         incoming().email == existing().email &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'restaurantId', 'displayName', 'updatedAt']) &&
-        isSuperAdmin();
-      allow delete: if isVerifiedUser() && isValidEmailId(emailId) && isSuperAdmin();
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'restaurantId', 'displayName', 'staffTitle', 'updatedAt']) &&
+        (
+          isSuperAdmin() ||
+          (
+            existing().role == 'restro_admin' &&
+            incoming().role == 'restro_admin' &&
+            'restaurantId' in existing() &&
+            incoming().restaurantId == existing().restaurantId &&
+            isRestroAdminFor(existing().restaurantId)
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidEmailId(emailId) && (
+        isSuperAdmin() ||
+        (
+          existing().role == 'restro_admin' &&
+          'restaurantId' in existing() &&
+          isRestroAdminFor(existing().restaurantId) &&
+          emailId != authEmailLower()
+        )
+      );
     }
 
     // ── 2. Restaurants & Live Menus (/restaurants/{restaurantId}) ─────────
@@ -306,7 +364,7 @@ service cloud.firestore {
               'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-              'kitchenHygieneNote', 'customUrl', 'isActive', 'menu', 'updatedAt'
+              'kitchenHygieneNote', 'username', 'customUrl', 'isActive', 'menu', 'updatedAt'
             ])
           ) ||
           (
@@ -357,6 +415,19 @@ service cloud.firestore {
           isRestroAdminFor(restaurantId) &&
           exists(/databases/$(database)/documents/restaurants/$(restaurantId));
         allow delete: if isVerifiedUser() && isValidId(restaurantId) && isValidId(expenseId) &&
+          isRestroAdminFor(restaurantId);
+      }
+
+      // Uploaded Dish Photos (up to 500 KB each, isolated from main menu doc)
+      match /dishMedia/{mediaId} {
+        allow get: if isValidId(restaurantId) && isValidId(mediaId);
+        allow list: if resource.data.restaurantId == restaurantId;
+        allow create: if isVerifiedUser() && isValidId(restaurantId) && isValidId(mediaId) &&
+          isValidDishMedia(incoming(), restaurantId, mediaId) &&
+          incoming().createdAt == request.time &&
+          isRestroAdminFor(restaurantId) &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow delete: if isVerifiedUser() && isValidId(restaurantId) && isValidId(mediaId) &&
           isRestroAdminFor(restaurantId);
       }
     }

@@ -21,7 +21,6 @@ import {
   Pencil,
   X,
 } from 'lucide-react';
-import { DISH_IMAGE_PRESETS } from '../data/menu';
 import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import type {
   MenuItem,
@@ -33,7 +32,10 @@ import type {
   VenueSettings,
 } from '../types/order';
 import { formatMoney } from '../utils/format';
+import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
+import { DishImageUploadField } from './DishImageUploadField';
+import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { PublicKitchenShowcase } from './PublicKitchenShowcase';
 
 type KitchenSubView = 'tickets' | 'menu' | 'profile';
@@ -61,7 +63,12 @@ interface KitchenDisplayViewProps {
     payload?: { message?: string; channel?: 'screen' | 'whatsapp' | 'sms' }
   ) => Promise<unknown>;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
+  onUploadDishImage: (restaurantId: string, file: File) => Promise<string>;
   onAddDish: (restaurantId: string, input: AddDishInput) => Promise<Restaurant>;
+  onAddBulkDishes: (
+    restaurantId: string,
+    items: AddDishInput[]
+  ) => Promise<{ restaurant: Restaurant; addedCount: number }>;
   onUpdateDish: (
     restaurantId: string,
     itemId: string,
@@ -130,7 +137,9 @@ export function KitchenDisplayView({
   onUpdateStatus,
   onPingCustomer,
   onUpdateRestaurant,
+  onUploadDishImage,
   onAddDish,
+  onAddBulkDishes,
   onUpdateDish,
   onDeleteDish,
 }: KitchenDisplayViewProps) {
@@ -157,9 +166,15 @@ export function KitchenDisplayView({
   const [plateQuarter, setPlateQuarter] = useState('');
   const [dishIsVeg, setDishIsVeg] = useState(false);
   const [dishGhee, setDishGhee] = useState(true);
-  const [dishImage, setDishImage] = useState(DISH_IMAGE_PRESETS[0].url);
+  const [dishImageRef, setDishImageRef] = useState('');
+  const [dishImagePreview, setDishImagePreview] = useState('/assets/dishes/special.jpg');
   const [dishBusy, setDishBusy] = useState(false);
   const [dishNotice, setDishNotice] = useState<string | null>(null);
+
+  const existingCategories = useMemo(
+    () => Array.from(new Set(activeRestaurant.menu.map((m) => m.category).filter(Boolean))),
+    [activeRestaurant.menu]
+  );
 
   // Chef & Owner Profile editor state
   const [headOfChefName, setHeadOfChefName] = useState(
@@ -216,7 +231,7 @@ export function KitchenDisplayView({
   const resetDishForm = () => {
     setEditingDishId(null);
     setDishName('');
-    setDishCategory('Omelette');
+    setDishCategory(existingCategories[0] || 'Omelette');
     setDishDesc('');
     setDishPrice('');
     setDishCost('');
@@ -227,7 +242,8 @@ export function KitchenDisplayView({
     setPlateQuarter('');
     setDishIsVeg(false);
     setDishGhee(true);
-    setDishImage(DISH_IMAGE_PRESETS[0].url);
+    setDishImageRef('');
+    setDishImagePreview('/assets/dishes/special.jpg');
   };
 
   const handleStartEditDish = (item: MenuItem) => {
@@ -244,9 +260,18 @@ export function KitchenDisplayView({
     setPlateQuarter(item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '');
     setDishIsVeg(item.isVeg);
     setDishGhee(item.modifiers.some((g) => g.id === 'cooking-medium'));
-    setDishImage(item.image || DISH_IMAGE_PRESETS[0].url);
+    setDishImageRef('');
+    setDishImagePreview(item.image || '/assets/dishes/special.jpg');
     setDishNotice(null);
     dishFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleKitchenDishPhotoUpload = async (file: File) => {
+    const imageRef = await onUploadDishImage(activeRestaurant.id, file);
+    const previewDataUrl = URL.createObjectURL(file);
+    setDishImageRef(imageRef);
+    setDishImagePreview(previewDataUrl);
+    return { imageRef, previewDataUrl };
   };
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
@@ -319,7 +344,7 @@ export function KitchenDisplayView({
           spiceLevel: dishSpice === '' ? null : dishSpice,
           plateSizes: plateSizes ?? null,
           isVeg: dishIsVeg,
-          image: dishImage,
+          image: dishImageRef || undefined,
           includeDesiGheeOption: dishGhee,
         });
         setDishNotice(`Saved changes to "${dishName.trim()}" on the live menu.`);
@@ -335,7 +360,7 @@ export function KitchenDisplayView({
           spiceLevel: dishSpice === '' ? undefined : dishSpice,
           plateSizes,
           isVeg: dishIsVeg,
-          image: dishImage,
+          image: dishImageRef || '/assets/dishes/special.jpg',
           includeDesiGheeOption: dishGhee,
         });
         setDishNotice(`Published "${dishName.trim()}" to the live menu.`);
@@ -920,9 +945,17 @@ export function KitchenDisplayView({
           </>
         )}
 
-        {/* ── VIEW 2: INLINE KITCHEN MENU CUSTOMIZATION (ADD + EDIT) ─────── */}
+        {/* ── VIEW 2: INLINE KITCHEN MENU CUSTOMIZATION (SCANNER + ADD + EDIT) ── */}
         {kitchenTab === 'menu' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="space-y-6">
+            <MenuPamphletScanner
+              restaurantName={activeRestaurant.name}
+              existingCategories={existingCategories}
+              onImportDishes={(items) => onAddBulkDishes(activeRestaurant.id, items)}
+              tone="dark"
+            />
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <form
               ref={dishFormRef}
               onSubmit={handleKitchenSaveDish}
@@ -966,20 +999,13 @@ export function KitchenDisplayView({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
-                      Category
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={dishCategory}
-                      onChange={(e) => setDishCategory(e.target.value)}
-                      placeholder="Category"
-                      className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <CategorySelectField
+                    value={dishCategory}
+                    onChange={setDishCategory}
+                    existingCategories={existingCategories}
+                    tone="dark"
+                  />
                   <div>
                     <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
                       Dietary Type
@@ -1051,41 +1077,38 @@ export function KitchenDisplayView({
                   </div>
                 </div>
 
-                {/* Optional Spicy Level + Dish Image */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
-                      Spicy Level (Optional)
-                    </label>
-                    <select
-                      value={dishSpice}
-                      onChange={(e) => setDishSpice(e.target.value as SpiceLevel | '')}
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
-                    >
-                      <option value="">Not specified (Optional)</option>
-                      <option value="Non-Spicy">Non-Spicy</option>
-                      <option value="Mild">Mild</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Spicy">Spicy</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
-                      Dish Image
-                    </label>
-                    <select
-                      value={dishImage}
-                      onChange={(e) => setDishImage(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
-                    >
-                      {DISH_IMAGE_PRESETS.map((p) => (
-                        <option key={p.url} value={p.url}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                {/* Optional Spicy Level + Upload Dish Photo (Max 500 KB) */}
+                <div>
+                  <label className="block text-[11px] font-medium text-[#9B9F99] mb-1">
+                    Spicy Level (Optional)
+                  </label>
+                  <select
+                    value={dishSpice}
+                    onChange={(e) => setDishSpice(e.target.value as SpiceLevel | '')}
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121312] border border-[#2D302D] text-xs text-white"
+                  >
+                    <option value="">Not specified (Optional)</option>
+                    <option value="Non-Spicy">Non-Spicy</option>
+                    <option value="Mild">Mild</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Spicy">Spicy</option>
+                  </select>
                 </div>
+
+                <DishImageUploadField
+                  previewUrl={dishImagePreview}
+                  hasCustomImage={
+                    Boolean(dishImageRef) ||
+                    (dishImagePreview !== '/assets/dishes/special.jpg' &&
+                      !dishImagePreview.endsWith('/special.jpg'))
+                  }
+                  onUploadFile={handleKitchenDishPhotoUpload}
+                  onClear={() => {
+                    setDishImageRef('/assets/dishes/special.jpg');
+                    setDishImagePreview('/assets/dishes/special.jpg');
+                  }}
+                  tone="dark"
+                />
 
                 {/* Optional Plate Size Pricing (Full / Half / Quarter) */}
                 <div className="rounded-xl bg-[#121312] border border-[#2D302D] p-3.5 space-y-2.5">
@@ -1262,6 +1285,7 @@ export function KitchenDisplayView({
                   );
                 })}
               </div>
+            </div>
             </div>
           </div>
         )}

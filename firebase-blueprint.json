@@ -59,6 +59,10 @@
           "type": "string",
           "maxLength": 100
         },
+        "staffTitle": {
+          "type": "string",
+          "enum": ["Owner", "Manager", "Head Chef", "Kitchen Chef", "Cashier"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -133,6 +137,11 @@
         "kitchenHygieneNote": {
           "type": "string",
           "maxLength": 180
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{1,39}$"
         },
         "customUrl": {
           "type": "string",
@@ -240,6 +249,39 @@
         }
       },
       "required": ["id", "restaurantId", "category", "description", "amount", "createdAt"]
+    },
+    "DishMedia": {
+      "title": "DishMedia",
+      "description": "Uploaded dish photo (up to 500 KB) stored per dish so restaurant menu documents stay compact.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 720000
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "restaurantId", "dataUrl", "mimeType", "sizeBytes", "createdAt"]
     },
     "Order": {
       "title": "Order",
@@ -425,6 +467,10 @@
     "/restaurants/{restaurantId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/DailyExpense" },
       "description": "Admin-only daily expense ledger for P&L calculations."
+    },
+    "/restaurants/{restaurantId}/dishMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/DishMedia" },
+      "description": "Uploaded dish photos (up to 500 KB) readable on the public menu and writable only by outlet admins."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

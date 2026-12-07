@@ -11,6 +11,7 @@ import {
   LogIn,
   LogOut,
 } from 'lucide-react';
+import { RESERVED_USERNAMES } from './firebase';
 import { useLiveOrders } from './hooks/useLiveOrders';
 import { CustomerMenuView } from './components/CustomerMenuView';
 import { MenuItemModal } from './components/MenuItemModal';
@@ -48,6 +49,7 @@ function detectSuperAdminLoginRoute(): boolean {
 function readInitialQueryParams(): {
   tab: AppTab;
   restaurantId: string | null;
+  restaurantSlug: string | null;
   fulfillment: FulfillmentType;
   table: string;
   openRestroLogin: boolean;
@@ -56,6 +58,7 @@ function readInitialQueryParams(): {
     return {
       tab: 'menu',
       restaurantId: null,
+      restaurantSlug: null,
       fulfillment: 'dine_in',
       table: '3',
       openRestroLogin: false,
@@ -66,8 +69,13 @@ function readInitialQueryParams(): {
   const view = params.get('view');
   const table = params.get('table');
   const mode = params.get('mode');
-  const pathMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)/);
-  const restaurantId = params.get('restaurant') || (pathMatch ? pathMatch[1] : null);
+  const legacyPathMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)/);
+  const rootUsernameMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})$/);
+  const candidateSlug = rootUsernameMatch ? rootUsernameMatch[1].toLowerCase() : null;
+  const restaurantSlug =
+    candidateSlug && !RESERVED_USERNAMES.has(candidateSlug) ? candidateSlug : null;
+  const restaurantId =
+    params.get('restaurant') || (legacyPathMatch ? legacyPathMatch[1] : null);
   const openRestroLogin =
     params.get('portal') === 'restro-admin' || pathname === '/restro-login';
 
@@ -75,21 +83,22 @@ function readInitialQueryParams(): {
   const tab: AppTab = view === 'kitchen' || view === 'track' ? view : 'menu';
 
   if (mode === 'street') {
-    return { tab, restaurantId, fulfillment: 'street_queue', table: '', openRestroLogin };
+    return { tab, restaurantId, restaurantSlug, fulfillment: 'street_queue', table: '', openRestroLogin };
   }
   if (mode === 'takeaway') {
-    return { tab, restaurantId, fulfillment: 'takeaway', table: '', openRestroLogin };
+    return { tab, restaurantId, restaurantSlug, fulfillment: 'takeaway', table: '', openRestroLogin };
   }
   if (table) {
     return {
       tab,
       restaurantId,
+      restaurantSlug,
       fulfillment: 'dine_in',
       table: table.slice(0, 12),
       openRestroLogin,
     };
   }
-  return { tab, restaurantId, fulfillment: 'dine_in', table: '3', openRestroLogin };
+  return { tab, restaurantId, restaurantSlug, fulfillment: 'dine_in', table: '3', openRestroLogin };
 }
 
 export default function App() {
@@ -210,7 +219,9 @@ export default function App() {
     updateRestaurant,
     addAdminEmailGrant,
     removeAdminEmailGrant,
+    uploadDishImage,
     addDish,
+    addBulkDishes,
     updateDish,
     deleteDish,
     addExpense,
@@ -219,6 +230,22 @@ export default function App() {
     onNewOrder: handleNewOrderEvent,
     onOrderPinged: handleOrderPingedEvent,
   });
+
+  // Resolve clean root URL username (e.g. domain.com/swad41nangloi) to matching restaurant
+  const resolvedSlugRef = useRef(false);
+  useEffect(() => {
+    const slug = initialParams.restaurantSlug;
+    if (!slug || resolvedSlugRef.current || restaurants.length === 0) return;
+    const match = restaurants.find(
+      (r) =>
+        r.username?.toLowerCase() === slug.toLowerCase() ||
+        r.id.toLowerCase() === slug.toLowerCase()
+    );
+    if (match) {
+      resolvedSlugRef.current = true;
+      setActiveRestaurantId(match.id);
+    }
+  }, [initialParams.restaurantSlug, restaurants]);
 
   const isRestroAdmin = authSession?.role === 'restro_admin';
   const isSuperAdmin = authSession?.role === 'super_admin';
@@ -722,7 +749,9 @@ export default function App() {
             onUpdateStatus={updateOrderStatus}
             onPingCustomer={pingCustomer}
             onUpdateRestaurant={updateRestaurant}
+            onUploadDishImage={uploadDishImage}
             onAddDish={addDish}
+            onAddBulkDishes={addBulkDishes}
             onUpdateDish={updateDish}
             onDeleteDish={deleteDish}
           />
@@ -733,12 +762,18 @@ export default function App() {
             restaurants={restaurants}
             activeRestaurant={activeRestaurant}
             orders={orders}
+            adminEmailGrants={adminEmailGrants}
+            currentUserEmail={authSession?.email}
             canSwitchOutlets={isSuperAdmin}
             onSelectRestaurant={handleSelectRestaurant}
             onUpdateRestaurant={updateRestaurant}
+            onUploadDishImage={uploadDishImage}
             onAddDish={addDish}
+            onAddBulkDishes={addBulkDishes}
             onUpdateDish={updateDish}
             onDeleteDish={deleteDish}
+            onAddAdminEmailGrant={addAdminEmailGrant}
+            onRemoveAdminEmailGrant={removeAdminEmailGrant}
             onAddExpense={addExpense}
             onDeleteExpense={deleteExpense}
             onUpdateOrderStatus={updateOrderStatus}
@@ -755,7 +790,9 @@ export default function App() {
             onUpdateRestaurant={updateRestaurant}
             onAddAdminEmailGrant={addAdminEmailGrant}
             onRemoveAdminEmailGrant={removeAdminEmailGrant}
+            onUploadDishImage={uploadDishImage}
             onAddDish={addDish}
+            onAddBulkDishes={addBulkDishes}
             onUpdateOrderStatus={updateOrderStatus}
             onPingCustomer={pingCustomer}
             onOpenRestaurantMenu={(id) => {

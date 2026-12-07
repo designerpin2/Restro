@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { buildStandardModifiers } from './src/data/menu.ts';
 import { createSeedPlatformState } from './src/data/seedData.ts';
+import { extractMenuFromPamphlet, verifyFirebaseIdToken } from './server/scanMenuHandler.ts';
 import type {
   AuthRole,
   CartItem,
@@ -283,6 +284,36 @@ function requireAdminAccess(
 
 async function startServer() {
   const app = express();
+
+  // Printed menu pamphlet scanner route (allows larger mobile camera photos up to 10 MB)
+  app.post('/api/scan-menu', express.json({ limit: '10mb' }), async (req, res) => {
+    try {
+      const verifiedUser = await verifyFirebaseIdToken(req.headers.authorization);
+      if (!verifiedUser) {
+        res.status(401).json({ error: 'Please sign in as a verified Restaurant Admin or Super Admin to scan menu pamphlets.' });
+        return;
+      }
+
+      const body = req.body as {
+        imageBase64?: string;
+        mimeType?: string;
+        restaurantName?: string;
+      };
+
+      const items = await extractMenuFromPamphlet({
+        imageBase64: body.imageBase64 ?? '',
+        mimeType: body.mimeType ?? '',
+        restaurantName: body.restaurantName,
+      });
+
+      res.status(200).json({ items });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to scan menu pamphlet. Please try again.';
+      res.status(400).json({ error: message });
+    }
+  });
+
   app.use(express.json({ limit: '1mb' }));
 
   const server = http.createServer(app);

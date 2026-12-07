@@ -1,0 +1,562 @@
+import React, { useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Camera,
+  Check,
+  CheckCircle2,
+  Loader2,
+  ScanLine,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { auth } from '../firebase';
+import type { AddDishInput } from '../hooks/useLiveOrders';
+import type { PlateSizePricing, SpiceLevel } from '../types/order';
+import { STANDARD_MENU_CATEGORIES } from './CategorySelectField';
+
+interface ScannedDishDraft {
+  tempId: string;
+  selected: boolean;
+  name: string;
+  category: string;
+  description: string;
+  price: number;
+  quarterPrice: string;
+  halfPrice: string;
+  fullPrice: string;
+  isVeg: boolean;
+  spiceLevel?: SpiceLevel;
+  prepMinutes: number;
+}
+
+interface MenuPamphletScannerProps {
+  restaurantName: string;
+  existingCategories?: string[];
+  onImportDishes: (items: AddDishInput[]) => Promise<{ addedCount: number }>;
+  tone?: 'light' | 'dark';
+}
+
+const MAX_SCAN_DIMENSION = 1600;
+
+async function prepareImageForScan(file: File): Promise<{ base64: string; mimeType: string; previewUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl.startsWith('data:image/')) {
+        reject(new Error('Please select a valid JPG, PNG, or WebP photo of your menu pamphlet.'));
+        return;
+      }
+
+      const img = new Image();
+      img.onerror = () => reject(new Error('Could not decode image. Please try another photo.'));
+      img.onload = () => {
+        const scale = Math.min(
+          1,
+          MAX_SCAN_DIMENSION / Math.max(img.width || 1, img.height || 1)
+        );
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve({
+            base64: dataUrl,
+            mimeType: file.type || 'image/jpeg',
+            previewUrl: dataUrl,
+          });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const compressed = canvas.toDataURL('image/jpeg', 0.86);
+        resolve({
+          base64: compressed,
+          mimeType: 'image/jpeg',
+          previewUrl: compressed,
+        });
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
+  restaurantName,
+  existingCategories = [],
+  onImportDishes,
+  tone = 'light',
+}) => {
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<ScannedDishDraft[]>([]);
+
+  const isDark = tone === 'dark';
+
+  const categoryOptions = Array.from(
+    new Set([...existingCategories, ...STANDARD_MENU_CATEGORIES, ...drafts.map((d) => d.category)])
+  ).filter(Boolean);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScanError(null);
+    setImportSuccess(null);
+    setIsScanning(true);
+
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        throw new Error('Please sign in to scan printed menus.');
+      }
+
+      const prepared = await prepareImageForScan(file);
+      setPreviewUrl(prepared.previewUrl);
+
+      const resp = await fetch('/api/scan-menu', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          imageBase64: prepared.base64,
+          mimeType: prepared.mimeType,
+          restaurantName,
+        }),
+      });
+
+      const data = (await resp.json().catch(() => ({}))) as {
+        items?: {
+          name: string;
+          category: string;
+          description: string;
+          price: number;
+          plateSizes?: PlateSizePricing;
+          isVeg: boolean;
+          spiceLevel?: SpiceLevel;
+          prepMinutes: number;
+        }[];
+        error?: string;
+      };
+
+      if (!resp.ok || !Array.isArray(data.items)) {
+        throw new Error(
+          data.error || 'Could not scan menu pamphlet. Try taking a clearer, well-lit photo.'
+        );
+      }
+
+      const mapped: ScannedDishDraft[] = data.items.map((item, idx) => ({
+        tempId: `scan-${Date.now()}-${idx}`,
+        selected: true,
+        name: item.name,
+        category: item.category || 'Specials',
+        description: item.description || 'Freshly prepared to order in our hygienic kitchen.',
+        price: item.price,
+        quarterPrice: item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '',
+        halfPrice: item.plateSizes?.half ? String(item.plateSizes.half) : '',
+        fullPrice: item.plateSizes?.full ? String(item.plateSizes.full) : '',
+        isVeg: Boolean(item.isVeg),
+        spiceLevel: item.spiceLevel,
+        prepMinutes: item.prepMinutes || 10,
+      }));
+
+      setDrafts(mapped);
+    } catch (err) {
+      setScanError(
+        err instanceof Error ? err.message : 'Menu scan failed. Please try again.'
+      );
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const updateDraft = (tempId: string, patch: Partial<ScannedDishDraft>) => {
+    setDrafts((prev) =>
+      prev.map((row) => (row.tempId === tempId ? { ...row, ...patch } : row))
+    );
+  };
+
+  const removeDraft = (tempId: string) => {
+    setDrafts((prev) => prev.filter((row) => row.tempId !== tempId));
+  };
+
+  const selectedDrafts = drafts.filter((d) => d.selected && d.name.trim() && d.price > 0);
+
+  const handleBulkImport = async () => {
+    if (selectedDrafts.length === 0) return;
+    setScanError(null);
+    setImportSuccess(null);
+    setIsImporting(true);
+
+    try {
+      const payload: AddDishInput[] = selectedDrafts.map((d) => {
+        const plateSizes: PlateSizePricing = {};
+        const q = Number(d.quarterPrice);
+        const h = Number(d.halfPrice);
+        const f = Number(d.fullPrice);
+        if (Number.isFinite(q) && q > 0) plateSizes.quarter = Math.round(q);
+        if (Number.isFinite(h) && h > 0) plateSizes.half = Math.round(h);
+        if (Number.isFinite(f) && f > 0) plateSizes.full = Math.round(f);
+
+        return {
+          name: d.name.trim(),
+          category: d.category.trim() || 'Specials',
+          description:
+            d.description.trim() || 'Freshly prepared to order in our hygienic kitchen.',
+          price: Math.max(1, Math.round(Number(d.price) || 0)),
+          costPrice: Math.max(1, Math.round((Number(d.price) || 0) * 0.42)),
+          prepMinutes: Math.max(3, Math.min(45, Math.round(d.prepMinutes || 10))),
+          spiceLevel: d.spiceLevel,
+          plateSizes: Object.keys(plateSizes).length > 0 ? plateSizes : undefined,
+          isVeg: d.isVeg,
+          image: '/assets/dishes/special.jpg',
+          includeDesiGheeOption: false,
+        };
+      });
+
+      const res = await onImportDishes(payload);
+      setImportSuccess(
+        `Added ${res.addedCount} ${res.addedCount === 1 ? 'dish' : 'dishes'} to ${restaurantName}'s live menu! You can customize photos, prices, or plate sizes anytime below.`
+      );
+      setDrafts([]);
+      setPreviewUrl(null);
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : 'Failed to import scanned dishes.');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  return (
+    <div
+      className={`rounded-2xl border p-5 ${
+        isDark
+          ? 'border-amber-500/30 bg-gradient-to-br from-stone-900 via-stone-900 to-amber-950/20'
+          : 'border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-amber-50/40'
+      }`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-xl">
+          <p
+            className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider ${
+              isDark ? 'text-amber-400' : 'text-emerald-800'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Smart Menu Pamphlet Scanner
+          </p>
+          <h3
+            className={`mt-1 text-lg font-bold ${
+              isDark ? 'text-white' : 'text-stone-900'
+            }`}
+          >
+            Snap or Upload Printed Menu — Add All Dishes in One Go
+          </h3>
+          <p
+            className={`mt-1 text-xs leading-relaxed ${
+              isDark ? 'text-stone-400' : 'text-stone-600'
+            }`}
+          >
+            Take a clear photo of your printed rate card or pamphlet for{' '}
+            <strong className={isDark ? 'text-stone-200' : 'text-stone-900'}>
+              {restaurantName}
+            </strong>
+            . Every dish, category, Veg/Non-Veg tag, and Half/Full price is extracted automatically — review and publish in one click, then edit individual items anytime.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isScanning || isImporting}
+            onClick={() => cameraInputRef.current?.click()}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
+              isDark
+                ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                : 'bg-emerald-800 text-white hover:bg-emerald-900'
+            }`}
+          >
+            {isScanning ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Camera className="h-4 w-4" />
+            )}
+            {isScanning ? 'Reading Menu...' : 'Take Photo of Menu'}
+          </button>
+
+          <button
+            type="button"
+            disabled={isScanning || isImporting}
+            onClick={() => uploadInputRef.current?.click()}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition disabled:opacity-50 ${
+              isDark
+                ? 'border-stone-700 bg-stone-800 text-stone-100 hover:bg-stone-700'
+                : 'border-stone-300 bg-white text-stone-800 hover:bg-stone-50'
+            }`}
+          >
+            <Upload className="h-4 w-4" />
+            Upload Pamphlet Image
+          </button>
+
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            capture="environment"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+        </div>
+      </div>
+
+      {isScanning && (
+        <div
+          className={`mt-4 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
+            isDark
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+          }`}
+        >
+          <ScanLine className="h-5 w-5 shrink-0 animate-pulse" />
+          <div>
+            <p className="font-semibold">Scanning your menu pamphlet...</p>
+            <p className="text-xs opacity-80">
+              Detecting dish names, sections, prices, plate sizes, and Veg/Non-Veg items.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {scanError && (
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{scanError}</span>
+        </div>
+      )}
+
+      {importSuccess && (
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{importSuccess}</span>
+        </div>
+      )}
+
+      {drafts.length > 0 && (
+        <div className="mt-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200/30 pt-4">
+            <div className="flex items-center gap-3">
+              {previewUrl && (
+                <img
+                  src={previewUrl}
+                  alt="Scanned menu pamphlet"
+                  className="h-14 w-14 rounded-xl border border-stone-300/40 object-cover"
+                />
+              )}
+              <div>
+                <p
+                  className={`text-sm font-bold ${
+                    isDark ? 'text-white' : 'text-stone-900'
+                  }`}
+                >
+                  Found {drafts.length} Dishes · {selectedDrafts.length} Selected
+                </p>
+                <p
+                  className={`text-xs ${
+                    isDark ? 'text-stone-400' : 'text-stone-500'
+                  }`}
+                >
+                  Review or tweak any name, category, Veg/Non-Veg flag, or price before adding.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrafts([]);
+                  setPreviewUrl(null);
+                }}
+                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  isDark
+                    ? 'border-stone-700 text-stone-300 hover:bg-stone-800'
+                    : 'border-stone-300 text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                disabled={isImporting || selectedDrafts.length === 0}
+                onClick={handleBulkImport}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
+                  isDark
+                    ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
+                    : 'bg-emerald-800 text-white hover:bg-emerald-900'
+                }`}
+              >
+                {isImporting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                {isImporting
+                  ? 'Adding to Menu...'
+                  : `Add All ${selectedDrafts.length} Dishes to Live Menu`}
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+            {drafts.map((row) => (
+              <div
+                key={row.tempId}
+                className={`grid grid-cols-1 gap-2 rounded-xl border p-3 sm:grid-cols-12 sm:items-center ${
+                  row.selected
+                    ? isDark
+                      ? 'border-stone-700 bg-stone-950/90'
+                      : 'border-stone-200 bg-white'
+                    : isDark
+                      ? 'border-stone-800 bg-stone-950/40 opacity-50'
+                      : 'border-stone-200/60 bg-stone-50 opacity-50'
+                }`}
+              >
+                <div className="flex items-center gap-2 sm:col-span-4">
+                  <input
+                    type="checkbox"
+                    checked={row.selected}
+                    onChange={(e) =>
+                      updateDraft(row.tempId, { selected: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded accent-emerald-700"
+                  />
+                  <input
+                    type="text"
+                    value={row.name}
+                    onChange={(e) =>
+                      updateDraft(row.tempId, { name: e.target.value })
+                    }
+                    className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold outline-none ${
+                      isDark
+                        ? 'border-stone-700 bg-stone-900 text-white'
+                        : 'border-stone-200 bg-stone-50 text-stone-900'
+                    }`}
+                  />
+                </div>
+
+                <div className="sm:col-span-3">
+                  <select
+                    value={row.category}
+                    onChange={(e) =>
+                      updateDraft(row.tempId, { category: e.target.value })
+                    }
+                    className={`w-full rounded-lg border px-2 py-1.5 text-xs outline-none ${
+                      isDark
+                        ? 'border-stone-700 bg-stone-900 text-stone-200'
+                        : 'border-stone-200 bg-stone-50 text-stone-800'
+                    }`}
+                  >
+                    {categoryOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-1.5 sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={() => updateDraft(row.tempId, { isVeg: !row.isVeg })}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold ${
+                      row.isVeg
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700'
+                        : 'border-red-500/40 bg-red-500/10 text-red-700'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        row.isVeg ? 'bg-emerald-600' : 'bg-red-600'
+                      }`}
+                    />
+                    {row.isVeg ? 'Veg' : 'Non-Veg'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 sm:col-span-2">
+                  <span
+                    className={`text-xs font-semibold ${
+                      isDark ? 'text-stone-400' : 'text-stone-500'
+                    }`}
+                  >
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={row.price}
+                    onChange={(e) =>
+                      updateDraft(row.tempId, {
+                        price: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className={`w-20 rounded-lg border px-2 py-1.5 text-xs font-bold outline-none ${
+                      isDark
+                        ? 'border-stone-700 bg-stone-900 text-white'
+                        : 'border-stone-200 bg-stone-50 text-stone-900'
+                    }`}
+                  />
+                  {(row.halfPrice || row.fullPrice || row.quarterPrice) && (
+                    <span
+                      className={`text-[10px] font-medium ${
+                        isDark ? 'text-amber-300' : 'text-emerald-700'
+                      }`}
+                      title={`Q:${row.quarterPrice || '-'} H:${row.halfPrice || '-'} F:${row.fullPrice || '-'}`}
+                    >
+                      Sizes
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex justify-end sm:col-span-1">
+                  <button
+                    type="button"
+                    onClick={() => removeDraft(row.tempId)}
+                    title="Remove from import"
+                    className={`rounded-lg p-1.5 transition ${
+                      isDark
+                        ? 'text-stone-500 hover:bg-stone-800 hover:text-red-400'
+                        : 'text-stone-400 hover:bg-red-50 hover:text-red-600'
+                    }`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

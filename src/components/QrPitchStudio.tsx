@@ -6,6 +6,7 @@ import type { FulfillmentType, VenueMode, VenueSettings } from '../types/order';
 
 interface QrPitchStudioProps {
   restaurantId?: string;
+  username?: string;
   customUrl?: string;
   settings: VenueSettings;
   onUpdateSettings: (patch: Partial<VenueSettings>) => Promise<VenueSettings>;
@@ -14,6 +15,7 @@ interface QrPitchStudioProps {
 
 export function QrPitchStudio({
   restaurantId,
+  username,
   customUrl,
   settings,
   onUpdateSettings,
@@ -40,9 +42,11 @@ export function QrPitchStudio({
 
   const qrUrl = useMemo(() => {
     const resolvedId = restaurantId || 'swad-41';
-    const base = getRestaurantPublicUrl(customUrl, resolvedId);
+    const base = getRestaurantPublicUrl(customUrl, resolvedId, username);
     const url = new URL(base);
-    if (!url.searchParams.get('restaurant') && !url.pathname.startsWith('/r/')) {
+    const cleanPath = url.pathname.replace(/\/+$/, '');
+    const hasPathSlug = cleanPath.length > 1;
+    if (!url.searchParams.get('restaurant') && !hasPathSlug) {
       url.searchParams.set('restaurant', resolvedId);
     }
     if (effectiveQrTarget === 'table') {
@@ -53,7 +57,7 @@ export function QrPitchStudio({
       url.searchParams.set('mode', 'takeaway');
     }
     return url.toString();
-  }, [restaurantId, customUrl, effectiveQrTarget, tableNumber]);
+  }, [restaurantId, username, customUrl, effectiveQrTarget, tableNumber]);
 
   const handleSaveVenue = async (e: React.FormEvent) => {
     e.preventDefault();
