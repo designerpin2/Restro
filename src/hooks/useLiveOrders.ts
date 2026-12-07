@@ -575,8 +575,10 @@ export function useLiveOrders(options?: {
     if (!isSignInWithEmailLink(auth, currentHref)) return;
 
     const params = new URLSearchParams(window.location.search);
+    const pathname = window.location.pathname.replace(/\/+$/, '');
     const portalParam = params.get('portal');
     const restaurantParam = params.get('restaurant') ?? undefined;
+    const slugLoginMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
     let saved: { email?: string; role?: AuthRole; restaurantId?: string } = {};
     try {
       const raw = localStorage.getItem(EMAIL_OTP_STORAGE_KEY);
@@ -586,10 +588,19 @@ export function useLiveOrders(options?: {
     }
 
     const role: AuthRole =
-      portalParam === 'super-admin'
+      pathname === '/super-admin-login' || portalParam === 'super-admin'
         ? 'super_admin'
-        : saved.role ?? 'restro_admin';
-    const restaurantId = restaurantParam || saved.restaurantId;
+        : slugLoginMatch || portalParam === 'restro-admin'
+          ? 'restro_admin'
+          : saved.role ?? 'restro_admin';
+    const matchedFromSlug = slugLoginMatch
+      ? restaurantsRef.current.find(
+          (r) =>
+            r.username?.toLowerCase() === slugLoginMatch[1].toLowerCase() ||
+            r.id.toLowerCase() === slugLoginMatch[1].toLowerCase()
+        )?.id
+      : undefined;
+    const restaurantId = restaurantParam || matchedFromSlug || saved.restaurantId;
 
     if (saved.email && isValidEmail(normalizeEmail(saved.email))) {
       const savedEmail = normalizeEmail(saved.email);
@@ -1135,15 +1146,18 @@ export function useLiveOrders(options?: {
       typeof window !== 'undefined' && window.location.origin.startsWith('http')
         ? window.location.origin
         : LIVE_APP_URL;
-    const url = new URL(baseOrigin);
     if (role === 'super_admin') {
-      url.searchParams.set('portal', 'super-admin');
-    } else {
-      url.searchParams.set('portal', 'restro-admin');
-      if (restaurantId) {
-        url.searchParams.set('restaurant', restaurantId);
-      }
+      return `${baseOrigin}/super-admin-login`;
     }
+    const targetRestro = restaurantId
+      ? restaurantsRef.current.find((r) => r.id === restaurantId)
+      : undefined;
+    const slug = targetRestro?.username || restaurantId;
+    if (slug) {
+      return `${baseOrigin}/${encodeURIComponent(slug)}/login`;
+    }
+    const url = new URL(baseOrigin);
+    url.searchParams.set('portal', 'restro-admin');
     return url.toString();
   };
 

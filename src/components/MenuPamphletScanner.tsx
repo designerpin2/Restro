@@ -242,7 +242,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
 
   return (
     <div
-      className={`rounded-2xl border p-5 ${
+      className={`rounded-2xl border p-4 sm:p-5 ${
         isDark
           ? 'border-amber-500/30 bg-gradient-to-br from-stone-900 via-stone-900 to-amber-950/20'
           : 'border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-amber-50/40'
@@ -259,7 +259,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
             Smart Menu Pamphlet Scanner
           </p>
           <h3
-            className={`mt-1 text-lg font-bold ${
+            className={`mt-1 text-base sm:text-lg font-bold ${
               isDark ? 'text-white' : 'text-stone-900'
             }`}
           >
@@ -278,12 +278,12 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={isScanning || isImporting}
             onClick={() => cameraInputRef.current?.click()}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
+            className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition disabled:opacity-50 cursor-pointer ${
               isDark
                 ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
                 : 'bg-emerald-800 text-white hover:bg-emerald-900'
@@ -301,7 +301,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
             type="button"
             disabled={isScanning || isImporting}
             onClick={() => uploadInputRef.current?.click()}
-            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition disabled:opacity-50 ${
+            className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition disabled:opacity-50 cursor-pointer ${
               isDark
                 ? 'border-stone-700 bg-stone-800 text-stone-100 hover:bg-stone-700'
                 : 'border-stone-300 bg-white text-stone-800 hover:bg-stone-50'
@@ -390,14 +390,14 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
                   setDrafts([]);
                   setPreviewUrl(null);
                 }}
-                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                className={`min-h-[42px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
                   isDark
                     ? 'border-stone-700 text-stone-300 hover:bg-stone-800'
                     : 'border-stone-300 text-stone-600 hover:bg-stone-100'
@@ -409,7 +409,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                 type="button"
                 disabled={isImporting || selectedDrafts.length === 0}
                 onClick={handleBulkImport}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition disabled:opacity-50 ${
+                className={`min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition disabled:opacity-50 cursor-pointer ${
                   isDark
                     ? 'bg-emerald-500 text-stone-950 hover:bg-emerald-400'
                     : 'bg-emerald-800 text-white hover:bg-emerald-900'
@@ -427,7 +427,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
             </div>
           </div>
 
-          <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+          <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
             {drafts.map((row) => (
               <div
                 key={row.tempId}
@@ -448,7 +448,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                     onChange={(e) =>
                       updateDraft(row.tempId, { selected: e.target.checked })
                     }
-                    className="h-4 w-4 rounded accent-emerald-700"
+                    className="h-4 w-4 shrink-0 rounded accent-emerald-700"
                   />
                   <input
                     type="text"
@@ -456,7 +456,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                     onChange={(e) =>
                       updateDraft(row.tempId, { name: e.target.value })
                     }
-                    className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold outline-none ${
+                    className={`w-full min-h-[38px] rounded-lg border px-2.5 py-1.5 text-xs font-semibold outline-none ${
                       isDark
                         ? 'border-stone-700 bg-stone-900 text-white'
                         : 'border-stone-200 bg-stone-50 text-stone-900'
@@ -470,7 +470,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                     onChange={(e) =>
                       updateDraft(row.tempId, { category: e.target.value })
                     }
-                    className={`w-full rounded-lg border px-2 py-1.5 text-xs outline-none ${
+                    className={`w-full min-h-[38px] rounded-lg border px-2 py-1.5 text-xs outline-none ${
                       isDark
                         ? 'border-stone-700 bg-stone-900 text-stone-200'
                         : 'border-stone-200 bg-stone-50 text-stone-800'
@@ -484,73 +484,75 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                   </select>
                 </div>
 
-                <div className="flex items-center gap-1.5 sm:col-span-2">
-                  <button
-                    type="button"
-                    onClick={() => updateDraft(row.tempId, { isVeg: !row.isVeg })}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold ${
-                      row.isVeg
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700'
-                        : 'border-red-500/40 bg-red-500/10 text-red-700'
-                    }`}
-                  >
+                <div className="flex items-center justify-between gap-2 sm:contents">
+                  <div className="flex items-center gap-1.5 sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={() => updateDraft(row.tempId, { isVeg: !row.isVeg })}
+                      className={`min-h-[36px] inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                        row.isVeg
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700'
+                          : 'border-red-500/40 bg-red-500/10 text-red-700'
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          row.isVeg ? 'bg-emerald-600' : 'bg-red-600'
+                        }`}
+                      />
+                      {row.isVeg ? 'Veg' : 'Non-Veg'}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 sm:col-span-2">
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        row.isVeg ? 'bg-emerald-600' : 'bg-red-600'
+                      className={`text-xs font-semibold ${
+                        isDark ? 'text-stone-400' : 'text-stone-500'
+                      }`}
+                    >
+                      ₹
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={row.price}
+                      onChange={(e) =>
+                        updateDraft(row.tempId, {
+                          price: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className={`w-20 min-h-[36px] rounded-lg border px-2 py-1.5 text-xs font-bold outline-none ${
+                        isDark
+                          ? 'border-stone-700 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-900'
                       }`}
                     />
-                    {row.isVeg ? 'Veg' : 'Non-Veg'}
-                  </button>
-                </div>
+                    {(row.halfPrice || row.fullPrice || row.quarterPrice) && (
+                      <span
+                        className={`text-[10px] font-medium ${
+                          isDark ? 'text-amber-300' : 'text-emerald-700'
+                        }`}
+                        title={`Q:${row.quarterPrice || '-'} H:${row.halfPrice || '-'} F:${row.fullPrice || '-'}`}
+                      >
+                        Sizes
+                      </span>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-1.5 sm:col-span-2">
-                  <span
-                    className={`text-xs font-semibold ${
-                      isDark ? 'text-stone-400' : 'text-stone-500'
-                    }`}
-                  >
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={row.price}
-                    onChange={(e) =>
-                      updateDraft(row.tempId, {
-                        price: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
-                    className={`w-20 rounded-lg border px-2 py-1.5 text-xs font-bold outline-none ${
-                      isDark
-                        ? 'border-stone-700 bg-stone-900 text-white'
-                        : 'border-stone-200 bg-stone-50 text-stone-900'
-                    }`}
-                  />
-                  {(row.halfPrice || row.fullPrice || row.quarterPrice) && (
-                    <span
-                      className={`text-[10px] font-medium ${
-                        isDark ? 'text-amber-300' : 'text-emerald-700'
+                  <div className="flex justify-end sm:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => removeDraft(row.tempId)}
+                      title="Remove from import"
+                      className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg p-1.5 transition cursor-pointer ${
+                        isDark
+                          ? 'text-stone-500 hover:bg-stone-800 hover:text-red-400'
+                          : 'text-stone-400 hover:bg-red-50 hover:text-red-600'
                       }`}
-                      title={`Q:${row.quarterPrice || '-'} H:${row.halfPrice || '-'} F:${row.fullPrice || '-'}`}
                     >
-                      Sizes
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex justify-end sm:col-span-1">
-                  <button
-                    type="button"
-                    onClick={() => removeDraft(row.tempId)}
-                    title="Remove from import"
-                    className={`rounded-lg p-1.5 transition ${
-                      isDark
-                        ? 'text-stone-500 hover:bg-stone-800 hover:text-red-400'
-                        : 'text-stone-400 hover:bg-red-50 hover:text-red-600'
-                    }`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}

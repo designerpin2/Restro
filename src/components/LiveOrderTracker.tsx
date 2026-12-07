@@ -142,33 +142,37 @@ export function LiveOrderTracker({
   };
 
   const renderHistorySection = () => (
-    <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-5">
+    <div className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-5 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-semibold text-[#141413] flex items-center gap-2">
-            <History className="w-5 h-5 text-[#166534]" />
+            <History className="w-5 h-5 text-[#166534] shrink-0" />
             Your Order History
           </h2>
-          <p className="text-xs text-[#575752] mt-0.5">
-            Track past receipts across visits or look up orders using your mobile number.
+          <p className="text-xs text-[#575752] mt-0.5 leading-relaxed">
+            Recent orders are saved on this phone automatically, or enter your mobile number to
+            restore past receipts on any device.
           </p>
         </div>
 
-        <form onSubmit={handlePhoneLookup} className="flex items-center gap-2 w-full sm:w-auto">
+        <form
+          onSubmit={handlePhoneLookup}
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto"
+        >
           <div className="relative flex-1 sm:w-56">
-            <Search className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="tel"
               value={lookupPhone}
               onChange={(e) => setLookupPhone(e.target.value)}
-              placeholder="Enter phone (e.g. 9811045231)"
-              className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:border-[#166534] focus:outline-none"
+              placeholder="Enter mobile number"
+              className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm sm:text-xs text-[#141413] focus:border-[#166534] focus:outline-none"
             />
           </div>
           <button
             type="submit"
             disabled={lookupBusy}
-            className="min-h-[40px] px-4 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] px-4 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
           >
             {lookupBusy ? 'Finding...' : 'Find Orders'}
           </button>
@@ -233,7 +237,7 @@ export function LiveOrderTracker({
                   <button
                     type="button"
                     onClick={() => onReorder(ord)}
-                    className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] hover:border-[#166534] hover:text-[#166534] bg-white text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-lg border border-[#E5E5E0] hover:border-[#166534] hover:text-[#166534] bg-white text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Reorder
@@ -366,13 +370,13 @@ export function LiveOrderTracker({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main Live Status Card */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-7 space-y-7">
-          <div className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-[#ECECE7]">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-7 space-y-6 sm:space-y-7">
+          <div className="flex flex-wrap items-start justify-between gap-4 pb-5 sm:pb-6 border-b border-[#ECECE7]">
             <div>
               <p className="text-xs font-medium text-[#6B6B65]">
                 {currentOrder.restaurantName} · Live Order Status
               </p>
-              <h1 className="mt-1 font-display text-3xl sm:text-4xl font-semibold text-[#141413]">
+              <h1 className="mt-1 font-display text-2xl sm:text-4xl font-semibold text-[#141413]">
                 {isCompleted
                   ? 'Order Completed'
                   : isReady
@@ -409,7 +413,7 @@ export function LiveOrderTracker({
 
             <div className="text-left sm:text-right">
               <p className="text-xs text-[#6B6B65]">Order Token</p>
-              <p className="font-mono tabular-nums text-4xl font-semibold text-[#141413] tracking-tight">
+              <p className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold text-[#141413] tracking-tight">
                 #{currentOrder.tokenNumber}
               </p>
             </div>

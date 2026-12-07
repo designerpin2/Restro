@@ -270,24 +270,24 @@ export function SuperAdminLoginView({
   };
 
   return (
-    <div className="min-h-screen bg-[#121312] text-[#F3F3EF] flex flex-col justify-center px-4 py-12">
-      <div className="w-full max-w-md mx-auto space-y-6">
+    <div className="min-h-[100dvh] bg-[#121312] text-[#F3F3EF] flex flex-col justify-center px-4 py-8 sm:py-12">
+      <div className="w-full max-w-md mx-auto space-y-5">
         <button
           type="button"
           onClick={onExit}
-          className="inline-flex items-center gap-2 text-xs font-medium text-[#A3A6A1] hover:text-white transition-colors cursor-pointer"
+          className="min-h-[44px] inline-flex items-center gap-2 text-xs font-medium text-[#A3A6A1] hover:text-white transition-colors cursor-pointer"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
+          <ArrowLeft className="w-4 h-4" />
           Return to Public Storefront
         </button>
 
-        <div className="rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-6 sm:p-8 space-y-5">
+        <div className="rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-5 sm:p-8 space-y-5">
           <div>
             <p className="text-xs font-medium text-[#86EFAC] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
               Restricted Platform Route · /super-admin-login
             </p>
-            <h1 className="mt-2 font-display text-3xl font-semibold text-white">
+            <h1 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-white">
               Super Admin Sign In
             </h1>
             <p className="mt-1.5 text-xs text-[#A3A6A1] leading-relaxed">

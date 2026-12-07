@@ -11,7 +11,6 @@ import {
   Award,
   Sparkles,
   Check,
-  Lock,
 } from 'lucide-react';
 import { DietIcon } from './DietIcon';
 import { formatMoney } from '../utils/format';
@@ -99,7 +98,6 @@ interface PublicKitchenShowcaseProps {
   onSelectItem: (item: MenuItem) => void;
   onQuickAddItem: (item: MenuItem) => void;
   onOrderCombo: (items: MenuItem[]) => void;
-  onOpenLogin: () => void;
 }
 
 function getFirstName(name: string): string {
@@ -118,7 +116,6 @@ export function PublicKitchenShowcase({
   onSelectItem,
   onQuickAddItem,
   onOrderCombo,
-  onOpenLogin,
 }: PublicKitchenShowcaseProps) {
   const [galleryCategory, setGalleryCategory] = useState<string>('All');
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
@@ -305,12 +302,12 @@ export function PublicKitchenShowcase({
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-12 sm:space-y-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-10 space-y-10 sm:space-y-16">
         {/* ── 01. EDITORIAL KITCHEN HERO & 4-COLUMN PROOF STRIP ─────────── */}
-        <section className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-            <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E5E0] p-6 sm:p-9 flex flex-col justify-between gap-6">
-              <div className="space-y-4">
+        <section className="space-y-5 sm:space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-stretch">
+            <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-9 flex flex-col justify-between gap-5 sm:gap-6">
+              <div className="space-y-3 sm:space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-xs font-medium text-[#575752]">
                     {restaurant.name} · Open Live Kitchen
@@ -323,7 +320,7 @@ export function PublicKitchenShowcase({
                         onSelectRestaurant(e.target.value);
                         setGalleryCategory('All');
                       }}
-                      className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413]"
+                      className="min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413]"
                     >
                       {restaurants.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -334,7 +331,7 @@ export function PublicKitchenShowcase({
                   )}
                 </div>
 
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-semibold text-[#141413] leading-[1.12] tracking-tight text-balance">
+                <h1 className="font-display text-2xl sm:text-4xl lg:text-[2.75rem] font-semibold text-[#141413] leading-[1.14] tracking-tight text-balance">
                   Fresh off the seasoned tawa, made right before your eyes.
                 </h1>
 
@@ -345,25 +342,25 @@ export function PublicKitchenShowcase({
                 </p>
               </div>
 
-              <div className="pt-5 border-t border-[#ECECE7] flex flex-wrap items-center gap-3">
+              <div className="pt-4 sm:pt-5 border-t border-[#ECECE7] flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={onOpenMenu}
-                  className="min-h-[46px] px-6 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  className="w-full sm:w-auto min-h-[46px] px-5 sm:px-6 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   Order Fresh from This Kitchen
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <a
                   href="#kitchen-spotlights"
-                  className="min-h-[46px] px-5 rounded-xl border border-[#E5E5E0] hover:border-[#141413] bg-white text-[#141413] text-sm font-semibold inline-flex items-center transition-colors whitespace-nowrap"
+                  className="w-full sm:w-auto min-h-[46px] px-5 rounded-xl border border-[#E5E5E0] hover:border-[#141413] bg-white text-[#141413] text-sm font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap"
                 >
                   Today&apos;s Chef Specials
                 </a>
               </div>
             </div>
 
-            <div className="lg:col-span-6 relative rounded-2xl overflow-hidden border border-[#E5E5E0] min-h-[260px] sm:min-h-[340px] bg-[#1C1B18]">
+            <div className="lg:col-span-6 relative rounded-2xl overflow-hidden border border-[#E5E5E0] h-56 sm:h-auto sm:min-h-[340px] bg-[#1C1B18]">
               {!failedImages.hero ? (
                 <img
                   src={KITCHEN_HERO_IMG}
@@ -377,11 +374,11 @@ export function PublicKitchenShowcase({
                   {restaurant.name} Open Kitchen
                 </div>
               )}
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-6 text-white">
-                <p className="text-xs font-medium text-[#FDE68A]">
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-4 sm:p-6 text-white">
+                <p className="text-[11px] sm:text-xs font-medium text-[#FDE68A]">
                   {restaurant.kitchenHygieneNote}
                 </p>
-                <p className="mt-1 text-base sm:text-lg font-display font-semibold">
+                <p className="mt-1 text-sm sm:text-lg font-display font-semibold">
                   Zero pre-cooked batches · Prepared fresh in {restaurant.estimatedPrepMinutes} min
                 </p>
               </div>
@@ -389,42 +386,42 @@ export function PublicKitchenShowcase({
           </div>
 
           {/* 4-Column Quantitative Proof Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Total Orders Served</p>
-              <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Total Orders Served</p>
+              <p className="mt-1 font-mono tabular-nums text-xl sm:text-3xl font-semibold text-[#141413]">
                 {totalOrdersServed.toLocaleString('en-IN')}+
               </p>
-              <p className="mt-1 text-xs text-[#575752] font-mono tabular-nums">
-                {restaurantOrders.length} live tracked · {liveQueue.placed.length + liveQueue.preparing.length} on tawa
+              <p className="mt-1 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums">
+                {restaurantOrders.length} live · {liveQueue.placed.length + liveQueue.preparing.length} on tawa
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Guest Kitchen Rating</p>
-              <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413] flex items-baseline gap-1.5">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Guest Kitchen Rating</p>
+              <p className="mt-1 font-mono tabular-nums text-xl sm:text-3xl font-semibold text-[#141413] flex items-baseline gap-1">
                 {avgRating}
-                <span className="text-sm font-normal text-[#6B6B65]">/ 5.0</span>
+                <span className="text-xs sm:text-sm font-normal text-[#6B6B65]">/ 5.0</span>
               </p>
-              <p className="mt-1 text-xs text-[#575752]">
-                From {reviews.length} verified diner reviews
+              <p className="mt-1 text-[11px] sm:text-xs text-[#575752]">
+                {reviews.length} verified reviews
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Average Fresh Prep Time</p>
-              <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Avg Fresh Prep</p>
+              <p className="mt-1 font-mono tabular-nums text-xl sm:text-3xl font-semibold text-[#141413]">
                 {restaurant.estimatedPrepMinutes} min
               </p>
-              <p className="mt-1 text-xs text-[#575752]">FIFO token queue · Direct phone ping</p>
+              <p className="mt-1 text-[11px] sm:text-xs text-[#575752]">FIFO token · Phone ping</p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Live Kitchen Menu</p>
-              <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#166534]">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Live Kitchen Menu</p>
+              <p className="mt-1 font-mono tabular-nums text-xl sm:text-3xl font-semibold text-[#166534]">
                 {availableMenu.length} dishes
               </p>
-              <p className="mt-1 text-xs text-[#575752]">Pure Desi Ghee upgrade available</p>
+              <p className="mt-1 text-[11px] sm:text-xs text-[#575752]">Desi Ghee option</p>
             </div>
           </div>
         </section>
@@ -601,14 +598,14 @@ export function PublicKitchenShowcase({
                     </div>
                   </div>
 
-                  <div className="px-6 pb-6 pt-4 border-t border-[#ECECE7] flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-4 sm:px-6 pb-5 sm:pb-6 pt-4 border-t border-[#ECECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <p className="text-[11px] text-[#6B6B65]">Fresh off the tawa</p>
-                      <p className="font-mono tabular-nums text-2xl font-semibold text-[#141413]">
+                      <p className="font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#141413]">
                         {formatMoney(dishOfTheDay.price, restaurant.currencySymbol)}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onSelectItem(dishOfTheDay)}
@@ -619,10 +616,10 @@ export function PublicKitchenShowcase({
                       <button
                         type="button"
                         onClick={() => handleAddSingleDish(dishOfTheDay)}
-                        className="min-h-[44px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <Plus className="w-4 h-4" />
-                        Add Dish of the Day
+                        <Plus className="w-4 h-4 shrink-0" />
+                        <span>Add Dish</span>
                       </button>
                     </div>
                   </div>
@@ -673,19 +670,19 @@ export function PublicKitchenShowcase({
                     </div>
                   </div>
 
-                  <div className="px-6 pb-6 pt-4 border-t border-[#ECECE7] flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-4 sm:px-6 pb-5 sm:pb-6 pt-4 border-t border-[#ECECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <p className="text-[11px] text-[#6B6B65] font-mono tabular-nums">
                         Ready in ~{mealOfTheWeek.prepMinutes} min
                       </p>
-                      <p className="font-mono tabular-nums text-2xl font-semibold text-[#141413]">
+                      <p className="font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#141413]">
                         {formatMoney(mealOfTheWeek.totalPrice, restaurant.currencySymbol)}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={handleAddMealOfWeek}
-                      className="min-h-[44px] px-5 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       Order Meal of the Week
@@ -909,22 +906,12 @@ export function PublicKitchenShowcase({
         </section>
 
         {/* ── 06. LIVE KITCHEN COUNTER BOARD (ANONYMIZED) ───────────────── */}
-        <section className="bg-white rounded-2xl border border-[#E5E5E0] p-6 sm:p-7 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#ECECE7]">
-            <div>
-              <p className="text-xs font-medium text-[#575752]">05. Live Counter Transparency</p>
-              <h2 className="mt-1 font-display text-xl sm:text-2xl font-semibold text-[#141413]">
-                Live Kitchen Token Board
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenLogin}
-              className="min-h-[38px] px-3.5 rounded-xl border border-[#E5E5E0] hover:border-[#141413] text-xs font-semibold text-[#575752] hover:text-[#141413] inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer whitespace-nowrap"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Kitchen Staff Login
-            </button>
+        <section className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-7 space-y-5">
+          <div className="pb-4 border-b border-[#ECECE7]">
+            <p className="text-xs font-medium text-[#575752]">05. Live Counter Transparency</p>
+            <h2 className="mt-1 font-display text-xl sm:text-2xl font-semibold text-[#141413]">
+              Live Kitchen Token Board
+            </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

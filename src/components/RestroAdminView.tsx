@@ -521,7 +521,7 @@ export function RestroAdminView({
   const isProfit = pnl.netProfit >= 0;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 pb-28 lg:pb-12">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6 pb-28 lg:pb-12">
       {/* Workspace Header & Restaurant Selector */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[#E5E5E0] no-print">
         <div>
@@ -533,17 +533,17 @@ export function RestroAdminView({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           {canSwitchOutlets && restaurants.length > 1 && (
-            <div className="flex items-center gap-2">
-              <label htmlFor="restro-admin-select" className="text-xs font-medium text-[#575752]">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <label htmlFor="restro-admin-select" className="text-xs font-medium text-[#575752] shrink-0">
                 Active Outlet
               </label>
               <select
                 id="restro-admin-select"
                 value={activeRestaurant.id}
                 onChange={(e) => onSelectRestaurant(e.target.value)}
-                className="min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm font-semibold text-[#141413] focus:border-[#166534] focus:outline-none"
+                className="flex-1 sm:flex-initial min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm font-semibold text-[#141413] focus:border-[#166534] focus:outline-none"
               >
                 {restaurants.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -557,7 +557,7 @@ export function RestroAdminView({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="min-h-[42px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-xs font-semibold text-[#141413] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-xs font-semibold text-[#141413] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer w-full sm:w-auto"
           >
             <Download className="w-4 h-4" />
             Export All CSV
@@ -566,7 +566,7 @@ export function RestroAdminView({
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="no-print flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-xl bg-[#ECECE7] w-fit max-w-full">
+      <div className="no-print flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-xl bg-[#ECECE7] w-full sm:w-fit max-w-full">
         {(
           [
             { id: 'pnl', label: 'Daily P&L', icon: IndianRupee },
@@ -584,7 +584,7 @@ export function RestroAdminView({
               key={tab.id}
               type="button"
               onClick={() => setSubTab(tab.id)}
-              className={`min-h-[40px] px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[40px] px-3.5 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'
               }`}
             >
@@ -599,55 +599,55 @@ export function RestroAdminView({
       {subTab === 'pnl' && (
         <div className="space-y-6">
           {/* 4-Column Financial KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Today&apos;s Revenue</p>
-              <p className="mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Today&apos;s Revenue</p>
+              <p className="mt-1.5 sm:mt-2 font-mono tabular-nums text-lg sm:text-3xl font-semibold text-[#141413] truncate">
                 {formatMoney(pnl.grossRevenue, currency)}
               </p>
-              <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
-                {todayOrders.length} orders today · Avg {formatMoney(pnl.avgOrderValue, currency)}
+              <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums truncate">
+                {todayOrders.length} orders · Avg {formatMoney(pnl.avgOrderValue, currency)}
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Est. Dish Food Cost (COGS)</p>
-              <p className="mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Dish Food Cost</p>
+              <p className="mt-1.5 sm:mt-2 font-mono tabular-nums text-lg sm:text-3xl font-semibold text-[#141413] truncate">
                 {formatMoney(pnl.dishCostOfGoods, currency)}
               </p>
-              <p className="mt-1.5 text-xs text-[#575752]">
-                Calculated per dish recipe cost
+              <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-[#575752]">
+                Per-dish recipe COGS
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">Logged Daily Expenses</p>
-              <p className="mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#B45309]">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Daily Expenses</p>
+              <p className="mt-1.5 sm:mt-2 font-mono tabular-nums text-lg sm:text-3xl font-semibold text-[#B45309] truncate">
                 {formatMoney(pnl.operatingExpenses, currency)}
               </p>
-              <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
-                {todayExpenses.length} entries logged today
+              <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums">
+                {todayExpenses.length} entries today
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5">
-              <p className="text-xs text-[#6B6B65]">
+            <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">
                 {isProfit ? 'Today Net Profit' : 'Today Net Loss'}
               </p>
               <p
-                className={`mt-2 font-mono tabular-nums text-2xl sm:text-3xl font-semibold flex items-center gap-2 ${
+                className={`mt-1.5 sm:mt-2 font-mono tabular-nums text-lg sm:text-3xl font-semibold flex items-center gap-1 sm:gap-2 truncate ${
                   isProfit ? 'text-[#166534]' : 'text-[#B91C1C]'
                 }`}
               >
                 {isProfit ? (
-                  <TrendingUp className="w-5 h-5 shrink-0" />
+                  <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 ) : (
-                  <TrendingDown className="w-5 h-5 shrink-0" />
+                  <TrendingDown className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 )}
-                {formatMoney(pnl.netProfit, currency)}
+                <span className="truncate">{formatMoney(pnl.netProfit, currency)}</span>
               </p>
-              <p className="mt-1.5 text-xs text-[#575752] font-mono tabular-nums">
-                {pnl.marginPct}% net margin · After food &amp; ops
+              <p className="mt-1 sm:mt-1.5 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums truncate">
+                {pnl.marginPct}% net margin
               </p>
             </div>
           </div>
@@ -1076,24 +1076,119 @@ export function RestroAdminView({
           </form>
 
           {/* Existing Menu List */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <h2 className="font-display text-xl font-semibold text-[#141413]">
                 Live Menu Items ({activeRestaurant.menu.length})
               </h2>
-              <div className="relative sm:w-64">
+              <div className="relative w-full sm:w-64">
                 <Search className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
                   value={menuSearch}
                   onChange={(e) => setMenuSearch(e.target.value)}
                   placeholder="Filter dishes..."
-                  className="w-full min-h-[38px] pl-9 pr-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
+                  className="w-full min-h-[42px] pl-9 pr-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
                 />
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-[#ECECE7]">
+              {filteredMenu.map((item) => {
+                const available = item.isAvailable !== false;
+                const cost = item.costPrice || Math.round(item.price * 0.4);
+                const margin = item.price - cost;
+                return (
+                  <div
+                    key={item.id}
+                    className={`py-3.5 space-y-3 ${
+                      editingDishId === item.id ? 'bg-[#166534]/5 -mx-2 px-2 rounded-xl' : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <img
+                        src={item.image || '/assets/dishes/special.jpg'}
+                        alt={item.name}
+                        className="h-12 w-12 rounded-xl object-cover border border-[#E5E5E0] shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <DietIcon isVeg={item.isVeg} />
+                          <p className="font-semibold text-sm text-[#141413] leading-snug truncate">
+                            {item.name}
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-[#6B6B65] mt-0.5">
+                          {item.category}
+                          {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes} min
+                        </p>
+                        <div className="mt-1 flex items-center gap-2 font-mono tabular-nums text-xs">
+                          <span className="font-semibold text-[#141413]">
+                            {item.priceLabel || formatMoney(item.price, currency)}
+                          </span>
+                          <span className="text-[#6B6B65]">Cost {formatMoney(cost, currency)}</span>
+                          <span className="text-[#166534] font-medium">
+                            +{formatMoney(margin, currency)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditDish(item)}
+                        aria-label={`Edit ${item.name}`}
+                        className="flex-1 min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#F2F2EE] text-xs font-semibold text-[#141413] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateDish(activeRestaurant.id, item.id, {
+                            isAvailable: !available,
+                          })
+                        }
+                        className={`flex-1 min-h-[38px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                          available
+                            ? 'bg-[#166534]/10 text-[#166534]'
+                            : 'bg-[#ECECE7] text-[#6B6B65]'
+                        }`}
+                      >
+                        {available ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            In Stock
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="w-3.5 h-3.5" />
+                            Paused
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingDishId === item.id) resetDishForm();
+                          onDeleteDish(activeRestaurant.id, item.id);
+                        }}
+                        aria-label={`Delete ${item.name}`}
+                        className="min-h-[38px] min-w-[38px] rounded-lg border border-[#E5E5E0] flex items-center justify-center text-[#8E8E87] hover:text-[#B91C1C] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#E5E5E0] text-[#6B6B65]">
                   <tr>
@@ -1206,26 +1301,26 @@ export function RestroAdminView({
 
       {/* ── SUB-TAB 3: ORDER HISTORY LEDGER ────────────────────────────── */}
       {subTab === 'orders' && (
-        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-sm">
+            <div className="relative flex-1 sm:max-w-sm">
               <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={orderSearch}
                 onChange={(e) => setOrderSearch(e.target.value)}
                 placeholder="Search customer, phone, or token #..."
-                className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
+                className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
               />
             </div>
 
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F2F2EE] overflow-x-auto">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F2F2EE] overflow-x-auto no-scrollbar w-full sm:w-auto">
               {(['all', 'placed', 'preparing', 'ready', 'completed'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setOrderStatusFilter(st)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold capitalize transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold capitalize transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     orderStatusFilter === st
                       ? 'bg-white text-[#141413] shadow-xs'
                       : 'text-[#575752]'
@@ -1237,7 +1332,87 @@ export function RestroAdminView({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Card List */}
+          <div className="md:hidden divide-y divide-[#ECECE7]">
+            {filteredOrders.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[#6B6B65]">
+                No matching orders found for {activeRestaurant.name}.
+              </p>
+            ) : (
+              filteredOrders.map((ord) => {
+                const cost = ord.estimatedCost || Math.round(ord.total * 0.4);
+                const grossProfit = ord.total - cost;
+                return (
+                  <div key={ord.id} className="py-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono tabular-nums text-sm font-semibold text-[#141413]">
+                          #{ord.tokenNumber}{' '}
+                          <span className="text-[11px] font-normal text-[#6B6B65]">
+                            ·{' '}
+                            {new Date(ord.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </p>
+                        <p className="text-xs text-[#575752] mt-0.5">
+                          {ord.fulfillmentType === 'dine_in'
+                            ? `Table ${ord.tableNumber ?? '—'}`
+                            : ord.fulfillmentType === 'takeaway'
+                              ? 'Takeaway'
+                              : 'Counter Queue'}{' '}
+                          · <span className="uppercase">{ord.paymentMethod}</span>
+                        </p>
+                      </div>
+                      <div className="text-right font-mono tabular-nums shrink-0">
+                        <p className="text-sm font-semibold text-[#141413]">
+                          {formatMoney(ord.total, currency)}
+                        </p>
+                        <p className="text-[11px] text-[#166534]">
+                          +{formatMoney(grossProfit, currency)} gross
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="text-xs">
+                      <p className="font-medium text-[#141413]">
+                        {ord.customerName}
+                        {ord.customerPhone ? (
+                          <span className="font-mono text-[11px] text-[#6B6B65]">
+                            {' '}· {ord.customerPhone}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-[#575752] mt-0.5 leading-relaxed">
+                        {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[11px] font-medium text-[#6B6B65]">Order Status</span>
+                      <select
+                        aria-label={`Change status for order #${ord.tokenNumber}`}
+                        value={ord.status}
+                        onChange={(e) =>
+                          onUpdateOrderStatus(ord.id, e.target.value as OrderStatus)
+                        }
+                        className="min-h-[40px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] capitalize"
+                      >
+                        <option value="placed">Placed</option>
+                        <option value="preparing">Preparing</option>
+                        <option value="ready">Ready</option>
+                        <option value="completed">Completed</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[#E5E5E0] text-[#6B6B65]">
                 <tr>
@@ -1412,15 +1587,20 @@ export function RestroAdminView({
             </button>
 
             <div className="pt-4 border-t border-[#ECECE7] space-y-2 text-xs">
-              <p className="font-semibold text-[#141413]">Share Kitchen Login Link with Staff</p>
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0]">
-                <span className="font-mono text-[11px] text-[#575752] truncate">
+              <p className="font-semibold text-[#141413]">
+                Private Restaurant &amp; Kitchen Login URL
+              </p>
+              <p className="text-[11px] text-[#6B6B65]">
+                Share this link only with your chefs and managers (hidden from public customers).
+              </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0]">
+                <span className="font-mono text-[11px] text-[#141413] break-all">
                   {partnerLoginUrl}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyPartnerLogin}
-                  className="text-[#166534] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="min-h-[38px] px-3 rounded-lg bg-[#166534]/10 text-[#166534] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   {copiedLoginLink ? (
                     <>
@@ -1430,7 +1610,7 @@ export function RestroAdminView({
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      Copy
+                      Copy URL
                     </>
                   )}
                 </button>

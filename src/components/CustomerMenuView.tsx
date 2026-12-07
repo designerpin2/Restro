@@ -148,13 +148,17 @@ export function CustomerMenuView({
   const isSwad41 = restaurant.id === 'swad-41';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-7 pb-32 lg:pb-12">
+    <div
+      className={`max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-7 ${
+        cartItemCount > 0 ? 'pb-40 lg:pb-12' : 'pb-24 lg:pb-12'
+      }`}
+    >
       {/* Storefront Hero */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-8 flex flex-col justify-between gap-6">
-          <div className="space-y-3">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-stretch">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-8 flex flex-col justify-between gap-4 sm:gap-6">
+          <div className="space-y-2.5 sm:space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-medium text-[#575752]">
+              <p className="text-[11px] sm:text-xs font-medium text-[#575752]">
                 {isSwad41
                   ? '100% Pure Eggs · Pure Desi Ghee Option (+₹20 on any item)'
                   : restaurant.venueMode === 'street_counter'
@@ -169,7 +173,7 @@ export function CustomerMenuView({
                     onSelectRestaurant(e.target.value);
                     setSelectedCategory('All');
                   }}
-                  className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413]"
+                  className="min-h-[38px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413]"
                 >
                   {restaurants.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -180,15 +184,15 @@ export function CustomerMenuView({
               )}
             </div>
 
-            <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.6rem] font-semibold text-[#141413] leading-[1.12] tracking-tight">
+            <h1 className="font-display text-2xl sm:text-4xl lg:text-[2.6rem] font-semibold text-[#141413] leading-[1.12] tracking-tight">
               {restaurant.name}
             </h1>
-            <p className="text-sm sm:text-base text-[#575752] leading-relaxed max-w-xl">
+            <p className="text-xs sm:text-base text-[#575752] leading-relaxed max-w-xl">
               {restaurant.subtitle}. Add multiple dishes straight to your order, customize spice
               level or cooking style, and track live kitchen updates on your phone.
             </p>
             {restaurant.address && (
-              <p className="text-xs text-[#6B6B65]">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">
                 {restaurant.address}
                 {isSwad41 ? ' · Free home delivery above ₹300 within 2 km' : ''}
               </p>
@@ -196,17 +200,17 @@ export function CustomerMenuView({
           </div>
 
           {/* Fulfillment & Table Picker */}
-          <div className="pt-5 border-t border-[#ECECE7] space-y-3">
+          <div className="pt-4 sm:pt-5 border-t border-[#ECECE7] space-y-2.5 sm:space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#141413]">How are you ordering?</span>
-              <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
+              <span className="font-mono tabular-nums text-[11px] sm:text-xs text-[#6B6B65]">
                 Est. {cartItemCount > 0 ? estimatedOrderMinutes : restaurant.estimatedPrepMinutes}{' '}
-                min order time
+                min prep
               </span>
             </div>
 
             <div
-              className={`grid gap-1.5 p-1 rounded-xl bg-[#F2F2EE] ${
+              className={`grid gap-1 sm:gap-1.5 p-1 rounded-xl bg-[#F2F2EE] ${
                 isStreetOnly ? 'grid-cols-2' : 'grid-cols-3'
               }`}
             >
@@ -214,39 +218,40 @@ export function CustomerMenuView({
                 <button
                   type="button"
                   onClick={() => onFulfillmentChange('dine_in')}
-                  className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[42px] px-1.5 sm:px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                     effectiveFulfillment === 'dine_in'
                       ? 'bg-white text-[#141413] shadow-xs'
                       : 'text-[#575752] hover:text-[#141413]'
                   }`}
                 >
                   <Utensils className="w-3.5 h-3.5 shrink-0" />
-                  Dine-In
+                  <span>Dine-In</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => onFulfillmentChange('takeaway')}
-                className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[42px] px-1.5 sm:px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   effectiveFulfillment === 'takeaway'
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
                 }`}
               >
                 <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                Takeaway
+                <span>Takeaway</span>
               </button>
               <button
                 type="button"
                 onClick={() => onFulfillmentChange('street_queue')}
-                className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[42px] px-1.5 sm:px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   effectiveFulfillment === 'street_queue'
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
                 }`}
               >
                 <Users className="w-3.5 h-3.5 shrink-0" />
-                Counter Queue
+                <span className="sm:hidden">Queue</span>
+                <span className="hidden sm:inline">Counter Queue</span>
               </button>
             </div>
 
@@ -278,7 +283,7 @@ export function CustomerMenuView({
         </div>
 
         {/* Hero Food Photography */}
-        <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-[#E5E5E0] min-h-[200px] sm:min-h-[250px] bg-[#1D1C1A]">
+        <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-[#E5E5E0] h-40 sm:h-auto sm:min-h-[250px] bg-[#1D1C1A]">
           {!failedImages.hero ? (
             <img
               src={HERO_IMAGE}
@@ -332,11 +337,11 @@ export function CustomerMenuView({
             </div>
 
             {/* Interactive Veg / Non-Veg Segmented Filter */}
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7] self-start sm:self-auto">
+            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7] w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setDietFilter('all')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap cursor-pointer ${
                   dietFilter === 'all'
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
@@ -347,7 +352,7 @@ export function CustomerMenuView({
               <button
                 type="button"
                 onClick={() => setDietFilter('veg')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   dietFilter === 'veg'
                     ? 'bg-white text-[#15803D] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
@@ -359,7 +364,7 @@ export function CustomerMenuView({
               <button
                 type="button"
                 onClick={() => setDietFilter('non_veg')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   dietFilter === 'non_veg'
                     ? 'bg-white text-[#B91C1C] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
@@ -459,10 +464,10 @@ export function CustomerMenuView({
                     return (
                       <article
                         key={item.id}
-                        className="bg-white rounded-2xl border border-[#E5E5E0] hover:border-[#C5C5BD] p-4 flex items-stretch justify-between gap-3.5 transition-colors"
+                        className="bg-white rounded-2xl border border-[#E5E5E0] hover:border-[#C5C5BD] p-3.5 sm:p-4 flex items-stretch justify-between gap-3 transition-colors"
                       >
                         {/* Left: FSSAI Veg/Non-Veg Icon, Spice Level, Cook Time, Name, Price */}
-                        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+                        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#6B6B65]">
                               <DietIcon isVeg={item.isVeg} />
@@ -495,7 +500,7 @@ export function CustomerMenuView({
                             <button
                               type="button"
                               onClick={() => onSelectItem(item)}
-                              className="self-start inline-flex items-center gap-1 text-xs font-medium text-[#166534] hover:text-[#14532D] py-0.5 cursor-pointer"
+                              className="self-start inline-flex items-center gap-1 text-xs font-medium text-[#166534] hover:text-[#14532D] py-1 cursor-pointer"
                             >
                               <SlidersHorizontal className="w-3 h-3" />
                               Customize
@@ -504,11 +509,11 @@ export function CustomerMenuView({
                         </div>
 
                         {/* Right: Small Dish Thumbnail + Quick Multi-Item Stepper */}
-                        <div className="w-24 sm:w-[104px] shrink-0 flex flex-col items-center justify-between gap-2">
+                        <div className="w-[88px] sm:w-[104px] shrink-0 flex flex-col items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => onSelectItem(item)}
-                            className="w-24 h-24 sm:w-[104px] sm:h-[96px] rounded-xl overflow-hidden bg-[#EFECE5] border border-[#ECECE7] shrink-0 cursor-pointer"
+                            className="w-[88px] h-[84px] sm:w-[104px] sm:h-[96px] rounded-xl overflow-hidden bg-[#EFECE5] border border-[#ECECE7] shrink-0 cursor-pointer"
                             aria-label={`View details for ${item.name}`}
                           >
                             {!failedImages[item.id] ? (
@@ -532,18 +537,18 @@ export function CustomerMenuView({
                             <button
                               type="button"
                               onClick={() => onQuickAddItem(item)}
-                              className="w-full min-h-[38px] px-2.5 rounded-xl border border-[#166534] bg-[#166534]/[0.06] hover:bg-[#166534] text-[#166534] hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                              className="w-full min-h-[40px] px-2 rounded-xl border border-[#166534] bg-[#166534]/[0.06] hover:bg-[#166534] text-[#166534] hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               Add
                             </button>
                           ) : (
-                            <div className="w-full min-h-[38px] rounded-xl bg-[#166534] text-white flex items-center justify-between overflow-hidden">
+                            <div className="w-full min-h-[40px] rounded-xl bg-[#166534] text-white flex items-center justify-between overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() => onQuickDecrementItem(item.id)}
                                 aria-label={`Remove one ${item.name}`}
-                                className="min-h-[38px] w-8 flex items-center justify-center hover:bg-[#14532D] transition-colors cursor-pointer"
+                                className="min-h-[40px] w-8 flex items-center justify-center hover:bg-[#14532D] transition-colors cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -554,7 +559,7 @@ export function CustomerMenuView({
                                 type="button"
                                 onClick={() => onQuickAddItem(item)}
                                 aria-label={`Add one more ${item.name}`}
-                                className="min-h-[38px] w-8 flex items-center justify-center hover:bg-[#14532D] transition-colors cursor-pointer"
+                                className="min-h-[40px] w-8 flex items-center justify-center hover:bg-[#14532D] transition-colors cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -635,7 +640,7 @@ export function CustomerMenuView({
 
       {/* Mobile Floating Bag CTA */}
       {cartItemCount > 0 && (
-        <div className="lg:hidden fixed bottom-[68px] inset-x-4 z-30">
+        <div className="lg:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)] inset-x-3.5 z-30">
           <button
             type="button"
             onClick={onOpenCart}

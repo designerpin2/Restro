@@ -8,7 +8,6 @@ import {
   ShoppingBag,
   BellRing,
   X,
-  LogIn,
   LogOut,
 } from 'lucide-react';
 import { RESERVED_USERNAMES } from './firebase';
@@ -20,7 +19,7 @@ import { LiveOrderTracker } from './components/LiveOrderTracker';
 import { KitchenDisplayView } from './components/KitchenDisplayView';
 import { RestroAdminView } from './components/RestroAdminView';
 import { SuperAdminView } from './components/SuperAdminView';
-import { AuthLoginModal } from './components/AuthLoginModal';
+import { RestroAdminLoginView } from './components/RestroAdminLoginView';
 import { SuperAdminLoginView } from './components/SuperAdminLoginView';
 import { playCustomerReadyChime, playKitchenNewOrderBell } from './utils/sound';
 import type {
@@ -36,6 +35,11 @@ import type {
 
 type AppTab = 'menu' | 'track' | 'kitchen' | 'restro_admin' | 'super_admin';
 
+interface RestroLoginRouteState {
+  isRestroLogin: boolean;
+  slug: string | null;
+}
+
 const STORAGE_ORDERS_KEY = 'kasa_my_order_ids';
 const STORAGE_CUSTOMER_KEY = 'kasa_customer_contact';
 
@@ -46,13 +50,41 @@ function detectSuperAdminLoginRoute(): boolean {
   return pathname === '/super-admin-login' || params.get('portal') === 'super-admin';
 }
 
+function detectRestroLoginRoute(): RestroLoginRouteState {
+  if (typeof window === 'undefined') return { isRestroLogin: false, slug: null };
+  const pathname = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+
+  // Primary clean route: /<restaurant-username>/login
+  const usernameLoginMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
+  if (usernameLoginMatch) {
+    const slug = usernameLoginMatch[1].toLowerCase();
+    if (slug !== 'super-admin-login') {
+      return { isRestroLogin: true, slug };
+    }
+  }
+
+  // Legacy route: /r/<restaurant-id>/login
+  const legacyLoginMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)\/login$/i);
+  if (legacyLoginMatch) {
+    return { isRestroLogin: true, slug: legacyLoginMatch[1].toLowerCase() };
+  }
+
+  // Legacy fallback: /restro-login or ?portal=restro-admin
+  if (pathname === '/restro-login' || params.get('portal') === 'restro-admin') {
+    const restroParam = params.get('restaurant')?.toLowerCase() || null;
+    return { isRestroLogin: true, slug: restroParam };
+  }
+
+  return { isRestroLogin: false, slug: null };
+}
+
 function readInitialQueryParams(): {
   tab: AppTab;
   restaurantId: string | null;
   restaurantSlug: string | null;
   fulfillment: FulfillmentType;
   table: string;
-  openRestroLogin: boolean;
 } {
   if (typeof window === 'undefined') {
     return {
@@ -61,7 +93,6 @@ function readInitialQueryParams(): {
       restaurantSlug: null,
       fulfillment: 'dine_in',
       table: '3',
-      openRestroLogin: false,
     };
   }
   const pathname = window.location.pathname.replace(/\/+$/, '');
@@ -69,24 +100,23 @@ function readInitialQueryParams(): {
   const view = params.get('view');
   const table = params.get('table');
   const mode = params.get('mode');
-  const legacyPathMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)/);
+  const legacyPathMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)(?:\/login)?$/i);
+  const usernameLoginMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
   const rootUsernameMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})$/);
-  const candidateSlug = rootUsernameMatch ? rootUsernameMatch[1].toLowerCase() : null;
+  const candidateSlug = (usernameLoginMatch?.[1] || rootUsernameMatch?.[1] || '').toLowerCase() || null;
   const restaurantSlug =
     candidateSlug && !RESERVED_USERNAMES.has(candidateSlug) ? candidateSlug : null;
   const restaurantId =
     params.get('restaurant') || (legacyPathMatch ? legacyPathMatch[1] : null);
-  const openRestroLogin =
-    params.get('portal') === 'restro-admin' || pathname === '/restro-login';
 
   // Public visitors can open menu, track, or kitchen directly; admin views require authentication
   const tab: AppTab = view === 'kitchen' || view === 'track' ? view : 'menu';
 
   if (mode === 'street') {
-    return { tab, restaurantId, restaurantSlug, fulfillment: 'street_queue', table: '', openRestroLogin };
+    return { tab, restaurantId, restaurantSlug, fulfillment: 'street_queue', table: '' };
   }
   if (mode === 'takeaway') {
-    return { tab, restaurantId, restaurantSlug, fulfillment: 'takeaway', table: '', openRestroLogin };
+    return { tab, restaurantId, restaurantSlug, fulfillment: 'takeaway', table: '' };
   }
   if (table) {
     return {
@@ -95,16 +125,18 @@ function readInitialQueryParams(): {
       restaurantSlug,
       fulfillment: 'dine_in',
       table: table.slice(0, 12),
-      openRestroLogin,
     };
   }
-  return { tab, restaurantId, restaurantSlug, fulfillment: 'dine_in', table: '3', openRestroLogin };
+  return { tab, restaurantId, restaurantSlug, fulfillment: 'dine_in', table: '3' };
 }
 
 export default function App() {
   const initialParams = useRef(readInitialQueryParams()).current;
 
   const [isSuperAdminRoute, setIsSuperAdminRoute] = useState<boolean>(detectSuperAdminLoginRoute);
+  const [restroLoginRoute, setRestroLoginRoute] = useState<RestroLoginRouteState>(
+    detectRestroLoginRoute
+  );
   const [activeTab, setActiveTab] = useState<AppTab>(initialParams.tab);
   const [activeRestaurantId, setActiveRestaurantId] = useState<string>(
     initialParams.restaurantId ?? 'swad-41'
@@ -117,10 +149,6 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(
-    initialParams.openRestroLogin
-  );
-  const [postLoginTargetTab, setPostLoginTargetTab] = useState<AppTab>('restro_admin');
 
   const [customerName, setCustomerName] = useState<string>(() => {
     try {
@@ -171,6 +199,7 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setIsSuperAdminRoute(detectSuperAdminLoginRoute());
+      setRestroLoginRoute(detectRestroLoginRoute());
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -264,31 +293,57 @@ export default function App() {
     return false;
   }, [isSuperAdmin, isRestroAdmin, authSession?.restaurantId, activeRestaurant.id]);
 
+  const restroLoginMatch = useMemo(() => {
+    if (!restroLoginRoute.isRestroLogin) return null;
+    if (!restroLoginRoute.slug) {
+      return { restaurant: activeRestaurant, notFoundSlug: null as string | null };
+    }
+    const slugLower = restroLoginRoute.slug.toLowerCase();
+    const matched = restaurants.find(
+      (r) => r.username?.toLowerCase() === slugLower || r.id.toLowerCase() === slugLower
+    );
+    if (matched) {
+      return { restaurant: matched, notFoundSlug: null as string | null };
+    }
+    return { restaurant: activeRestaurant, notFoundSlug: restroLoginRoute.slug };
+  }, [restroLoginRoute, restaurants, activeRestaurant]);
+
   // Auto-open the right login surface if user landed via an email OTP sign-in link on another device
   useEffect(() => {
     if (!pendingEmailLinkInfo || authSession) return;
     if (pendingEmailLinkInfo.role === 'super_admin') {
       setIsSuperAdminRoute(true);
     } else {
-      if (pendingEmailLinkInfo.restaurantId) {
-        setActiveRestaurantId(pendingEmailLinkInfo.restaurantId);
+      const matched = pendingEmailLinkInfo.restaurantId
+        ? restaurants.find((r) => r.id === pendingEmailLinkInfo.restaurantId)
+        : null;
+      if (matched) {
+        setActiveRestaurantId(matched.id);
       }
-      setIsLoginModalOpen(true);
+      setRestroLoginRoute((prev) => ({
+        isRestroLogin: true,
+        slug: matched?.username || matched?.id || prev.slug,
+      }));
     }
-  }, [pendingEmailLinkInfo, authSession]);
+  }, [pendingEmailLinkInfo, authSession, restaurants]);
 
-  // If an already-authenticated admin opens a direct ?portal=restro-admin link, route them cleanly
+  // If an already-authenticated admin visits /<username>/login, route them cleanly to their dashboard
   useEffect(() => {
-    if (authSession && isLoginModalOpen) {
-      setIsLoginModalOpen(false);
-      if (authSession.restaurantId) {
-        setActiveRestaurantId(authSession.restaurantId);
+    if (authSession && restroLoginRoute.isRestroLogin) {
+      const targetId =
+        authSession.restaurantId || restroLoginMatch?.restaurant.id || activeRestaurantId;
+      const target = restaurants.find((r) => r.id === targetId);
+      setActiveRestaurantId(targetId);
+      setRestroLoginRoute({ isRestroLogin: false, slug: null });
+      try {
+        const nextPath = target?.username ? `/${target.username}` : '/';
+        window.history.replaceState({}, '', nextPath);
+      } catch {
+        // Ignore history errors
       }
-      if (activeTab === 'menu') {
-        setActiveTab(authSession.role === 'super_admin' ? 'super_admin' : postLoginTargetTab);
-      }
+      setActiveTab(authSession.role === 'super_admin' ? 'super_admin' : 'restro_admin');
     }
-  }, [authSession, isLoginModalOpen, activeTab, postLoginTargetTab]);
+  }, [authSession, restroLoginRoute.isRestroLogin, restroLoginMatch, activeRestaurantId, restaurants]);
 
   // If user logs out while on a protected tab, return cleanly to Menu
   useEffect(() => {
@@ -483,27 +538,36 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleOpenRestroLogin = (targetTab: AppTab = 'restro_admin') => {
-    setPostLoginTargetTab(targetTab);
-    setIsLoginModalOpen(true);
-  };
-
   const handleRestroLoginSuccess = (session: AuthSession) => {
-    setIsLoginModalOpen(false);
-    if (session.restaurantId) {
-      setActiveRestaurantId(session.restaurantId);
-    }
+    const targetId =
+      session.restaurantId || restroLoginMatch?.restaurant.id || activeRestaurant.id;
+    const target = restaurants.find((r) => r.id === targetId);
+    setActiveRestaurantId(targetId);
+    setRestroLoginRoute({ isRestroLogin: false, slug: null });
     try {
-      const current = new URL(window.location.href);
-      if (current.searchParams.has('portal') || current.pathname === '/restro-login') {
-        current.searchParams.delete('portal');
-        const nextSearch = current.searchParams.toString();
-        window.history.replaceState({}, '', nextSearch ? `/?${nextSearch}` : '/');
-      }
+      const nextPath = target?.username ? `/${target.username}` : '/';
+      window.history.replaceState({}, '', nextPath);
     } catch {
       // Ignore history errors
     }
-    setActiveTab(postLoginTargetTab);
+    setActiveTab(session.role === 'super_admin' ? 'super_admin' : 'restro_admin');
+  };
+
+  const handleExitRestroLoginRoute = () => {
+    const matched = restroLoginMatch && !restroLoginMatch.notFoundSlug
+      ? restroLoginMatch.restaurant
+      : null;
+    if (matched) {
+      setActiveRestaurantId(matched.id);
+    }
+    setRestroLoginRoute({ isRestroLogin: false, slug: null });
+    try {
+      const nextPath = matched?.username ? `/${matched.username}` : '/';
+      window.history.replaceState({}, '', nextPath);
+    } catch {
+      // Ignore history errors
+    }
+    setActiveTab('menu');
   };
 
   const handleSuperAdminLoginSuccess = () => {
@@ -542,6 +606,32 @@ export default function App() {
     );
   }
 
+  // Dedicated Per-Restaurant Partner Login URL (/<username>/login) — hidden from public navigation
+  if (restroLoginRoute.isRestroLogin && !isAdminAuthenticated) {
+    const loginRestaurant = restroLoginMatch?.restaurant ?? activeRestaurant;
+    const loginSlug =
+      loginRestaurant.username || restroLoginRoute.slug || loginRestaurant.id;
+    return (
+      <RestroAdminLoginView
+        restaurantName={loginRestaurant.name}
+        restaurantSlug={loginSlug}
+        defaultRestaurantId={loginRestaurant.id}
+        notFoundSlug={restroLoginMatch?.notFoundSlug ?? null}
+        pendingEmailLinkInfo={pendingEmailLinkInfo}
+        onEmailPasswordSignIn={signInWithEmailPassword}
+        onVerifyEmailContinue={verifyCurrentEmailAndContinue}
+        onResendVerification={resendVerificationEmail}
+        onSendPasswordReset={sendPasswordReset}
+        onSendEmailOtp={sendEmailOtpLink}
+        onCompleteEmailOtp={completeEmailOtpSignIn}
+        onClearPendingEmailLink={clearPendingEmailLink}
+        onGoogleSignIn={signInWithGoogle}
+        onSuccess={handleRestroLoginSuccess}
+        onExit={handleExitRestroLoginRoute}
+      />
+    );
+  }
+
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const myActiveOrdersCount = orders.filter(
     (o) => myOrderIds.includes(o.id) && o.status !== 'completed'
@@ -571,7 +661,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col ${
+      className={`min-h-[100dvh] flex flex-col overflow-x-clip ${
         isDarkHeader ? 'bg-[#121312]' : 'bg-[#F7F7F5]'
       }`}
     >
@@ -583,11 +673,11 @@ export default function App() {
             : 'bg-white/92 border-[#E5E5E0] text-[#141413]'
         }`}
       >
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           <button
             type="button"
             onClick={() => setActiveTab('menu')}
-            className="font-display text-xl font-semibold tracking-tight whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate max-w-[58vw] sm:max-w-none cursor-pointer text-left"
           >
             {activeTab === 'super_admin' ? 'Swad Platform' : activeRestaurant.name}
           </button>
@@ -619,43 +709,30 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {(activeTab === 'menu' || (activeTab === 'kitchen' && !canManageActiveKitchen)) && (
               <button
                 type="button"
                 onClick={() => setIsCheckoutOpen(true)}
-                className="min-h-[40px] px-3.5 sm:px-4 rounded-xl bg-[#166534] text-white hover:bg-[#14532D] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#166534] text-white hover:bg-[#14532D] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ShoppingBag className="w-3.5 h-3.5" />
                 {cartItemCount > 0 ? `Bag (${cartItemCount})` : 'Order Bag'}
               </button>
             )}
 
-            {!isAdminAuthenticated ? (
-              <button
-                type="button"
-                onClick={() => handleOpenRestroLogin('restro_admin')}
-                className={`min-h-[40px] px-3.5 sm:px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isDarkHeader
-                    ? 'bg-[#F3F3EF] text-[#121312] hover:bg-white'
-                    : 'border border-[#E5E5E0] bg-white text-[#141413] hover:bg-[#F2F2EE]'
-                }`}
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                Login
-              </button>
-            ) : (
+            {isAdminAuthenticated && (
               <button
                 type="button"
                 onClick={handleLogout}
-                className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[40px] px-3 sm:px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isDarkHeader
                     ? 'bg-[#272B27] text-[#E5E7E3] hover:bg-[#353A35]'
                     : 'border border-[#E5E5E0] bg-white text-[#141413] hover:bg-[#F2F2EE]'
                 }`}
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Logout
+                <span>Logout</span>
               </button>
             )}
           </div>
@@ -694,7 +771,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1">
+      <main className="flex-1 min-w-0">
         {activeTab === 'menu' && (
           <CustomerMenuView
             restaurant={activeRestaurant}
@@ -736,12 +813,10 @@ export default function App() {
             activeRestaurant={activeRestaurant}
             settings={activeVenueSettings}
             soundEnabled={kitchenSoundEnabled}
-            isAdminAuthenticated={isAdminAuthenticated}
             canManageActiveOutlet={canManageActiveKitchen}
             canSwitchOutlets={isSuperAdmin}
             onSelectRestaurant={handleSelectRestaurant}
             onToggleSound={() => setKitchenSoundEnabled((v) => !v)}
-            onOpenLogin={() => handleOpenRestroLogin('kitchen')}
             onOpenMenu={() => setActiveTab('menu')}
             onSelectItem={setCustomizingItem}
             onQuickAddItem={handleQuickAddItem}
@@ -811,11 +886,15 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation — Public sees ONLY Menu, Track, Kitchen, Login */}
+      {/* Mobile Fixed Bottom Navigation — Public sees ONLY Menu, Track, Kitchen (no Login) */}
       <nav
         aria-label="Mobile navigation"
-        className={`no-print md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t backdrop-blur-md grid items-center ${
-          isSuperAdmin ? 'grid-cols-5' : 'grid-cols-4'
+        className={`no-print md:hidden fixed bottom-0 inset-x-0 z-40 min-h-[60px] pb-[env(safe-area-inset-bottom)] border-t backdrop-blur-md grid items-center ${
+          isSuperAdmin
+            ? 'grid-cols-5'
+            : isAdminAuthenticated
+              ? 'grid-cols-4'
+              : 'grid-cols-3'
         } ${
           isDarkHeader
             ? 'bg-[#121312]/95 border-[#252825] text-[#A3A6A1]'
@@ -825,50 +904,43 @@ export default function App() {
         <button
           type="button"
           onClick={() => setActiveTab('menu')}
-          className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+          className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
             activeTab === 'menu' ? (isDarkHeader ? 'text-[#86EFAC]' : 'text-[#166534]') : ''
           }`}
         >
           <UtensilsCrossed className="w-5 h-5" />
-          <span className="text-[10px] font-medium tracking-tight">Menu</span>
+          <span className="text-[11px] font-medium tracking-tight">Menu</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('track')}
-          className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+          className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors relative ${
             activeTab === 'track' ? (isDarkHeader ? 'text-[#86EFAC]' : 'text-[#166534]') : ''
           }`}
         >
           <Clock className="w-5 h-5" />
-          <span className="text-[10px] font-medium tracking-tight">Track</span>
+          <span className="text-[11px] font-medium tracking-tight">
+            {myActiveOrdersCount > 0 ? `Track (${myActiveOrdersCount})` : 'Track'}
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('kitchen')}
-          className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+          className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
             activeTab === 'kitchen' ? (isDarkHeader ? 'text-[#86EFAC]' : 'text-[#166534]') : ''
           }`}
         >
           <ChefHat className="w-5 h-5" />
-          <span className="text-[10px] font-medium tracking-tight">Kitchen</span>
+          <span className="text-[11px] font-medium tracking-tight">Kitchen</span>
         </button>
 
-        {!isAdminAuthenticated ? (
-          <button
-            type="button"
-            onClick={() => handleOpenRestroLogin('restro_admin')}
-            className="h-full flex flex-col items-center justify-center gap-1 transition-colors"
-          >
-            <LogIn className="w-5 h-5" />
-            <span className="text-[10px] font-medium tracking-tight">Login</span>
-          </button>
-        ) : (
+        {isAdminAuthenticated && (
           <button
             type="button"
             onClick={() => setActiveTab('restro_admin')}
-            className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+            className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
               activeTab === 'restro_admin'
                 ? isDarkHeader
                   ? 'text-[#86EFAC]'
@@ -877,7 +949,7 @@ export default function App() {
             }`}
           >
             <Store className="w-5 h-5" />
-            <span className="text-[10px] font-medium tracking-tight">Restro</span>
+            <span className="text-[11px] font-medium tracking-tight">Restro</span>
           </button>
         )}
 
@@ -885,7 +957,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('super_admin')}
-            className={`h-full flex flex-col items-center justify-center gap-1 transition-colors ${
+            className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
               activeTab === 'super_admin'
                 ? isDarkHeader
                   ? 'text-[#86EFAC]'
@@ -894,28 +966,10 @@ export default function App() {
             }`}
           >
             <ShieldCheck className="w-5 h-5" />
-            <span className="text-[10px] font-medium tracking-tight">Super</span>
+            <span className="text-[11px] font-medium tracking-tight">Super</span>
           </button>
         )}
       </nav>
-
-      {/* Restaurant Admin Login Modal */}
-      <AuthLoginModal
-        isOpen={isLoginModalOpen}
-        restaurantName={activeRestaurant.name}
-        defaultRestaurantId={activeRestaurant.id}
-        pendingEmailLinkInfo={pendingEmailLinkInfo}
-        onEmailPasswordSignIn={signInWithEmailPassword}
-        onVerifyEmailContinue={verifyCurrentEmailAndContinue}
-        onResendVerification={resendVerificationEmail}
-        onSendPasswordReset={sendPasswordReset}
-        onSendEmailOtp={sendEmailOtpLink}
-        onCompleteEmailOtp={completeEmailOtpSignIn}
-        onClearPendingEmailLink={clearPendingEmailLink}
-        onGoogleSignIn={signInWithGoogle}
-        onSuccess={handleRestroLoginSuccess}
-        onClose={() => setIsLoginModalOpen(false)}
-      />
 
       {/* Customization Modal */}
       {customizingItem && (

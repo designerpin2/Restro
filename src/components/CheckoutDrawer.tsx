@@ -111,7 +111,7 @@ export function CheckoutDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white h-full flex flex-col border-l border-[#E5E5E0] shadow-2xl"
+        className="w-full max-w-md bg-white h-[100dvh] flex flex-col border-l border-[#E5E5E0] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-[#E5E5E0] flex items-center justify-between">
@@ -187,7 +187,7 @@ export function CheckoutDrawer({
                           type="button"
                           onClick={() => onUpdateQuantity(item.cartItemId, -1)}
                           aria-label={`Remove one ${item.name}`}
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] rounded-l-lg cursor-pointer"
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] rounded-l-lg cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -198,7 +198,7 @@ export function CheckoutDrawer({
                           type="button"
                           onClick={() => onUpdateQuantity(item.cartItemId, 1)}
                           aria-label={`Add one ${item.name}`}
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] rounded-r-lg cursor-pointer"
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] rounded-r-lg cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -207,7 +207,7 @@ export function CheckoutDrawer({
                       <button
                         type="button"
                         onClick={() => onRemoveItem(item.cartItemId)}
-                        className="min-h-[36px] px-2 text-xs text-[#6B6B65] hover:text-[#B91C1C] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        className="min-h-[40px] px-2 text-xs text-[#6B6B65] hover:text-[#B91C1C] inline-flex items-center gap-1 transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Remove
@@ -229,7 +229,7 @@ export function CheckoutDrawer({
                     <button
                       type="button"
                       onClick={() => onFulfillmentChange('dine_in')}
-                      className={`min-h-[40px] px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`min-h-[42px] px-1.5 sm:px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                         effectiveFulfillment === 'dine_in'
                           ? 'bg-white text-[#141413] shadow-xs'
                           : 'text-[#575752] hover:text-[#141413]'
@@ -241,7 +241,7 @@ export function CheckoutDrawer({
                   <button
                     type="button"
                     onClick={() => onFulfillmentChange('takeaway')}
-                    className={`min-h-[40px] px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[42px] px-1.5 sm:px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                       effectiveFulfillment === 'takeaway'
                         ? 'bg-white text-[#141413] shadow-xs'
                         : 'text-[#575752] hover:text-[#141413]'
@@ -252,13 +252,14 @@ export function CheckoutDrawer({
                   <button
                     type="button"
                     onClick={() => onFulfillmentChange('street_queue')}
-                    className={`min-h-[40px] px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[42px] px-1.5 sm:px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                       effectiveFulfillment === 'street_queue'
                         ? 'bg-white text-[#141413] shadow-xs'
                         : 'text-[#575752] hover:text-[#141413]'
                     }`}
                   >
-                    Counter Queue
+                    <span className="sm:hidden">Queue</span>
+                    <span className="hidden sm:inline">Counter Queue</span>
                   </button>
                 </div>
 
@@ -434,7 +435,7 @@ export function CheckoutDrawer({
               )}
             </div>
 
-            <div className="p-4 sm:px-5 border-t border-[#E5E5E0] bg-white">
+            <div className="p-4 sm:px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#E5E5E0] bg-white">
               <button
                 type="submit"
                 disabled={submitting}

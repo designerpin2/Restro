@@ -96,12 +96,12 @@ export function QrPitchStudio({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-10 pb-24 lg:pb-12">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-10 space-y-8 sm:space-y-10 pb-24 lg:pb-12">
       <div className="max-w-2xl no-print">
         <p className="text-xs font-medium text-[#575752]">
           Field Prototype &amp; Local Restaurant Pitch Kit
         </p>
-        <h1 className="mt-1.5 font-display text-3xl sm:text-4xl font-semibold text-[#141413]">
+        <h1 className="mt-1.5 font-display text-2xl sm:text-4xl font-semibold text-[#141413]">
           Table Stickers &amp; Counter QR Studio
         </h1>
         <p className="mt-2.5 text-sm sm:text-base text-[#575752] leading-relaxed">
@@ -110,12 +110,12 @@ export function QrPitchStudio({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Left: Live Venue Configurator */}
-        <div className="lg:col-span-6 space-y-6 no-print">
+        <div className="lg:col-span-6 space-y-5 sm:space-y-6 no-print">
           <form
             onSubmit={handleSaveVenue}
-            className="bg-white rounded-2xl border border-[#E5E5E0] p-6 space-y-5"
+            className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-5"
           >
             <div>
               <h2 className="font-display text-xl font-semibold text-[#141413]">
@@ -215,45 +215,48 @@ export function QrPitchStudio({
           </form>
 
           {/* Sticker Type Selector */}
-          <div className="bg-white rounded-2xl border border-[#E5E5E0] p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-4">
             <h2 className="font-display text-xl font-semibold text-[#141413]">
               2. Generate Sticker or Counter Poster
             </h2>
 
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F2F2EE]">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F2F2EE]">
               <button
                 type="button"
                 disabled={venueMode === 'street_counter'}
                 onClick={() => setQrTarget('table')}
-                className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-40 cursor-pointer ${
+                className={`min-h-[40px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-40 cursor-pointer ${
                   effectiveQrTarget === 'table'
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
                 }`}
               >
-                Table Sticker
+                <span className="sm:hidden">Table</span>
+                <span className="hidden sm:inline">Table Sticker</span>
               </button>
               <button
                 type="button"
                 onClick={() => setQrTarget('street')}
-                className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   effectiveQrTarget === 'street'
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
                 }`}
               >
-                Street Queue
+                <span className="sm:hidden">Queue</span>
+                <span className="hidden sm:inline">Street Queue</span>
               </button>
               <button
                 type="button"
                 onClick={() => setQrTarget('takeaway')}
-                className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[40px] px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   effectiveQrTarget === 'takeaway'
                     ? 'bg-white text-[#141413] shadow-xs'
                     : 'text-[#575752] hover:text-[#141413]'
                 }`}
               >
-                Takeaway Desk
+                <span className="sm:hidden">Takeaway</span>
+                <span className="hidden sm:inline">Takeaway Desk</span>
               </button>
             </div>
 
@@ -284,11 +287,11 @@ export function QrPitchStudio({
               </div>
             )}
 
-            <div className="pt-2 flex flex-wrap gap-2.5">
+            <div className="pt-2 grid grid-cols-1 sm:flex sm:flex-wrap gap-2.5">
               <button
                 type="button"
                 onClick={handleSimulate}
-                className="min-h-[44px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <ExternalLink className="w-4 h-4" />
                 Simulate Scanning This QR
@@ -296,7 +299,7 @@ export function QrPitchStudio({
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-[#141413] text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-[#141413] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 {copied ? <Check className="w-4 h-4 text-[#166534]" /> : <Copy className="w-4 h-4" />}
                 {copied ? 'Link Copied' : 'Copy Link'}
@@ -304,7 +307,7 @@ export function QrPitchStudio({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-[#141413] text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-[#141413] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 Print Standee
@@ -315,7 +318,7 @@ export function QrPitchStudio({
 
         {/* Right: Printable Tabletop Standee Preview */}
         <div className="lg:col-span-6 flex justify-center">
-          <div className="print-only-card w-full max-w-md bg-white rounded-3xl border border-[#E5E5E0] p-7 sm:p-9 text-center space-y-6 shadow-sm">
+          <div className="print-only-card w-full max-w-md bg-white rounded-3xl border border-[#E5E5E0] p-5 sm:p-9 text-center space-y-5 sm:space-y-6 shadow-sm">
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-[#166534]">100% Pure Eggs · Pure Desi Ghee (+₹20)</p>
               <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
@@ -330,13 +333,14 @@ export function QrPitchStudio({
               </p>
             </div>
 
-            <div className="inline-flex p-5 rounded-2xl bg-[#F7F7F5] border border-[#E5E5E0]">
+            <div className="inline-flex max-w-full p-3.5 sm:p-5 rounded-2xl bg-[#F7F7F5] border border-[#E5E5E0]">
               <QRCodeSVG
                 value={qrUrl}
                 size={210}
                 level="M"
                 bgColor="#F7F7F5"
                 fgColor="#141413"
+                className="max-w-full h-auto"
               />
             </div>
 

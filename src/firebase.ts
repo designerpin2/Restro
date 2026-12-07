@@ -119,17 +119,19 @@ export function getRestaurantLoginUrl(
   restaurantId: string,
   username?: string
 ): string {
+  const safeUsername = sanitizeUsername(username);
+  const slug = safeUsername || restaurantId;
   const base = getRestaurantPublicUrl(customUrl, restaurantId, username);
   try {
     const parsed = new URL(base);
-    const hasSlugPath = parsed.pathname.length > 1;
-    if (!hasSlugPath && !parsed.searchParams.get('restaurant')) {
-      parsed.searchParams.set('restaurant', restaurantId);
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    if (cleanPath && cleanPath !== '/') {
+      const basePath = cleanPath.endsWith('/login') ? cleanPath : `${cleanPath}/login`;
+      return `${parsed.origin}${basePath}`;
     }
-    parsed.searchParams.set('portal', 'restro-admin');
-    return parsed.toString();
+    return `${parsed.origin}/${encodeURIComponent(slug)}/login`;
   } catch {
-    return `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(restaurantId)}&portal=restro-admin`;
+    return `${LIVE_APP_URL}/${encodeURIComponent(slug)}/login`;
   }
 }
 

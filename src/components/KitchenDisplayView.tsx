@@ -14,7 +14,6 @@ import {
   Plus,
   Trash2,
   XCircle,
-  Lock,
   Save,
   Sparkles,
   Eye,
@@ -47,12 +46,10 @@ interface KitchenDisplayViewProps {
   activeRestaurant: Restaurant;
   settings: VenueSettings;
   soundEnabled: boolean;
-  isAdminAuthenticated: boolean;
   canManageActiveOutlet: boolean;
   canSwitchOutlets: boolean;
   onSelectRestaurant: (restaurantId: string) => void;
   onToggleSound: () => void;
-  onOpenLogin: () => void;
   onOpenMenu: () => void;
   onSelectItem: (item: MenuItem) => void;
   onQuickAddItem: (item: MenuItem) => void;
@@ -124,12 +121,10 @@ export function KitchenDisplayView({
   activeRestaurant,
   settings,
   soundEnabled,
-  isAdminAuthenticated,
   canManageActiveOutlet,
   canSwitchOutlets,
   onSelectRestaurant,
   onToggleSound,
-  onOpenLogin,
   onOpenMenu,
   onSelectItem,
   onQuickAddItem,
@@ -407,7 +402,6 @@ export function KitchenDisplayView({
         onSelectItem={onSelectItem}
         onQuickAddItem={onQuickAddItem}
         onOrderCombo={onOrderCombo}
-        onOpenLogin={onOpenLogin}
       />
     );
   }
@@ -645,7 +639,7 @@ export function KitchenDisplayView({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {restaurants.length > 1 && canSwitchOutlets && (
               <select
                 aria-label="Select kitchen outlet"
@@ -658,7 +652,7 @@ export function KitchenDisplayView({
                     onSelectRestaurant(e.target.value);
                   }
                 }}
-                className="min-h-[42px] px-3 rounded-xl bg-[#1B1D1B] border border-[#2D302D] text-xs font-semibold text-[#E5E7E3]"
+                className="w-full sm:w-auto min-h-[44px] px-3 rounded-xl bg-[#1B1D1B] border border-[#2D302D] text-xs font-semibold text-[#E5E7E3]"
               >
                 <option value="__all__">All Kitchens ({restaurants.length})</option>
                 {restaurants.map((r) => (
@@ -669,45 +663,32 @@ export function KitchenDisplayView({
               </select>
             )}
 
-            {!isAdminAuthenticated ? (
-              <button
-                type="button"
-                onClick={onOpenLogin}
-                className="min-h-[42px] px-4 rounded-xl bg-[#166534] hover:bg-[#15803D] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                Restaurant Admin Login
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPreviewPublicPage(true)}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-[#1B1D1B] border border-[#2D302D] hover:border-[#454A45] text-xs font-semibold text-[#E5E7E3] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Eye className="w-4 h-4 text-[#86EFAC]" />
-                  Public Kitchen Page
-                </button>
+            <button
+              type="button"
+              onClick={() => setPreviewPublicPage(true)}
+              className="flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl bg-[#1B1D1B] border border-[#2D302D] hover:border-[#454A45] text-xs font-semibold text-[#E5E7E3] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Eye className="w-4 h-4 text-[#86EFAC]" />
+              Public Page
+            </button>
 
-                <button
-                  type="button"
-                  onClick={onToggleSound}
-                  className="min-h-[42px] px-3.5 rounded-xl bg-[#1B1D1B] border border-[#2D302D] hover:border-[#454A45] text-xs font-semibold text-[#E5E7E3] inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  {soundEnabled ? (
-                    <>
-                      <Bell className="w-4 h-4 text-[#86EFAC]" />
-                      Bell On
-                    </>
-                  ) : (
-                    <>
-                      <BellOff className="w-4 h-4 text-[#9B9F99]" />
-                      Muted
-                    </>
-                  )}
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className="flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl bg-[#1B1D1B] border border-[#2D302D] hover:border-[#454A45] text-xs font-semibold text-[#E5E7E3] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {soundEnabled ? (
+                <>
+                  <Bell className="w-4 h-4 text-[#86EFAC]" />
+                  Bell On
+                </>
+              ) : (
+                <>
+                  <BellOff className="w-4 h-4 text-[#9B9F99]" />
+                  Muted
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -773,7 +754,7 @@ export function KitchenDisplayView({
         </section>
 
         {/* Admin Kitchen Sub-Navigation (Tickets / Customize Menu / Edit Chef & Owner) */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D] w-fit max-w-full overflow-x-auto">
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D] w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar">
           {(
             [
               {
@@ -795,7 +776,7 @@ export function KitchenDisplayView({
                 key={tab.id}
                 type="button"
                 onClick={() => setKitchenTab(tab.id)}
-                className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[42px] px-3.5 sm:px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   kitchenTab === tab.id
                     ? 'bg-[#F3F3EF] text-[#121312]'
                     : 'text-[#A3A6A1] hover:text-white'
@@ -813,27 +794,27 @@ export function KitchenDisplayView({
           <>
             {/* 4-Column Summary Metrics Bar */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">1. Incoming Queue</p>
-                <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-white">
+              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-3.5 sm:px-4 py-3 sm:py-3.5">
+                <p className="text-[11px] sm:text-xs text-[#9B9F99]">1. Incoming Queue</p>
+                <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-white">
                   {placedOrders.length}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">2. Preparing</p>
-                <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#FBBF24]">
+              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-3.5 sm:px-4 py-3 sm:py-3.5">
+                <p className="text-[11px] sm:text-xs text-[#9B9F99]">2. Preparing</p>
+                <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#FBBF24]">
                   {preparingOrders.length}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">3. Ready to Pick</p>
-                <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#86EFAC]">
+              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-3.5 sm:px-4 py-3 sm:py-3.5">
+                <p className="text-[11px] sm:text-xs text-[#9B9F99]">3. Ready to Pick</p>
+                <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#86EFAC]">
                   {readyOrders.length}
                 </p>
               </div>
-              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-4 py-3.5">
-                <p className="text-xs text-[#9B9F99]">4. Order Complete</p>
-                <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#D4D6D2]">
+              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-3.5 sm:px-4 py-3 sm:py-3.5">
+                <p className="text-[11px] sm:text-xs text-[#9B9F99]">4. Order Complete</p>
+                <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#D4D6D2]">
                   {completedOrders.length}
                 </p>
               </div>
@@ -843,23 +824,23 @@ export function KitchenDisplayView({
             <div className="xl:hidden grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#1B1D1B] border border-[#2D302D]">
               {(
                 [
-                  { key: 'placed', label: `Queue (${placedOrders.length})` },
-                  { key: 'preparing', label: `Prep (${preparingOrders.length})` },
-                  { key: 'ready', label: `Ready (${readyOrders.length})` },
-                  { key: 'completed', label: `Done (${completedOrders.length})` },
+                  { key: 'placed', label: 'Queue', count: placedOrders.length },
+                  { key: 'preparing', label: 'Prep', count: preparingOrders.length },
+                  { key: 'ready', label: 'Ready', count: readyOrders.length },
+                  { key: 'completed', label: 'Done', count: completedOrders.length },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setMobileColumn(tab.key)}
-                  className={`min-h-[40px] px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] px-1 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
                     mobileColumn === tab.key
                       ? 'bg-[#F3F3EF] text-[#121312]'
                       : 'text-[#A3A6A1] hover:text-white'
                   }`}
                 >
-                  {tab.label}
+                  {tab.label} ({tab.count})
                 </button>
               ))}
             </div>
@@ -1203,8 +1184,8 @@ export function KitchenDisplayView({
               </button>
             </form>
 
-            <div className="lg:col-span-7 rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-5 sm:p-6 space-y-4">
-              <div className="flex items-baseline justify-between gap-2">
+            <div className="lg:col-span-7 rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-4 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
                 <h2 className="font-display text-xl font-semibold text-white">
                   Active Kitchen Menu ({activeRestaurant.menu.length})
                 </h2>
@@ -1218,26 +1199,28 @@ export function KitchenDisplayView({
                   return (
                     <div
                       key={item.id}
-                      className={`py-3 first:pt-0 flex items-center justify-between gap-3 text-xs rounded-lg transition-colors ${
+                      className={`py-3.5 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs rounded-lg transition-colors ${
                         isBeingEdited ? 'bg-[#232923] px-2.5 -mx-2.5' : ''
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <DietIcon isVeg={item.isVeg} />
+                      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                        <div className="pt-0.5 sm:pt-0 shrink-0">
+                          <DietIcon isVeg={item.isVeg} />
+                        </div>
                         <div className="min-w-0">
-                          <p className="font-semibold text-white truncate">{item.name}</p>
-                          <p className="text-[11px] text-[#9B9F99] truncate">
+                          <p className="font-semibold text-white leading-snug">{item.name}</p>
+                          <p className="text-[11px] text-[#9B9F99] mt-0.5">
                             {item.category} ·{' '}
                             {item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)}
                             {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}m
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 pl-6 sm:pl-0">
                         <button
                           type="button"
                           onClick={() => handleStartEditDish(item)}
-                          className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                          className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                             isBeingEdited
                               ? 'bg-[#F3F3EF] text-[#121312]'
                               : 'bg-[#272B27] hover:bg-[#353A35] text-[#E5E7E3]'
@@ -1251,7 +1234,7 @@ export function KitchenDisplayView({
                           onClick={() =>
                             onUpdateDish(activeRestaurant.id, item.id, { isAvailable: !available })
                           }
-                          className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
                             available
                               ? 'bg-[#166534]/25 text-[#86EFAC]'
                               : 'bg-[#272B27] text-[#9B9F99]'
@@ -1276,7 +1259,7 @@ export function KitchenDisplayView({
                             if (editingDishId === item.id) resetDishForm();
                             void onDeleteDish(activeRestaurant.id, item.id);
                           }}
-                          className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-[#9B9F99] hover:text-[#FCA5A5] hover:bg-[#450A0A]/40 cursor-pointer"
+                          className="min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-lg flex items-center justify-center text-[#9B9F99] hover:text-[#FCA5A5] hover:bg-[#450A0A]/40 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

@@ -150,7 +150,7 @@ export function MenuItemModal({
             <div className="flex items-start justify-between gap-4">
               <h2
                 id="customize-item-title"
-                className="font-display text-2xl font-semibold text-[#141413] leading-snug"
+                className="font-display text-xl sm:text-2xl font-semibold text-[#141413] leading-snug"
               >
                 {item.name}
               </h2>
@@ -266,7 +266,7 @@ export function MenuItemModal({
           </div>
         </div>
 
-        <div className="p-4 sm:px-6 border-t border-[#E5E5E0] bg-white flex items-center gap-3">
+        <div className="p-4 sm:px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#E5E5E0] bg-white flex items-center gap-3">
           <div className="flex items-center border border-[#E5E5E0] rounded-xl bg-[#F7F7F5]">
             <button
               type="button"
