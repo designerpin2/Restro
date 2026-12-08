@@ -280,14 +280,14 @@ service cloud.firestore {
           'fulfillmentType', 'tableNumber', 'customerName', 'customerPhoneMasked',
           'phoneHash', 'paymentMethod', 'paymentStatus', 'items', 'estimatedMinutes',
           'subtotal', 'tax', 'total', 'estimatedCost', 'pings',
-          'createdAt', 'updatedAt', 'preparingAt', 'readyAt', 'completedAt'
+          'createdAt', 'updatedAt', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt'
         ]) &&
         data.id == orderId &&
         isValidId(data.id) &&
         isValidId(data.restaurantId) &&
         data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 100 &&
         data.tokenNumber is number && data.tokenNumber >= 1 && data.tokenNumber <= 999999 &&
-        data.status in ['placed', 'preparing', 'ready', 'completed'] &&
+        data.status in ['placed', 'preparing', 'ready', 'completed', 'cancelled'] &&
         data.fulfillmentType in ['dine_in', 'takeaway', 'street_queue'] &&
         (!('tableNumber' in data) || (data.tableNumber is string && data.tableNumber.size() <= 16)) &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
@@ -308,7 +308,8 @@ service cloud.firestore {
         data.updatedAt is timestamp &&
         (!('preparingAt' in data) || (data.preparingAt is string && data.preparingAt.size() <= 40)) &&
         (!('readyAt' in data) || (data.readyAt is string && data.readyAt.size() <= 40)) &&
-        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40));
+        (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 40)) &&
+        (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 40));
     }
 
     function isValidOrderContact(data, orderId) {
@@ -504,7 +505,7 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId);
       allow list: if isAnyAdmin() ||
-        resource.data.status in ['placed', 'preparing', 'ready', 'completed'];
+        resource.data.status in ['placed', 'preparing', 'ready', 'completed', 'cancelled'];
       allow create: if isValidId(orderId) &&
         isValidOrder(incoming(), orderId) &&
         incoming().status == 'placed' &&
@@ -513,7 +514,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         restaurantExistsOrSeeded(incoming().restaurantId) &&
         existsAfter(/databases/$(database)/documents/orderContacts/$(orderId));
-      allow update: if isVerifiedUser() && isValidId(orderId) &&
+      allow update: if isValidId(orderId) &&
         isValidOrder(incoming(), orderId) &&
         incoming().id == existing().id &&
         incoming().restaurantId == existing().restaurantId &&
@@ -528,17 +529,30 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          existing().status != 'completed'
-            ? isRestroAdminFor(existing().restaurantId)
-            : isSuperAdmin()
-        ) &&
-        (
-          // Action 1: Advance kitchen status (with optional auto-ping)
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'status', 'preparingAt', 'readyAt', 'completedAt', 'pings', 'updatedAt'
-          ]) ||
-          // Action 2: Send customer ready ping without status change
-          incoming().diff(existing()).affectedKeys().hasOnly(['pings', 'updatedAt'])
+          // Path 1: Guest self-cancellation within the 90-second window (+5s network tolerance)
+          (
+            existing().status == 'placed' &&
+            incoming().status == 'cancelled' &&
+            request.time <= existing().createdAt + duration.value(95, 's') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt'])
+          ) ||
+          // Path 2: Verified Restaurant / Kitchen / Super Admin updates
+          (
+            isVerifiedUser() &&
+            (
+              (existing().status != 'completed' && existing().status != 'cancelled')
+                ? isRestroAdminFor(existing().restaurantId)
+                : isSuperAdmin()
+            ) &&
+            (
+              // Action 1: Advance kitchen status (with optional auto-ping)
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt', 'pings', 'updatedAt'
+              ]) ||
+              // Action 2: Send customer ready ping without status change
+              incoming().diff(existing()).affectedKeys().hasOnly(['pings', 'updatedAt'])
+            )
+          )
         );
       allow delete: if isVerifiedUser() && isValidId(orderId) && isSuperAdmin();
     }

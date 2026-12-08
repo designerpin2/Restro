@@ -259,6 +259,7 @@ export default function App() {
     logout,
     lookupOrdersByPhone,
     createOrder,
+    cancelOrder,
     updateOrderStatus,
     pingCustomer,
     createRestaurant,
@@ -732,7 +733,7 @@ export default function App() {
 
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const myActiveOrdersCount = orders.filter(
-    (o) => myOrderIds.includes(o.id) && o.status !== 'completed'
+    (o) => myOrderIds.includes(o.id) && o.status !== 'completed' && o.status !== 'cancelled'
   ).length;
   const kitchenActiveCount = orders.filter(
     (o) =>
@@ -901,6 +902,7 @@ export default function App() {
             onOrderMore={() => setActiveTab('menu')}
             onLookupHistoryByPhone={lookupOrdersByPhone}
             onReorder={handleReorder}
+            onCancelOrder={cancelOrder}
           />
         )}
 

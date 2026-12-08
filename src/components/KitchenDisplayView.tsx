@@ -22,6 +22,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
+import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
 import type {
   MenuItem,
   Order,
@@ -111,6 +112,13 @@ function formatFulfillmentShort(order: Order): string {
     return 'Takeaway';
   }
   return 'Counter Queue';
+}
+
+function formatGraceCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 function parseOptionalPlateSizes(
@@ -263,9 +271,29 @@ export function KitchenDisplayView({
   }, [canManageActiveOutlet, kitchenTab]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Alert kitchen briefly if an incoming ticket is cancelled by the guest within the 90s window
+  const prevPlacedIdsRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    const prevMap = prevPlacedIdsRef.current;
+    if (prevMap.size > 0) {
+      for (const [id, token] of prevMap.entries()) {
+        const updated = orders.find((o) => o.id === id);
+        if (updated && updated.status === 'cancelled') {
+          setTicketNotice(`Order #${token} was cancelled by the customer within the 90s window.`);
+          window.setTimeout(() => setTicketNotice(null), 5000);
+        }
+      }
+    }
+    const nextMap = new Map<string, number>();
+    orders
+      .filter((o) => o.status === 'placed')
+      .forEach((o) => nextMap.set(o.id, o.tokenNumber));
+    prevPlacedIdsRef.current = nextMap;
+  }, [orders]);
 
   const scopedOrders = useMemo(
     () =>
@@ -584,9 +612,19 @@ export function KitchenDisplayView({
   );
 
   const renderTicket = (order: Order) => {
-    const elapsedMin = Math.max(
+    const elapsedSeconds = Math.max(
       0,
-      Math.floor((nowMs - new Date(order.createdAt).getTime()) / 60000)
+      Math.floor((nowMs - new Date(order.createdAt).getTime()) / 1000)
+    );
+    const elapsedMin = Math.floor(elapsedSeconds / 60);
+    const cancelGraceLeft =
+      order.status === 'placed'
+        ? Math.max(0, ORDER_CANCEL_WINDOW_SECONDS - elapsedSeconds)
+        : 0;
+    const isAcceptLocked = order.status === 'placed' && cancelGraceLeft > 0;
+    const gracePct = Math.max(
+      0,
+      Math.min(100, (cancelGraceLeft / ORDER_CANCEL_WINDOW_SECONDS) * 100)
     );
     const isUrgent = elapsedMin >= 10 && order.status !== 'ready' && order.status !== 'completed';
     const isBusy = busyId === order.id;
@@ -707,15 +745,42 @@ export function KitchenDisplayView({
         {canManageActiveOutlet && !isCompleted && (
           <div className="pt-3 border-t border-[#2A2D2A] space-y-2">
             {order.status === 'placed' && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleStatusChange(order.id, 'preparing')}
-                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                <ChefHat className="w-4 h-4" />
-                {isBusy ? 'Moving to Preparing...' : 'Start Preparing'}
-              </button>
+              <div className="space-y-2">
+                {isAcceptLocked && (
+                  <div className="rounded-xl bg-[#242724] border border-[#343934] px-3 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[#D4D6D2] font-medium">Customer cancel window</span>
+                      <span className="font-mono tabular-nums font-semibold text-[#FBBF24]">
+                        {formatGraceCountdown(cancelGraceLeft)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#171917] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#F59E0B] transition-[width] duration-1000 ease-linear"
+                        style={{ width: `${gracePct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isBusy || isAcceptLocked}
+                  onClick={() => void handleStatusChange(order.id, 'preparing')}
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                    isAcceptLocked
+                      ? 'bg-[#2A2D2A] border border-[#3A3E3A] text-[#8E938C] cursor-not-allowed'
+                      : 'bg-[#D97706] hover:bg-[#B45309] disabled:opacity-60 text-white cursor-pointer'
+                  }`}
+                >
+                  <ChefHat className="w-4 h-4" />
+                  {isBusy
+                    ? 'Moving to Preparing...'
+                    : isAcceptLocked
+                      ? `Start Preparing (in ${formatGraceCountdown(cancelGraceLeft)})`
+                      : 'Start Preparing'}
+                </button>
+              </div>
             )}
 
             {order.status === 'preparing' && (

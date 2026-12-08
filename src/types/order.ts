@@ -1,6 +1,8 @@
 export type FulfillmentType = 'dine_in' | 'takeaway' | 'street_queue';
 
-export type OrderStatus = 'placed' | 'preparing' | 'ready' | 'completed';
+export type OrderStatus = 'placed' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+
+export const ORDER_CANCEL_WINDOW_SECONDS = 90;
 
 export type PaymentMethod = 'upi' | 'card' | 'counter';
 
@@ -120,6 +122,7 @@ export interface Order {
   preparingAt?: string;
   readyAt?: string;
   completedAt?: string;
+  cancelledAt?: string;
   pings: CustomerPing[];
 }
 

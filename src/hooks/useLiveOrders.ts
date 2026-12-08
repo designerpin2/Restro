@@ -44,6 +44,7 @@ import {
 } from '../firebase';
 import { buildPlateSizeModifier, buildStandardModifiers } from '../data/menu';
 import { createSeedPlatformState } from '../data/seedData';
+import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
 import type {
   AdminEmailGrant,
   AuthRole,
@@ -933,7 +934,7 @@ export function useLiveOrders(options?: {
     const path = 'orders';
     const q = query(
       collection(db, path),
-      where('status', 'in', ['placed', 'preparing', 'ready', 'completed']),
+      where('status', 'in', ['placed', 'preparing', 'ready', 'completed', 'cancelled']),
       limit(200)
     );
     const unsub = onSnapshot(
@@ -964,6 +965,7 @@ export function useLiveOrders(options?: {
             preparingAt: typeof d.preparingAt === 'string' ? d.preparingAt : undefined,
             readyAt: typeof d.readyAt === 'string' ? d.readyAt : undefined,
             completedAt: typeof d.completedAt === 'string' ? d.completedAt : undefined,
+            cancelledAt: typeof d.cancelledAt === 'string' ? d.cancelledAt : undefined,
             pings: Array.isArray(d.pings) ? (d.pings as CustomerPing[]) : [],
           };
         });
@@ -1917,6 +1919,57 @@ export function useLiveOrders(options?: {
     }
   }, []);
 
+  // ── Customer Self-Cancellation within 90-Second Grace Window ───────────
+  const cancelOrder = useCallback(async (orderId: string): Promise<Order> => {
+    const existing = ordersRef.current.find((o) => o.id === orderId);
+    if (!existing) {
+      throw new Error('Order not found.');
+    }
+    if (existing.status === 'cancelled') {
+      return existing;
+    }
+    if (existing.status !== 'placed') {
+      throw new Error('This order is already being prepared and can no longer be cancelled.');
+    }
+
+    const elapsedSeconds = Math.floor(
+      (Date.now() - new Date(existing.createdAt).getTime()) / 1000
+    );
+    if (elapsedSeconds > ORDER_CANCEL_WINDOW_SECONDS + 2) {
+      throw new Error(
+        `The ${ORDER_CANCEL_WINDOW_SECONDS}-second cancellation window has ended for this order.`
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const path = `orders/${orderId}`;
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        status: 'cancelled',
+        cancelledAt: nowIso,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+
+    const cancelledOrder: Order = {
+      ...existing,
+      status: 'cancelled',
+      cancelledAt: nowIso,
+    };
+
+    setRawOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? { ...o, status: 'cancelled', cancelledAt: nowIso }
+          : o
+      )
+    );
+
+    return cancelledOrder;
+  }, []);
+
   // ── Protected Kitchen & Admin Mutations ────────────────────────────────
   const updateOrderStatus = useCallback(
     async (orderId: string, status: OrderStatus): Promise<Order> => {
@@ -1926,6 +1979,19 @@ export function useLiveOrders(options?: {
       const existing = ordersRef.current.find((o) => o.id === orderId);
       if (!existing) {
         throw new Error('Order not found.');
+      }
+      if (existing.status === 'cancelled' && authSessionRef.current.role !== 'super_admin') {
+        throw new Error('This order was cancelled by the customer.');
+      }
+      if (existing.status === 'placed' && status === 'preparing') {
+        const remainingSeconds =
+          ORDER_CANCEL_WINDOW_SECONDS -
+          Math.floor((Date.now() - new Date(existing.createdAt).getTime()) / 1000);
+        if (remainingSeconds > 0) {
+          throw new Error(
+            `Please wait ${remainingSeconds}s until the 90-second customer cancellation window ends.`
+          );
+        }
       }
 
       const nowIso = new Date().toISOString();
@@ -1959,6 +2025,9 @@ export function useLiveOrders(options?: {
       if (status === 'completed') {
         patch.completedAt = nowIso;
       }
+      if (status === 'cancelled') {
+        patch.cancelledAt = nowIso;
+      }
 
       const path = `orders/${orderId}`;
       try {
@@ -1974,6 +2043,7 @@ export function useLiveOrders(options?: {
         preparingAt: (patch.preparingAt as string | undefined) ?? existing.preparingAt,
         readyAt: (patch.readyAt as string | undefined) ?? existing.readyAt,
         completedAt: (patch.completedAt as string | undefined) ?? existing.completedAt,
+        cancelledAt: (patch.cancelledAt as string | undefined) ?? existing.cancelledAt,
       };
 
       setRawOrders((prev) =>
@@ -1986,6 +2056,7 @@ export function useLiveOrders(options?: {
                 preparingAt: updatedOrder.preparingAt,
                 readyAt: updatedOrder.readyAt,
                 completedAt: updatedOrder.completedAt,
+                cancelledAt: updatedOrder.cancelledAt,
               }
             : o
         )
@@ -2953,6 +3024,7 @@ export function useLiveOrders(options?: {
     removeAdminEmailGrant,
     lookupOrdersByPhone,
     createOrder,
+    cancelOrder,
     updateOrderStatus,
     pingCustomer,
     createRestaurant,

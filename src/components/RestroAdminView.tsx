@@ -150,6 +150,11 @@ const ORDER_STATUS_META: Record<
     dotClass: 'bg-[#141413]',
     badgeClass: 'bg-[#F2F2EE] text-[#141413] border-[#D6D6CF]',
   },
+  cancelled: {
+    label: 'Cancelled',
+    dotClass: 'bg-[#991B1B]',
+    badgeClass: 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]',
+  },
 };
 
 const ORDER_FILTER_OPTIONS: { key: 'all' | OrderStatus; label: string }[] = [
@@ -158,6 +163,7 @@ const ORDER_FILTER_OPTIONS: { key: 'all' | OrderStatus; label: string }[] = [
   { key: 'preparing', label: 'Preparing' },
   { key: 'ready', label: 'Ready to Pick' },
   { key: 'completed', label: 'Order Complete' },
+  { key: 'cancelled', label: 'Cancelled' },
 ];
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -280,7 +286,9 @@ export function RestroAdminView({
   const todayOrders = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    return restaurantOrders.filter((o) => new Date(o.createdAt).getTime() >= start.getTime());
+    return restaurantOrders.filter(
+      (o) => o.status !== 'cancelled' && new Date(o.createdAt).getTime() >= start.getTime()
+    );
   }, [restaurantOrders]);
 
   const todayExpenses = useMemo(() => {

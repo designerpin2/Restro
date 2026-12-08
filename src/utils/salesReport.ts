@@ -266,9 +266,10 @@ export function buildSalesReport(
   now = new Date()
 ): SalesReportResult {
   const cutoff = getCutoffDate(period, now);
+  const billableOrders = orders.filter((o) => o.status !== 'cancelled');
   const filteredOrders = cutoff
-    ? orders.filter((o) => new Date(o.createdAt).getTime() >= cutoff.getTime())
-    : orders;
+    ? billableOrders.filter((o) => new Date(o.createdAt).getTime() >= cutoff.getTime())
+    : billableOrders;
 
   const filteredExpenses = cutoff
     ? expenses.filter((e) => new Date(e.createdAt).getTime() >= cutoff.getTime())

@@ -12,7 +12,9 @@ import {
   Search,
   RotateCcw,
   History,
+  XCircle,
 } from 'lucide-react';
+import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
 import type { Order, VenueSettings } from '../types/order';
 import { formatMoney } from '../utils/format';
 
@@ -26,6 +28,7 @@ interface LiveOrderTrackerProps {
   onOrderMore: () => void;
   onLookupHistoryByPhone: (phone: string) => Promise<Order[]>;
   onReorder: (order: Order) => void;
+  onCancelOrder: (orderId: string) => Promise<Order>;
 }
 
 const STEPS = [
@@ -69,6 +72,13 @@ function formatOrderDate(iso: string): string {
   });
 }
 
+function formatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export function LiveOrderTracker({
   orders,
   activeOrderIds,
@@ -79,6 +89,7 @@ export function LiveOrderTracker({
   onOrderMore,
   onLookupHistoryByPhone,
   onReorder,
+  onCancelOrder,
 }: LiveOrderTrackerProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [lookupPhone, setLookupPhone] = useState(customerPhone);
@@ -86,9 +97,12 @@ export function LiveOrderTracker({
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [confirmingCancelId, setConfirmingCancelId] = useState<string | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 10000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -138,6 +152,21 @@ export function LiveOrderTracker({
       setLookupError(err instanceof Error ? err.message : 'Could not search order history.');
     } finally {
       setLookupBusy(false);
+    }
+  };
+
+  const handleConfirmCancelOrder = async (orderId: string) => {
+    setCancelError(null);
+    setCancellingOrderId(orderId);
+    try {
+      await onCancelOrder(orderId);
+      setConfirmingCancelId(null);
+    } catch (err) {
+      setCancelError(
+        err instanceof Error ? err.message : 'Could not cancel this order. Please try again.'
+      );
+    } finally {
+      setCancellingOrderId(null);
     }
   };
 
@@ -219,10 +248,12 @@ export function LiveOrderTracker({
                             ? 'text-[#B45309]'
                             : ord.status === 'placed'
                               ? 'text-[#B91C1C]'
-                              : 'text-[#6B6B65]'
+                              : ord.status === 'cancelled'
+                                ? 'text-[#991B1B]'
+                                : 'text-[#6B6B65]'
                       }`}
                     >
-                      {ord.status}
+                      {ord.status === 'cancelled' ? 'Cancelled' : ord.status}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-[#575752] truncate">
@@ -277,9 +308,15 @@ export function LiveOrderTracker({
   }
 
   const stepIndex = getStepIndex(currentOrder.status);
-  const elapsedMinutes = Math.max(
+  const elapsedSeconds = Math.max(
     0,
-    Math.floor((nowMs - new Date(currentOrder.createdAt).getTime()) / 60000)
+    Math.floor((nowMs - new Date(currentOrder.createdAt).getTime()) / 1000)
+  );
+  const elapsedMinutes = Math.floor(elapsedSeconds / 60);
+  const cancelSecondsLeft = Math.max(0, ORDER_CANCEL_WINDOW_SECONDS - elapsedSeconds);
+  const cancelProgressPct = Math.max(
+    0,
+    Math.min(100, (cancelSecondsLeft / ORDER_CANCEL_WINDOW_SECONDS) * 100)
   );
 
   // Count how many active orders are ahead in FIFO queue
@@ -295,6 +332,8 @@ export function LiveOrderTracker({
   const isReady = currentOrder.status === 'ready';
   const isPreparing = currentOrder.status === 'preparing';
   const isCompleted = currentOrder.status === 'completed';
+  const isCancelled = currentOrder.status === 'cancelled';
+  const canCancelOrder = currentOrder.status === 'placed' && cancelSecondsLeft > 0;
 
   const fulfillmentLabel =
     currentOrder.fulfillmentType === 'dine_in'
@@ -343,7 +382,7 @@ export function LiveOrderTracker({
       </div>
 
       {/* Kitchen Ping Banner — Primary Highlight when Ready or Pinged */}
-      {(isReady || latestPing) && !isCompleted && (
+      {(isReady || latestPing) && !isCompleted && !isCancelled && (
         <div
           role="status"
           className="rounded-2xl bg-[#166534] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -377,15 +416,17 @@ export function LiveOrderTracker({
                 {currentOrder.restaurantName} · Live Order Status
               </p>
               <h1 className="mt-1 font-display text-2xl sm:text-4xl font-semibold text-[#141413]">
-                {isCompleted
-                  ? 'Order Completed'
-                  : isReady
-                    ? currentOrder.fulfillmentType === 'dine_in'
-                      ? `Ready for Table ${currentOrder.tableNumber}`
-                      : 'Ready for Pickup'
-                    : isPreparing
-                      ? 'Kitchen is preparing'
-                      : 'In the kitchen queue'}
+                {isCancelled
+                  ? 'Order Cancelled'
+                  : isCompleted
+                    ? 'Order Completed'
+                    : isReady
+                      ? currentOrder.fulfillmentType === 'dine_in'
+                        ? `Ready for Table ${currentOrder.tableNumber}`
+                        : 'Ready for Pickup'
+                      : isPreparing
+                        ? 'Kitchen is preparing'
+                        : 'In the kitchen queue'}
               </h1>
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#575752]">
                 <span className="inline-flex items-center gap-1.5 font-medium text-[#141413]">
@@ -395,10 +436,13 @@ export function LiveOrderTracker({
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                   <Clock className="w-3.5 h-3.5" />
-                  Est. {currentOrder.estimatedMinutes || settings.estimatedPrepMinutes} min ·{' '}
-                  {elapsedMinutes === 0 ? 'Just now' : `${elapsedMinutes}m ago`}
+                  {isCancelled
+                    ? `Cancelled ${formatClockTime(currentOrder.cancelledAt || currentOrder.createdAt)}`
+                    : `Est. ${currentOrder.estimatedMinutes || settings.estimatedPrepMinutes} min · ${
+                        elapsedMinutes === 0 ? 'Just now' : `${elapsedMinutes}m ago`
+                      }`}
                 </span>
-                {!isReady && !isCompleted && (
+                {!isReady && !isCompleted && !isCancelled && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">
@@ -413,74 +457,96 @@ export function LiveOrderTracker({
 
             <div className="text-left sm:text-right">
               <p className="text-xs text-[#6B6B65]">Order Token</p>
-              <p className="font-mono tabular-nums text-3xl sm:text-4xl font-semibold text-[#141413] tracking-tight">
+              <p
+                className={`font-mono tabular-nums text-3xl sm:text-4xl font-semibold tracking-tight ${
+                  isCancelled ? 'text-[#991B1B] line-through' : 'text-[#141413]'
+                }`}
+              >
                 #{currentOrder.tokenNumber}
               </p>
             </div>
           </div>
 
-          {/* 4-Step Live Progress */}
-          <ol className="space-y-5">
-            {STEPS.map((step, idx) => {
-              const done = idx < stepIndex || (isCompleted && idx === stepIndex);
-              const current = idx === stepIndex && !isCompleted;
-              return (
-                <li key={step.key} className="flex items-start gap-4">
-                  <div className="flex flex-col items-center">
-                    <div
-                      className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors ${
-                        done
-                          ? 'bg-[#166534] border-[#166534] text-white'
-                          : current
-                            ? 'bg-[#141413] border-[#141413] text-white'
-                            : 'bg-[#F7F7F5] border-[#D6D6D0] text-[#8E8E87]'
-                      }`}
-                    >
-                      {done ? (
-                        <Check className="w-4 h-4 stroke-[2.5]" />
-                      ) : current && step.key === 'preparing' ? (
-                        <ChefHat className="w-4 h-4" />
-                      ) : (
-                        <span className="font-mono text-xs font-semibold">{idx + 1}</span>
-                      )}
-                    </div>
-                    {idx < STEPS.length - 1 && (
+          {isCancelled ? (
+            <div className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-5 space-y-2.5">
+              <div className="flex items-center gap-2 text-[#991B1B] font-semibold text-sm">
+                <XCircle className="w-5 h-5 shrink-0" />
+                <span>Order #{currentOrder.tokenNumber} was cancelled</span>
+              </div>
+              <p className="text-xs sm:text-sm text-[#7F1D1D] leading-relaxed">
+                You cancelled this order within the 90-second grace window before the kitchen started
+                preparing it. It has been removed from the kitchen queue.
+              </p>
+              {currentOrder.cancelledAt && (
+                <p className="font-mono tabular-nums text-xs text-[#991B1B]">
+                  Cancelled at {formatClockTime(currentOrder.cancelledAt)}
+                </p>
+              )}
+            </div>
+          ) : (
+            /* 4-Step Live Progress */
+            <ol className="space-y-5">
+              {STEPS.map((step, idx) => {
+                const done = idx < stepIndex || (isCompleted && idx === stepIndex);
+                const current = idx === stepIndex && !isCompleted;
+                return (
+                  <li key={step.key} className="flex items-start gap-4">
+                    <div className="flex flex-col items-center">
                       <div
-                        className={`w-px h-7 mt-1.5 ${
-                          idx < stepIndex ? 'bg-[#166534]' : 'bg-[#E5E5E0]'
-                        }`}
-                      />
-                    )}
-                  </div>
-
-                  <div className="pt-1 flex-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <p
-                        className={`text-sm font-semibold ${
-                          done || current ? 'text-[#141413]' : 'text-[#8E8E87]'
+                        className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors ${
+                          done
+                            ? 'bg-[#166534] border-[#166534] text-white'
+                            : current
+                              ? 'bg-[#141413] border-[#141413] text-white'
+                              : 'bg-[#F7F7F5] border-[#D6D6D0] text-[#8E8E87]'
                         }`}
                       >
-                        {step.label}
-                      </p>
-                      <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
-                        {step.key === 'placed' && formatClockTime(currentOrder.createdAt)}
-                        {step.key === 'preparing' && formatClockTime(currentOrder.preparingAt)}
-                        {step.key === 'ready' && formatClockTime(currentOrder.readyAt)}
-                        {step.key === 'completed' && formatClockTime(currentOrder.completedAt)}
-                      </span>
+                        {done ? (
+                          <Check className="w-4 h-4 stroke-[2.5]" />
+                        ) : current && step.key === 'preparing' ? (
+                          <ChefHat className="w-4 h-4" />
+                        ) : (
+                          <span className="font-mono text-xs font-semibold">{idx + 1}</span>
+                        )}
+                      </div>
+                      {idx < STEPS.length - 1 && (
+                        <div
+                          className={`w-px h-7 mt-1.5 ${
+                            idx < stepIndex ? 'bg-[#166534]' : 'bg-[#E5E5E0]'
+                          }`}
+                        />
+                      )}
                     </div>
-                    <p
-                      className={`text-xs mt-0.5 ${
-                        done || current ? 'text-[#575752]' : 'text-[#A0A098]'
-                      }`}
-                    >
-                      {step.desc}
-                    </p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+
+                    <div className="pt-1 flex-1 min-w-0">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p
+                          className={`text-sm font-semibold ${
+                            done || current ? 'text-[#141413]' : 'text-[#8E8E87]'
+                          }`}
+                        >
+                          {step.label}
+                        </p>
+                        <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
+                          {step.key === 'placed' && formatClockTime(currentOrder.createdAt)}
+                          {step.key === 'preparing' && formatClockTime(currentOrder.preparingAt)}
+                          {step.key === 'ready' && formatClockTime(currentOrder.readyAt)}
+                          {step.key === 'completed' && formatClockTime(currentOrder.completedAt)}
+                        </span>
+                      </div>
+                      <p
+                        className={`text-xs mt-0.5 ${
+                          done || current ? 'text-[#575752]' : 'text-[#A0A098]'
+                        }`}
+                      >
+                        {step.desc}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
 
           <div className="pt-5 border-t border-[#ECECE7] flex flex-wrap items-center justify-between gap-2 text-xs text-[#575752]">
             <span>
@@ -552,6 +618,84 @@ export function LiveOrderTracker({
               </span>
             </div>
           </div>
+
+          {/* 90-Second Order Cancellation Countdown — directly below Order Details */}
+          {canCancelOrder && (
+            <div
+              role="region"
+              aria-label="Order cancellation countdown"
+              className="rounded-2xl border border-[#FED7AA] bg-[#FFF7ED] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs font-semibold text-[#9A3412]">Cancel Order Window</p>
+                <span className="font-mono tabular-nums text-sm font-bold text-[#C2410C]">
+                  {formatCountdown(cancelSecondsLeft)} left
+                </span>
+              </div>
+
+              <div className="h-2 w-full rounded-full bg-[#FFEDD5] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#EA580C] transition-[width] duration-1000 ease-linear"
+                  style={{ width: `${cancelProgressPct}%` }}
+                />
+              </div>
+
+              <p className="text-xs text-[#7C2D12] leading-relaxed">
+                Changed your mind? You can cancel this order before the 90-second timer ends and the
+                chef begins preparing it.
+              </p>
+
+              {cancelError && (
+                <p role="alert" className="text-xs font-medium text-[#B91C1C]">
+                  {cancelError}
+                </p>
+              )}
+
+              {confirmingCancelId === currentOrder.id ? (
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={cancellingOrderId === currentOrder.id}
+                    onClick={() => void handleConfirmCancelOrder(currentOrder.id)}
+                    className="min-h-[42px] px-3 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    {cancellingOrderId === currentOrder.id ? 'Cancelling...' : 'Yes, Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancellingOrderId === currentOrder.id}
+                    onClick={() => {
+                      setConfirmingCancelId(null);
+                      setCancelError(null);
+                    }}
+                    className="min-h-[42px] px-3 rounded-xl border border-[#D8D8D1] bg-white hover:bg-[#FAF9F7] text-[#141413] text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Keep Order
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelError(null);
+                    setConfirmingCancelId(currentOrder.id);
+                  }}
+                  className="w-full min-h-[42px] px-4 rounded-xl border border-[#DC2626] bg-white hover:bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <XCircle className="w-4 h-4" />
+                  Cancel Order ({formatCountdown(cancelSecondsLeft)})
+                </button>
+              )}
+            </div>
+          )}
+
+          {currentOrder.status === 'placed' && !canCancelOrder && (
+            <div className="rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] px-3.5 py-2.5 text-xs text-[#575752]">
+              90-second cancellation window ended · Your order is now confirmed for kitchen
+              preparation.
+            </div>
+          )}
 
           {currentOrder.pings.length > 0 && (
             <div className="pt-4 border-t border-[#ECECE7] space-y-2">

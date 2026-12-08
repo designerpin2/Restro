@@ -310,7 +310,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["placed", "preparing", "ready", "completed"]
+          "enum": ["placed", "preparing", "ready", "completed", "cancelled"]
         },
         "fulfillmentType": {
           "type": "string",
@@ -380,6 +380,10 @@
           "maxLength": 40
         },
         "completedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cancelledAt": {
           "type": "string",
           "maxLength": 40
         }

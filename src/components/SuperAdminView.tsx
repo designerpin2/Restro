@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Plus,
@@ -37,15 +37,16 @@ import { DishImageUploadField } from './DishImageUploadField';
 import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { SalesReportPanel } from './SalesReportPanel';
 import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
-import type {
-  AdminEmailGrant,
-  AuthRole,
-  Order,
-  OrderStatus,
-  Restaurant,
-  SpiceLevel,
-  StaffTitle,
-  VenueMode,
+import {
+  ORDER_CANCEL_WINDOW_SECONDS,
+  type AdminEmailGrant,
+  type AuthRole,
+  type Order,
+  type OrderStatus,
+  type Restaurant,
+  type SpiceLevel,
+  type StaffTitle,
+  type VenueMode,
 } from '../types/order';
 
 type SuperSubTab = 'restaurants' | 'access' | 'reports' | 'live_ops' | 'dish_publisher';
@@ -155,10 +156,18 @@ export function SuperAdminView({
   const [dishBusy, setDishBusy] = useState(false);
   const [dishFeedback, setDishFeedback] = useState<string | null>(null);
 
-  // Platform-wide KPIs
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Platform-wide KPIs (exclude cancelled orders from sales & active counts)
   const metrics = useMemo(() => {
-    const totalRevenue = orders.reduce((sum, o) => sum + o.total, 0);
-    const totalFoodCost = orders.reduce(
+    const billableOrders = orders.filter((o) => o.status !== 'cancelled');
+    const totalRevenue = billableOrders.reduce((sum, o) => sum + o.total, 0);
+    const totalFoodCost = billableOrders.reduce(
       (sum, o) => sum + (o.estimatedCost || Math.round(o.total * 0.4)),
       0
     );
@@ -167,7 +176,9 @@ export function SuperAdminView({
       0
     );
     const netProfit = totalRevenue - totalFoodCost - totalExpenses;
-    const activeKitchenCount = orders.filter((o) => o.status !== 'completed').length;
+    const activeKitchenCount = orders.filter(
+      (o) => o.status !== 'completed' && o.status !== 'cancelled'
+    ).length;
     const preparingCount = orders.filter((o) => o.status === 'preparing').length;
     const readyCount = orders.filter((o) => o.status === 'ready').length;
     const totalDishes = restaurants.reduce((sum, r) => sum + r.menu.length, 0);
@@ -189,7 +200,7 @@ export function SuperAdminView({
         filterStatus === 'all'
           ? true
           : filterStatus === 'active'
-            ? o.status !== 'completed'
+            ? o.status !== 'completed' && o.status !== 'cancelled'
             : o.status === filterStatus;
       return matchRestro && matchStatus;
     });
@@ -839,14 +850,17 @@ export function SuperAdminView({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {restaurants.map((restro) => {
               const rOrders = orders.filter((o) => o.restaurantId === restro.id);
-              const rRevenue = rOrders.reduce((s, o) => s + o.total, 0);
-              const rFoodCost = rOrders.reduce(
+              const rBillableOrders = rOrders.filter((o) => o.status !== 'cancelled');
+              const rRevenue = rBillableOrders.reduce((s, o) => s + o.total, 0);
+              const rFoodCost = rBillableOrders.reduce(
                 (s, o) => s + (o.estimatedCost || Math.round(o.total * 0.4)),
                 0
               );
               const rOpsCost = restro.expenses.reduce((s, e) => s + e.amount, 0);
               const rProfit = rRevenue - rFoodCost - rOpsCost;
-              const activeKitchen = rOrders.filter((o) => o.status !== 'completed').length;
+              const activeKitchen = rOrders.filter(
+                (o) => o.status !== 'completed' && o.status !== 'cancelled'
+              ).length;
               const publicUrl = getRestaurantPublicUrl(restro.customUrl, restro.id, restro.username);
               const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id, restro.username);
               const teamCount = adminEmailGrants.filter(
@@ -1351,6 +1365,7 @@ export function SuperAdminView({
                     { key: 'preparing', label: 'Preparing' },
                     { key: 'ready', label: 'Ready' },
                     { key: 'completed', label: 'Completed' },
+                    { key: 'cancelled', label: 'Cancelled' },
                     { key: 'all', label: 'All' },
                   ] as const
                 ).map((st) => (
@@ -1384,6 +1399,14 @@ export function SuperAdminView({
             ) : (
               filteredLiveOrders.map((ord) => {
                 const isBusy = busyOrderId === ord.id;
+                const graceLeft =
+                  ord.status === 'placed'
+                    ? Math.max(
+                        0,
+                        ORDER_CANCEL_WINDOW_SECONDS -
+                          Math.floor((nowMs - new Date(ord.createdAt).getTime()) / 1000)
+                      )
+                    : 0;
                 return (
                   <div key={ord.id} className="py-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
@@ -1412,7 +1435,9 @@ export function SuperAdminView({
                                 ? 'text-[#B45309]'
                                 : ord.status === 'placed'
                                   ? 'text-[#B91C1C]'
-                                  : 'text-[#6B6B65]'
+                                  : ord.status === 'cancelled'
+                                    ? 'text-[#991B1B]'
+                                    : 'text-[#6B6B65]'
                           }`}
                         >
                           {ord.status}
@@ -1444,11 +1469,15 @@ export function SuperAdminView({
                         {ord.status === 'placed' && (
                           <button
                             type="button"
-                            disabled={isBusy}
+                            disabled={isBusy || graceLeft > 0}
                             onClick={() => handleQuickStatus(ord.id, 'preparing')}
-                            className="min-h-[40px] px-4 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold cursor-pointer"
+                            className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold ${
+                              graceLeft > 0
+                                ? 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+                                : 'bg-[#D97706] hover:bg-[#B45309] text-white cursor-pointer'
+                            }`}
                           >
-                            Start Prep
+                            {graceLeft > 0 ? `Wait ${graceLeft}s` : 'Start Prep'}
                           </button>
                         )}
                         {ord.status === 'preparing' && (
@@ -1487,6 +1516,9 @@ export function SuperAdminView({
                             Served
                           </span>
                         )}
+                        {ord.status === 'cancelled' && (
+                          <span className="text-xs text-[#991B1B] font-medium">Cancelled</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1518,6 +1550,14 @@ export function SuperAdminView({
                 ) : (
                   filteredLiveOrders.map((ord) => {
                     const isBusy = busyOrderId === ord.id;
+                    const graceLeft =
+                      ord.status === 'placed'
+                        ? Math.max(
+                            0,
+                            ORDER_CANCEL_WINDOW_SECONDS -
+                              Math.floor((nowMs - new Date(ord.createdAt).getTime()) / 1000)
+                          )
+                        : 0;
                     return (
                       <tr key={ord.id} className="hover:bg-[#FAF9F7]">
                         <td className="py-3.5 pr-3 whitespace-nowrap">
@@ -1549,7 +1589,9 @@ export function SuperAdminView({
                                   ? 'text-[#B45309]'
                                   : ord.status === 'placed'
                                     ? 'text-[#B91C1C]'
-                                    : 'text-[#6B6B65]'
+                                    : ord.status === 'cancelled'
+                                      ? 'text-[#991B1B]'
+                                      : 'text-[#6B6B65]'
                             }`}
                           >
                             {ord.status}
@@ -1566,11 +1608,15 @@ export function SuperAdminView({
                           {ord.status === 'placed' && (
                             <button
                               type="button"
-                              disabled={isBusy}
+                              disabled={isBusy || graceLeft > 0}
                               onClick={() => handleQuickStatus(ord.id, 'preparing')}
-                              className="min-h-[34px] px-3 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white text-[11px] font-semibold cursor-pointer"
+                              className={`min-h-[34px] px-3 rounded-lg text-[11px] font-semibold ${
+                                graceLeft > 0
+                                  ? 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+                                  : 'bg-[#D97706] hover:bg-[#B45309] text-white cursor-pointer'
+                              }`}
                             >
-                              Start Prep
+                              {graceLeft > 0 ? `Wait ${graceLeft}s` : 'Start Prep'}
                             </button>
                           )}
                           {ord.status === 'preparing' && (
@@ -1607,6 +1653,11 @@ export function SuperAdminView({
                             <span className="inline-flex items-center gap-1 text-[11px] text-[#166534] font-medium">
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               Served
+                            </span>
+                          )}
+                          {ord.status === 'cancelled' && (
+                            <span className="text-[11px] text-[#991B1B] font-medium">
+                              Cancelled
                             </span>
                           )}
                         </td>
