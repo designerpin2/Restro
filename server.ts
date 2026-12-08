@@ -680,6 +680,10 @@ async function startServer() {
           ? Math.round(body.estimatedPrepMinutes)
           : existing.estimatedPrepMinutes,
       isActive: typeof body.isActive === 'boolean' ? body.isActive : existing.isActive,
+      acceptingOrders:
+        typeof body.acceptingOrders === 'boolean'
+          ? body.acceptingOrders
+          : existing.acceptingOrders !== false,
     };
 
     appState.restaurants[idx] = updated;
@@ -942,6 +946,12 @@ async function startServer() {
       appState.restaurants.find((r) => r.id === body.restaurantId) ?? appState.restaurants[0];
     if (!restaurant) {
       res.status(400).json({ error: 'No active restaurant found.' });
+      return;
+    }
+    if (restaurant.acceptingOrders === false) {
+      res.status(409).json({
+        error: `${restaurant.name} is currently paused and not accepting new orders right now. Please check back shortly.`,
+      });
       return;
     }
 

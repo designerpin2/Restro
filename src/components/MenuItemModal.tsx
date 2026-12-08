@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Minus, Plus, X, Check, Clock, Flame } from 'lucide-react';
+import { Minus, Plus, X, Check, Clock, Flame, BellOff } from 'lucide-react';
 import type { CartItem, MenuItem, SelectedModifier } from '../types/order';
 import { formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
@@ -7,6 +7,7 @@ import { DietIcon } from './DietIcon';
 interface MenuItemModalProps {
   item: MenuItem;
   currencySymbol: string;
+  acceptingOrders?: boolean;
   onClose: () => void;
   onAddToCart: (cartItem: CartItem) => void;
 }
@@ -14,6 +15,7 @@ interface MenuItemModalProps {
 export function MenuItemModal({
   item,
   currencySymbol,
+  acceptingOrders = true,
   onClose,
   onAddToCart,
 }: MenuItemModalProps) {
@@ -80,6 +82,7 @@ export function MenuItemModal({
   const lineTotal = unitPrice * quantity;
 
   const handleConfirm = () => {
+    if (!acceptingOrders) return;
     const unitCost = Math.round(
       (item.costPrice || Math.round(item.price * 0.4)) + modifiersTotal * 0.45
     );
@@ -266,39 +269,57 @@ export function MenuItemModal({
           </div>
         </div>
 
-        <div className="p-4 sm:px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#E5E5E0] bg-white flex items-center gap-3">
-          <div className="flex items-center border border-[#E5E5E0] rounded-xl bg-[#F7F7F5]">
+        <div className="p-4 sm:px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#E5E5E0] bg-white space-y-2.5">
+          {!acceptingOrders && (
+            <div
+              role="alert"
+              className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs font-medium text-[#991B1B] flex items-center gap-2"
+            >
+              <BellOff className="w-3.5 h-3.5 text-[#DC2626] shrink-0" />
+              <span>Ordering is currently paused by the kitchen.</span>
+            </div>
+          )}
+          <div className="flex items-center gap-3">
+            <div className="flex items-center border border-[#E5E5E0] rounded-xl bg-[#F7F7F5]">
+              <button
+                type="button"
+                disabled={!acceptingOrders}
+                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                aria-label="Decrease quantity"
+                className="min-h-[46px] min-w-[44px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] disabled:opacity-50 rounded-l-xl transition-colors cursor-pointer"
+              >
+                <Minus className="w-4 h-4" />
+              </button>
+              <span className="w-8 text-center font-mono tabular-nums text-sm font-semibold text-[#141413]">
+                {quantity}
+              </span>
+              <button
+                type="button"
+                disabled={!acceptingOrders}
+                onClick={() => setQuantity((q) => Math.min(20, q + 1))}
+                aria-label="Increase quantity"
+                className="min-h-[46px] min-w-[44px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] disabled:opacity-50 rounded-r-xl transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              aria-label="Decrease quantity"
-              className="min-h-[46px] min-w-[44px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] rounded-l-xl transition-colors cursor-pointer"
+              disabled={!acceptingOrders}
+              onClick={handleConfirm}
+              className={`flex-1 min-h-[48px] px-5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all ${
+                acceptingOrders
+                  ? 'bg-[#166534] hover:bg-[#14532D] active:scale-[0.99] text-white cursor-pointer'
+                  : 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+              }`}
             >
-              <Minus className="w-4 h-4" />
-            </button>
-            <span className="w-8 text-center font-mono tabular-nums text-sm font-semibold text-[#141413]">
-              {quantity}
-            </span>
-            <button
-              type="button"
-              onClick={() => setQuantity((q) => Math.min(20, q + 1))}
-              aria-label="Increase quantity"
-              className="min-h-[46px] min-w-[44px] flex items-center justify-center text-[#141413] hover:bg-[#ECECE7] rounded-r-xl transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
+              <span>{acceptingOrders ? 'Add to Order' : 'Ordering Paused'}</span>
+              <span className="font-mono tabular-nums">
+                {formatMoney(lineTotal, currencySymbol)}
+              </span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] active:scale-[0.99] text-white text-sm font-semibold flex items-center justify-between transition-all cursor-pointer"
-          >
-            <span>Add to Order</span>
-            <span className="font-mono tabular-nums">
-              {formatMoney(lineTotal, currencySymbol)}
-            </span>
-          </button>
         </div>
       </div>
     </div>

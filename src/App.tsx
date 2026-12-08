@@ -445,11 +445,15 @@ export default function App() {
     }
   };
 
+  const isAcceptingOrders = activeRestaurant.acceptingOrders !== false;
+
   const handleAddToCart = (cartItem: CartItem) => {
+    if (activeRestaurant.acceptingOrders === false) return;
     setCart((prev) => [...prev, cartItem]);
   };
 
   const handleQuickAddItem = (item: MenuItem) => {
+    if (activeRestaurant.acceptingOrders === false) return;
     const plateSizeGroup = item.modifiers.find((g) => g.id === 'plate-size');
     if (plateSizeGroup && plateSizeGroup.options.length > 1) {
       setCustomizingItem(item);
@@ -521,6 +525,11 @@ export default function App() {
   };
 
   const handlePlaceOrder = async (paymentMethod: PaymentMethod): Promise<Order> => {
+    if (activeRestaurant.acceptingOrders === false) {
+      throw new Error(
+        `${activeRestaurant.name} is currently paused and not accepting new orders right now. Please check back shortly.`
+      );
+    }
     const effectiveFulfillment: FulfillmentType =
       activeRestaurant.venueMode === 'street_counter' && fulfillmentType === 'dine_in'
         ? 'street_queue'
@@ -545,6 +554,7 @@ export default function App() {
   };
 
   const handleOrderCombo = (items: MenuItem[]) => {
+    if (activeRestaurant.acceptingOrders === false) return;
     const newCartItems: CartItem[] = items.map((item, idx) => ({
       cartItemId: `${item.id}-combo-${Date.now().toString(36)}-${idx}`,
       menuItemId: item.id,
@@ -563,6 +573,8 @@ export default function App() {
   };
 
   const handleReorder = (order: Order) => {
+    const targetRestro = restaurants.find((r) => r.id === order.restaurantId) ?? activeRestaurant;
+    if (targetRestro.acceptingOrders === false) return;
     if (order.restaurantId !== activeRestaurantId) {
       setActiveRestaurantId(order.restaurantId);
     }
@@ -811,14 +823,23 @@ export default function App() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {(activeTab === 'menu' || (activeTab === 'kitchen' && !canManageActiveKitchen)) && (
-              <button
-                type="button"
-                onClick={() => setIsCheckoutOpen(true)}
-                className="min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#166534] text-white hover:bg-[#14532D] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                {cartItemCount > 0 ? `Bag (${cartItemCount})` : 'Order Bag'}
-              </button>
+              !isAcceptingOrders && cartItemCount === 0 ? (
+                <span
+                  role="status"
+                  className="min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  Orders Paused
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsCheckoutOpen(true)}
+                  className="min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#166534] text-white hover:bg-[#14532D] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  {cartItemCount > 0 ? `Bag (${cartItemCount})` : 'Order Bag'}
+                </button>
+              )
             )}
 
             {isAdminAuthenticated && (
@@ -899,6 +920,7 @@ export default function App() {
             selectedOrderId={selectedTrackedOrderId}
             customerPhone={customerPhone}
             settings={activeVenueSettings}
+            acceptingOrders={isAcceptingOrders}
             serverClockOffsetMs={serverClockOffsetMs}
             onSelectOrder={setSelectedTrackedOrderId}
             onOrderMore={() => setActiveTab('menu')}
@@ -1100,6 +1122,7 @@ export default function App() {
         <MenuItemModal
           item={customizingItem}
           currencySymbol={activeRestaurant.currencySymbol}
+          acceptingOrders={isAcceptingOrders}
           onClose={() => setCustomizingItem(null)}
           onAddToCart={handleAddToCart}
         />
@@ -1110,6 +1133,7 @@ export default function App() {
         isOpen={isCheckoutOpen}
         items={cart}
         settings={activeVenueSettings}
+        acceptingOrders={isAcceptingOrders}
         fulfillmentType={fulfillmentType}
         tableNumber={tableNumber}
         customerName={customerName}

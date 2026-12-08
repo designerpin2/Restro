@@ -313,6 +313,7 @@ function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<
     chefSpecialty: (r.chefSpecialty || 'Fresh Indian Tawa Kitchen').slice(0, 180),
     kitchenHygieneNote: (r.kitchenHygieneNote || 'Open Hygienic Kitchen · Prepared Fresh on Order').slice(0, 180),
     isActive: r.isActive !== false,
+    acceptingOrders: r.acceptingOrders !== false,
     menu: stripUndefined(r.menu.slice(0, 200)),
     updatedAt: serverTimestamp(),
   };
@@ -826,6 +827,7 @@ export function useLiveOrders(options?: {
             username: typeof d.username === 'string' && d.username ? d.username : undefined,
             customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
             isActive: d.isActive !== false,
+            acceptingOrders: d.acceptingOrders !== false,
             createdAt: toIsoString(d.createdAt),
             customCategories: sanitizeCustomCategories(d.customCategories),
             menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -886,6 +888,7 @@ export function useLiveOrders(options?: {
           username: typeof d.username === 'string' && d.username ? d.username : undefined,
           customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
           isActive: d.isActive !== false,
+          acceptingOrders: d.acceptingOrders !== false,
           createdAt: toIsoString(d.createdAt),
           customCategories: sanitizeCustomCategories(d.customCategories),
           menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -1279,6 +1282,7 @@ export function useLiveOrders(options?: {
         username: typeof d.username === 'string' && d.username ? d.username : undefined,
         customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
         isActive: d.isActive !== false,
+        acceptingOrders: d.acceptingOrders !== false,
         createdAt: toIsoString(d.createdAt),
         customCategories: sanitizeCustomCategories(d.customCategories),
         menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -1840,6 +1844,11 @@ export function useLiveOrders(options?: {
     if (!restaurant) {
       throw new Error('No active restaurant found.');
     }
+    if (restaurant.acceptingOrders === false) {
+      throw new Error(
+        `${restaurant.name} is currently paused and not accepting new orders right now. Please check back shortly.`
+      );
+    }
 
     const customerName = input.customerName.trim().slice(0, 80);
     const customerPhone = input.customerPhone.trim().slice(0, 24);
@@ -1984,6 +1993,13 @@ export function useLiveOrders(options?: {
 
       return resultOrder;
     } catch (error) {
+      const code = (error as { code?: string })?.code;
+      const msg = error instanceof Error ? error.message.toLowerCase() : '';
+      if (code === 'permission-denied' || msg.includes('missing or insufficient permissions')) {
+        throw new Error(
+          `${restaurant.name} is currently paused and not accepting new orders right now. Please check back shortly.`
+        );
+      }
       handleFirestoreError(error, OperationType.CREATE, 'orders');
     }
   }, []);
@@ -2264,6 +2280,7 @@ export function useLiveOrders(options?: {
         restaurantEmail: restaurantEmail || undefined,
         adminEmail: adminEmail || undefined,
         isActive: true,
+        acceptingOrders: true,
         createdAt: new Date().toISOString(),
         menu: [],
         expenses: [],
@@ -2338,6 +2355,7 @@ export function useLiveOrders(options?: {
         'chefName',
         'chefSpecialty',
         'kitchenHygieneNote',
+        'acceptingOrders',
         'customCategories',
         'menu',
       ];
@@ -2423,6 +2441,10 @@ export function useLiveOrders(options?: {
             const clean = String(patch.address ?? '').trim().slice(0, 240);
             updatePayload.address = clean;
             updated.address = clean;
+          } else if (key === 'acceptingOrders') {
+            const val = Boolean(patch.acceptingOrders);
+            updatePayload.acceptingOrders = val;
+            updated.acceptingOrders = val;
           } else if (key === 'customCategories') {
             const cleanCats = sanitizeCustomCategories(patch.customCategories);
             updatePayload.customCategories = cleanCats;

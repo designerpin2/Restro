@@ -10,6 +10,7 @@ import {
   Flame,
   Search,
   SlidersHorizontal,
+  BellOff,
 } from 'lucide-react';
 import { HERO_IMAGE } from '../data/menu';
 import { estimateOrderPrepMinutes, formatMoney } from '../utils/format';
@@ -146,6 +147,7 @@ export function CustomerMenuView({
   const cartSubtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const estimatedOrderMinutes = estimateOrderPrepMinutes(cart, restaurant.estimatedPrepMinutes);
   const isSwad41 = restaurant.id === 'swad-41';
+  const isAcceptingOrders = restaurant.acceptingOrders !== false;
 
   return (
     <div
@@ -153,6 +155,23 @@ export function CustomerMenuView({
         cartItemCount > 0 ? 'pb-40 lg:pb-12' : 'pb-24 lg:pb-12'
       }`}
     >
+      {!isAcceptingOrders && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] px-4 py-3.5 sm:px-5 sm:py-4 flex items-start gap-3 text-[#991B1B]"
+        >
+          <BellOff className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="text-sm font-semibold text-[#7F1D1D]">
+              {restaurant.name} is currently not accepting orders
+            </p>
+            <p className="text-xs sm:text-sm text-[#991B1B] leading-relaxed">
+              The kitchen has temporarily paused live ordering. You can still browse the menu — ordering will automatically re-open as soon as the kitchen resumes.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Storefront Hero */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 lg:gap-8 items-stretch">
         <div className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-8 flex flex-col justify-between gap-4 sm:gap-6">
@@ -533,7 +552,16 @@ export function CustomerMenuView({
                             )}
                           </button>
 
-                          {inCartQty === 0 ? (
+                          {!isAcceptingOrders ? (
+                            <button
+                              type="button"
+                              disabled
+                              className="w-full min-h-[40px] px-2 rounded-xl border border-[#E5E5E0] bg-[#F2F2EE] text-[#8E8E87] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-not-allowed"
+                            >
+                              <BellOff className="w-3.5 h-3.5" />
+                              Paused
+                            </button>
+                          ) : inCartQty === 0 ? (
                             <button
                               type="button"
                               onClick={() => onQuickAddItem(item)}
@@ -628,11 +656,16 @@ export function CustomerMenuView({
 
             <button
               type="button"
+              disabled={!isAcceptingOrders}
               onClick={onOpenCart}
-              className="w-full min-h-[48px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold flex items-center justify-between transition-colors cursor-pointer"
+              className={`w-full min-h-[48px] px-5 rounded-xl text-sm font-semibold flex items-center justify-between transition-colors ${
+                isAcceptingOrders
+                  ? 'bg-[#166534] hover:bg-[#14532D] text-white cursor-pointer'
+                  : 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+              }`}
             >
-              <span>Review &amp; Send to Kitchen</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>{isAcceptingOrders ? 'Review & Send to Kitchen' : 'Orders Currently Paused'}</span>
+              {isAcceptingOrders ? <ArrowRight className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
             </button>
           </aside>
         )}
@@ -643,8 +676,13 @@ export function CustomerMenuView({
         <div className="lg:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)] inset-x-3.5 z-30">
           <button
             type="button"
+            disabled={!isAcceptingOrders}
             onClick={onOpenCart}
-            className="w-full min-h-[52px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] active:scale-[0.99] text-white text-sm font-semibold flex items-center justify-between shadow-lg shadow-[#141413]/20 transition-all cursor-pointer"
+            className={`w-full min-h-[52px] px-4 rounded-xl text-sm font-semibold flex items-center justify-between shadow-lg transition-all ${
+              isAcceptingOrders
+                ? 'bg-[#166534] hover:bg-[#14532D] active:scale-[0.99] text-white shadow-[#141413]/20 cursor-pointer'
+                : 'bg-[#7F1D1D] text-white shadow-[#141413]/20 cursor-not-allowed'
+            }`}
           >
             <div className="text-left">
               <p className="text-sm font-semibold leading-tight">
@@ -654,12 +692,23 @@ export function CustomerMenuView({
                 </span>
               </p>
               <p className="text-[11px] text-white/80 font-mono tabular-nums">
-                Est. {estimatedOrderMinutes} min cook time
+                {isAcceptingOrders
+                  ? `Est. ${estimatedOrderMinutes} min cook time`
+                  : 'Ordering paused by kitchen'}
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap">
-              Place Order
-              <ArrowRight className="w-4 h-4" />
+              {isAcceptingOrders ? (
+                <>
+                  Place Order
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              ) : (
+                <>
+                  <BellOff className="w-4 h-4" />
+                  Paused
+                </>
+              )}
             </span>
           </button>
         </div>

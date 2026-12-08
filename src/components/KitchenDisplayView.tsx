@@ -21,6 +21,8 @@ import {
   X,
   AlertCircle,
   Lock,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
@@ -205,9 +207,34 @@ export function KitchenDisplayView({
   const [mobileColumn, setMobileColumn] = useState<KitchenColumn>('placed');
   const [showAllOutlets, setShowAllOutlets] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [togglingOrders, setTogglingOrders] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [ticketNotice, setTicketNotice] = useState<string | null>(null);
   const [pingFeedback, setPingFeedback] = useState<Record<string, string>>({});
+
+  const isAcceptingOrders = activeRestaurant.acceptingOrders !== false;
+
+  const handleToggleAcceptingOrders = async () => {
+    if (!canManageActiveOutlet || togglingOrders) return;
+    const nextValue = !isAcceptingOrders;
+    setTogglingOrders(true);
+    setTicketError(null);
+    try {
+      await onUpdateRestaurant(activeRestaurant.id, { acceptingOrders: nextValue });
+      setTicketNotice(
+        nextValue
+          ? `${activeRestaurant.name} is now accepting live customer orders.`
+          : `Ordering paused for ${activeRestaurant.name}. Customers can view the menu but cannot place new orders.`
+      );
+      window.setTimeout(() => setTicketNotice(null), 5000);
+    } catch (err) {
+      setTicketError(
+        extractReadableError(err, 'Could not update order intake status. Please try again.')
+      );
+    } finally {
+      setTogglingOrders(false);
+    }
+  };
 
   // Kitchen Menu Add & Edit state (visible only to logged-in admin)
   const dishFormRef = useRef<HTMLFormElement | null>(null);
@@ -943,23 +970,82 @@ export function KitchenDisplayView({
 
             <button
               type="button"
+              disabled={!canManageActiveOutlet || togglingOrders}
+              onClick={handleToggleAcceptingOrders}
+              title={
+                isAcceptingOrders
+                  ? 'Click to pause customer ordering from the menu'
+                  : 'Click to resume accepting customer orders'
+              }
+              className={`flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap disabled:opacity-60 ${
+                canManageActiveOutlet ? 'cursor-pointer' : 'cursor-not-allowed'
+              } ${
+                isAcceptingOrders
+                  ? 'bg-[#166534]/20 border-[#166534] hover:bg-[#166534]/30 text-[#86EFAC]'
+                  : 'bg-[#7F1D1D]/30 border-[#DC2626] hover:bg-[#7F1D1D]/45 text-[#FCA5A5]'
+              }`}
+            >
+              {isAcceptingOrders ? (
+                <>
+                  <Bell className="w-4 h-4 text-[#86EFAC]" />
+                  {togglingOrders ? 'Pausing...' : 'Orders Open'}
+                </>
+              ) : (
+                <>
+                  <BellOff className="w-4 h-4 text-[#FCA5A5]" />
+                  {togglingOrders ? 'Resuming...' : 'Orders Paused'}
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleSound}
+              title={
+                soundEnabled
+                  ? 'Mute kitchen alert chime sound on this screen'
+                  : 'Unmute kitchen alert chime sound on this screen'
+              }
               className="flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl bg-[#1B1D1B] border border-[#2D302D] hover:border-[#454A45] text-xs font-semibold text-[#E5E7E3] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
             >
               {soundEnabled ? (
                 <>
-                  <Bell className="w-4 h-4 text-[#86EFAC]" />
-                  Bell On
+                  <Volume2 className="w-4 h-4 text-[#86EFAC]" />
+                  Chime On
                 </>
               ) : (
                 <>
-                  <BellOff className="w-4 h-4 text-[#9B9F99]" />
-                  Muted
+                  <VolumeX className="w-4 h-4 text-[#9B9F99]" />
+                  Chime Off
                 </>
               )}
             </button>
           </div>
         </div>
+
+        {!isAcceptingOrders && (
+          <div
+            role="status"
+            className="rounded-2xl bg-[#7F1D1D]/25 border border-[#DC2626]/60 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 text-xs sm:text-sm text-[#FECACA]">
+              <BellOff className="w-4 h-4 text-[#FCA5A5] shrink-0 mt-0.5" />
+              <p>
+                <span className="font-semibold text-white">Customer ordering is paused</span> — guests can still browse the menu, but adding dishes and placing new orders are blocked until you resume.
+              </p>
+            </div>
+            {canManageActiveOutlet && (
+              <button
+                type="button"
+                disabled={togglingOrders}
+                onClick={handleToggleAcceptingOrders}
+                className="min-h-[38px] px-4 rounded-xl bg-[#166534] hover:bg-[#15803D] disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                {togglingOrders ? 'Resuming...' : 'Resume Orders'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Chef & Owner Quick Strip */}
         <section

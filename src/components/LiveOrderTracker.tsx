@@ -28,6 +28,7 @@ interface LiveOrderTrackerProps {
   selectedOrderId: string | null;
   customerPhone: string;
   settings: VenueSettings;
+  acceptingOrders?: boolean;
   serverClockOffsetMs?: number;
   onSelectOrder: (orderId: string) => void;
   onOrderMore: () => void;
@@ -90,6 +91,7 @@ export function LiveOrderTracker({
   selectedOrderId,
   customerPhone,
   settings,
+  acceptingOrders = true,
   serverClockOffsetMs = 0,
   onSelectOrder,
   onOrderMore,
@@ -273,11 +275,16 @@ export function LiveOrderTracker({
                   </span>
                   <button
                     type="button"
+                    disabled={!acceptingOrders}
                     onClick={() => onReorder(ord)}
-                    className="min-h-[40px] px-3.5 rounded-lg border border-[#E5E5E0] hover:border-[#166534] hover:text-[#166534] bg-white text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className={`min-h-[40px] px-3.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      acceptingOrders
+                        ? 'border-[#E5E5E0] hover:border-[#166534] hover:text-[#166534] bg-white text-[#141413] cursor-pointer'
+                        : 'border-[#E5E5E0] bg-[#F2F2EE] text-[#8E8E87] cursor-not-allowed'
+                    }`}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Reorder
+                    {acceptingOrders ? 'Reorder' : 'Paused'}
                   </button>
                 </div>
               </div>
@@ -729,11 +736,16 @@ export function LiveOrderTracker({
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
+              disabled={!acceptingOrders}
               onClick={() => onReorder(currentOrder)}
-              className="min-h-[44px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className={`min-h-[44px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                acceptingOrders
+                  ? 'bg-[#166534] hover:bg-[#14532D] text-white cursor-pointer'
+                  : 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+              }`}
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reorder Same
+              {acceptingOrders ? 'Reorder Same' : 'Orders Paused'}
             </button>
             <button
               type="button"

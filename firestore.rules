@@ -161,6 +161,14 @@ service cloud.firestore {
       );
     }
 
+    function restaurantAcceptingOrders(restaurantId) {
+      let path = /databases/$(database)/documents/restaurants/$(restaurantId);
+      return isValidId(restaurantId) && (
+        (exists(path) && get(path).data.get('acceptingOrders', true) == true) ||
+        (!exists(path) && restaurantId in ['swad-41', 'delhi-tawa-express'])
+      );
+    }
+
     // ── Entity Validation Blueprints (Anti-Update-Gap) ────────────────────
     function isValidAdminUser(data, uid) {
       return data.keys().hasAll(['uid', 'email', 'role', 'displayName', 'createdAt']) &&
@@ -199,7 +207,7 @@ service cloud.firestore {
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
           'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
-          'customCategories', 'menu', 'createdAt', 'updatedAt'
+          'acceptingOrders', 'customCategories', 'menu', 'createdAt', 'updatedAt'
         ]) &&
         data.id == restaurantId &&
         isValidId(data.id) &&
@@ -221,6 +229,7 @@ service cloud.firestore {
         (!('username' in data) || isValidUsername(data.username)) &&
         (!('customUrl' in data) || isValidHttpUrl(data.customUrl)) &&
         data.isActive is bool &&
+        (!('acceptingOrders' in data) || data.acceptingOrders is bool) &&
         (!('customCategories' in data) || (
           data.customCategories is list &&
           data.customCategories.size() <= 50 &&
@@ -429,7 +438,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
               'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
-              'chefName', 'chefSpecialty', 'kitchenHygieneNote',
+              'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'acceptingOrders',
               'customCategories', 'menu', 'updatedAt'
             ]) &&
             isRestroAdminFor(restaurantId)
@@ -440,7 +449,7 @@ service cloud.firestore {
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
               'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
-              'customCategories', 'menu', 'updatedAt'
+              'acceptingOrders', 'customCategories', 'menu', 'updatedAt'
             ]) &&
             isSuperAdmin()
           )
@@ -512,7 +521,7 @@ service cloud.firestore {
         incoming().pings.size() == 0 &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        restaurantExistsOrSeeded(incoming().restaurantId) &&
+        restaurantAcceptingOrders(incoming().restaurantId) &&
         existsAfter(/databases/$(database)/documents/orderContacts/$(orderId));
       allow update: if isValidId(orderId) &&
         isValidOrder(incoming(), orderId) &&
@@ -575,7 +584,7 @@ service cloud.firestore {
       allow create: if isValidId(orderId) &&
         isValidOrderContact(incoming(), orderId) &&
         incoming().createdAt == request.time &&
-        restaurantExistsOrSeeded(incoming().restaurantId) &&
+        restaurantAcceptingOrders(incoming().restaurantId) &&
         existsAfter(/databases/$(database)/documents/orders/$(orderId));
       allow delete: if isVerifiedUser() && isValidId(orderId) && isSuperAdmin();
     }

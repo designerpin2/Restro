@@ -151,6 +151,9 @@
         "isActive": {
           "type": "boolean"
         },
+        "acceptingOrders": {
+          "type": "boolean"
+        },
         "customCategories": {
           "type": "array"
         },

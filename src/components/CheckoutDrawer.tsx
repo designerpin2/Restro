@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock,
+  BellOff,
 } from 'lucide-react';
 import type {
   CartItem,
@@ -24,6 +25,7 @@ interface CheckoutDrawerProps {
   isOpen: boolean;
   items: CartItem[];
   settings: VenueSettings;
+  acceptingOrders?: boolean;
   fulfillmentType: FulfillmentType;
   tableNumber: string;
   customerName: string;
@@ -42,6 +44,7 @@ export function CheckoutDrawer({
   isOpen,
   items,
   settings,
+  acceptingOrders = true,
   fulfillmentType,
   tableNumber,
   customerName,
@@ -75,6 +78,12 @@ export function CheckoutDrawer({
     e.preventDefault();
     setError(null);
 
+    if (!acceptingOrders) {
+      setError(
+        `${settings.venueName} is currently paused and not accepting new orders right now. Please check back shortly.`
+      );
+      return;
+    }
     if (items.length === 0) {
       setError('Add at least one item before placing your order.');
       return;
@@ -158,6 +167,19 @@ export function CheckoutDrawer({
         ) : (
           <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+              {!acceptingOrders && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] flex items-start gap-2.5"
+                >
+                  <BellOff className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="font-semibold text-[#7F1D1D]">Orders Paused:</strong>{' '}
+                    {settings.venueName} is not accepting new orders right now. Your bag is saved — you can submit as soon as ordering resumes.
+                  </span>
+                </div>
+              )}
+
               {/* Itemized List */}
               <div className="divide-y divide-[#ECECE7]">
                 {items.map((item) => (
@@ -438,15 +460,21 @@ export function CheckoutDrawer({
             <div className="p-4 sm:px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-[#E5E5E0] bg-white">
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full min-h-[50px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-between transition-all cursor-pointer"
+                disabled={submitting || !acceptingOrders}
+                className={`w-full min-h-[50px] px-5 rounded-xl text-sm font-semibold flex items-center justify-between transition-all ${
+                  acceptingOrders
+                    ? 'bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white cursor-pointer'
+                    : 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+                }`}
               >
                 <span>
-                  {submitting
-                    ? 'Sending to Kitchen...'
-                    : paymentMethod === 'counter'
-                      ? 'Place Order (Pay at Counter)'
-                      : 'Pay & Send to Kitchen'}
+                  {!acceptingOrders
+                    ? 'Ordering Currently Paused'
+                    : submitting
+                      ? 'Sending to Kitchen...'
+                      : paymentMethod === 'counter'
+                        ? 'Place Order (Pay at Counter)'
+                        : 'Pay & Send to Kitchen'}
                 </span>
                 <span className="font-mono tabular-nums">
                   {formatMoney(total, currency)}

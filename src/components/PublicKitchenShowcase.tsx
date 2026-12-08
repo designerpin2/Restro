@@ -11,6 +11,7 @@ import {
   Award,
   Sparkles,
   Check,
+  BellOff,
 } from 'lucide-react';
 import { DietIcon } from './DietIcon';
 import { formatMoney } from '../utils/format';
@@ -234,18 +235,21 @@ export function PublicKitchenShowcase({
     return (sum / reviews.length).toFixed(1);
   }, [reviews]);
 
+  const isAcceptingOrders = restaurant.acceptingOrders !== false;
+
   const triggerAddedFeedback = (label: string) => {
     setAddedFeedback(label);
     window.setTimeout(() => setAddedFeedback(null), 2600);
   };
 
   const handleAddSingleDish = (item: MenuItem) => {
+    if (!isAcceptingOrders) return;
     onQuickAddItem(item);
     triggerAddedFeedback(`Added ${item.name} to your order bag.`);
   };
 
   const handleAddMealOfWeek = () => {
-    if (!mealOfTheWeek) return;
+    if (!isAcceptingOrders || !mealOfTheWeek) return;
     onOrderCombo(mealOfTheWeek.items);
     triggerAddedFeedback(`Added ${mealOfTheWeek.title} to your order bag.`);
   };
@@ -303,6 +307,23 @@ export function PublicKitchenShowcase({
       )}
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-10 space-y-10 sm:space-y-16">
+        {!isAcceptingOrders && (
+          <div
+            role="alert"
+            className="rounded-2xl bg-[#FEF2F2] border border-[#FECACA] px-4 py-3.5 sm:px-5 sm:py-4 flex items-start gap-3 text-[#991B1B]"
+          >
+            <BellOff className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-[#7F1D1D]">
+                {restaurant.name} is currently not accepting new orders
+              </p>
+              <p className="text-xs sm:text-sm text-[#991B1B] leading-relaxed">
+                Ordering has been temporarily paused by the kitchen. Feel free to browse our dishes and check back shortly.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* ── 01. EDITORIAL KITCHEN HERO & 4-COLUMN PROOF STRIP ─────────── */}
         <section className="space-y-5 sm:space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-stretch">
@@ -615,11 +636,25 @@ export function PublicKitchenShowcase({
                       </button>
                       <button
                         type="button"
+                        disabled={!isAcceptingOrders}
                         onClick={() => handleAddSingleDish(dishOfTheDay)}
-                        className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className={`min-h-[44px] px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          isAcceptingOrders
+                            ? 'bg-[#166534] hover:bg-[#14532D] text-white cursor-pointer'
+                            : 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+                        }`}
                       >
-                        <Plus className="w-4 h-4 shrink-0" />
-                        <span>Add Dish</span>
+                        {isAcceptingOrders ? (
+                          <>
+                            <Plus className="w-4 h-4 shrink-0" />
+                            <span>Add Dish</span>
+                          </>
+                        ) : (
+                          <>
+                            <BellOff className="w-4 h-4 shrink-0" />
+                            <span>Orders Paused</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -681,11 +716,25 @@ export function PublicKitchenShowcase({
                     </div>
                     <button
                       type="button"
+                      disabled={!isAcceptingOrders}
                       onClick={handleAddMealOfWeek}
-                      className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className={`w-full sm:w-auto min-h-[44px] px-5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                        isAcceptingOrders
+                          ? 'bg-[#141413] hover:bg-[#2C2C2A] text-white cursor-pointer'
+                          : 'bg-[#E5E5E0] text-[#6B6B65] cursor-not-allowed'
+                      }`}
                     >
-                      <Plus className="w-4 h-4" />
-                      Order Meal of the Week
+                      {isAcceptingOrders ? (
+                        <>
+                          <Plus className="w-4 h-4" />
+                          Order Meal of the Week
+                        </>
+                      ) : (
+                        <>
+                          <BellOff className="w-4 h-4" />
+                          Orders Paused
+                        </>
+                      )}
                     </button>
                   </div>
                 </article>
@@ -767,11 +816,25 @@ export function PublicKitchenShowcase({
                   </span>
                   <button
                     type="button"
+                    disabled={!isAcceptingOrders}
                     onClick={() => handleAddSingleDish(item)}
-                    className="min-h-[38px] px-3.5 rounded-xl border border-[#166534] bg-[#166534]/[0.06] hover:bg-[#166534] text-[#166534] hover:text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors ${
+                      isAcceptingOrders
+                        ? 'border-[#166534] bg-[#166534]/[0.06] hover:bg-[#166534] text-[#166534] hover:text-white cursor-pointer'
+                        : 'border-[#E5E5E0] bg-[#F2F2EE] text-[#8E8E87] cursor-not-allowed'
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add to Order
+                    {isAcceptingOrders ? (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        Add to Order
+                      </>
+                    ) : (
+                      <>
+                        <BellOff className="w-3.5 h-3.5" />
+                        Paused
+                      </>
+                    )}
                   </button>
                 </div>
               </article>
