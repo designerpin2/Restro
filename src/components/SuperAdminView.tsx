@@ -31,6 +31,7 @@ import {
   sanitizeUsername,
 } from '../firebase';
 import { formatMoney } from '../utils/format';
+import { getKitchenAcceptLockSeconds } from '../utils/orderTiming';
 import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
@@ -54,6 +55,7 @@ type SuperSubTab = 'restaurants' | 'access' | 'reports' | 'live_ops' | 'dish_pub
 interface SuperAdminViewProps {
   restaurants: Restaurant[];
   orders: Order[];
+  serverClockOffsetMs?: number;
   adminEmailGrants: AdminEmailGrant[];
   onCreateRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
@@ -81,6 +83,7 @@ interface SuperAdminViewProps {
 export function SuperAdminView({
   restaurants,
   orders,
+  serverClockOffsetMs = 0,
   adminEmailGrants,
   onCreateRestaurant,
   onUpdateRestaurant,
@@ -1401,11 +1404,7 @@ export function SuperAdminView({
                 const isBusy = busyOrderId === ord.id;
                 const graceLeft =
                   ord.status === 'placed'
-                    ? Math.max(
-                        0,
-                        ORDER_CANCEL_WINDOW_SECONDS -
-                          Math.floor((nowMs - new Date(ord.createdAt).getTime()) / 1000)
-                      )
+                    ? getKitchenAcceptLockSeconds(ord.createdAt, nowMs, serverClockOffsetMs)
                     : 0;
                 return (
                   <div key={ord.id} className="py-4 space-y-2.5">
@@ -1552,11 +1551,7 @@ export function SuperAdminView({
                     const isBusy = busyOrderId === ord.id;
                     const graceLeft =
                       ord.status === 'placed'
-                        ? Math.max(
-                            0,
-                            ORDER_CANCEL_WINDOW_SECONDS -
-                              Math.floor((nowMs - new Date(ord.createdAt).getTime()) / 1000)
-                          )
+                        ? getKitchenAcceptLockSeconds(ord.createdAt, nowMs, serverClockOffsetMs)
                         : 0;
                     return (
                       <tr key={ord.id} className="hover:bg-[#FAF9F7]">

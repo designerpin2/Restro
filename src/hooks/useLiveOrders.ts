@@ -45,6 +45,10 @@ import {
 import { buildPlateSizeModifier, buildStandardModifiers } from '../data/menu';
 import { createSeedPlatformState } from '../data/seedData';
 import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
+import {
+  getCancelWindowRemainingSeconds,
+  getKitchenAcceptLockSeconds,
+} from '../utils/orderTiming';
 import type {
   AdminEmailGrant,
   AuthRole,
@@ -353,9 +357,74 @@ export function useLiveOrders(options?: {
   const [orderContactsMap, setOrderContactsMap] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isConnected, setIsConnected] = useState(true);
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
+  const serverClockOffsetRef = useRef(0);
+  serverClockOffsetRef.current = serverClockOffsetMs;
   const [pendingEmailLinkInfo, setPendingEmailLinkInfo] = useState<PendingEmailLinkInfo | null>(
     null
   );
+
+  // Sync device clock against server UTC time so 90s cancel/kitchen lock timers ignore local clock skew
+  useEffect(() => {
+    let active = true;
+    const syncClock = async () => {
+      const t0 = Date.now();
+      try {
+        const res = await fetch('/api/time', { cache: 'no-store' });
+        const t1 = Date.now();
+        if (res.ok) {
+          const data = (await res.json().catch(() => null)) as { serverNowMs?: number } | null;
+          if (active && data && typeof data.serverNowMs === 'number' && Number.isFinite(data.serverNowMs)) {
+            const estimatedClientNow = Math.round((t0 + t1) / 2);
+            const offset = data.serverNowMs - estimatedClientNow;
+            serverClockOffsetRef.current = offset;
+            setServerClockOffsetMs(offset);
+            return;
+          }
+        }
+        const dateHeader = res.headers.get('date');
+        if (active && dateHeader) {
+          const serverMs = new Date(dateHeader).getTime();
+          if (Number.isFinite(serverMs)) {
+            const estimatedClientNow = Math.round((t0 + t1) / 2);
+            const offset = serverMs - estimatedClientNow;
+            serverClockOffsetRef.current = offset;
+            setServerClockOffsetMs(offset);
+          }
+        }
+      } catch {
+        // Fallback: try lightweight same-origin HEAD request for Date header
+        try {
+          const h0 = Date.now();
+          const headRes = await fetch('/', { method: 'HEAD', cache: 'no-store' });
+          const h1 = Date.now();
+          const dateHeader = headRes.headers.get('date');
+          if (active && dateHeader) {
+            const serverMs = new Date(dateHeader).getTime();
+            if (Number.isFinite(serverMs)) {
+              const offset = serverMs - Math.round((h0 + h1) / 2);
+              serverClockOffsetRef.current = offset;
+              setServerClockOffsetMs(offset);
+            }
+          }
+        } catch {
+          // Keep current offset if offline
+        }
+      }
+    };
+
+    void syncClock();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncClock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Firebase Auth state
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -1908,7 +1977,7 @@ export function useLiveOrders(options?: {
           tax,
           total,
           estimatedCost,
-          createdAt: new Date().toISOString(),
+          createdAt: new Date(Date.now() + serverClockOffsetRef.current).toISOString(),
           pings: [],
         };
       });
@@ -1932,16 +2001,22 @@ export function useLiveOrders(options?: {
       throw new Error('This order is already being prepared and can no longer be cancelled.');
     }
 
+    const syncedNowMs = Date.now() + serverClockOffsetRef.current;
     const elapsedSeconds = Math.floor(
-      (Date.now() - new Date(existing.createdAt).getTime()) / 1000
+      (syncedNowMs - new Date(existing.createdAt).getTime()) / 1000
     );
-    if (elapsedSeconds > ORDER_CANCEL_WINDOW_SECONDS + 2) {
+    const remainingForCancel = getCancelWindowRemainingSeconds(
+      existing.createdAt,
+      Date.now(),
+      serverClockOffsetRef.current
+    );
+    if (remainingForCancel <= 0 && elapsedSeconds > ORDER_CANCEL_WINDOW_SECONDS + 3) {
       throw new Error(
         `The ${ORDER_CANCEL_WINDOW_SECONDS}-second cancellation window has ended for this order.`
       );
     }
 
-    const nowIso = new Date().toISOString();
+    const nowIso = new Date(syncedNowMs).toISOString();
     const path = `orders/${orderId}`;
     try {
       await updateDoc(doc(db, 'orders', orderId), {
@@ -1983,13 +2058,18 @@ export function useLiveOrders(options?: {
       if (existing.status === 'cancelled' && authSessionRef.current.role !== 'super_admin') {
         throw new Error('This order was cancelled by the customer.');
       }
-      if (existing.status === 'placed' && status === 'preparing') {
-        const remainingSeconds =
-          ORDER_CANCEL_WINDOW_SECONDS -
-          Math.floor((Date.now() - new Date(existing.createdAt).getTime()) / 1000);
+      const isAcceptingFromPlaced =
+        existing.status === 'placed' &&
+        (status === 'preparing' || status === 'ready' || status === 'completed');
+      if (isAcceptingFromPlaced) {
+        const remainingSeconds = getKitchenAcceptLockSeconds(
+          existing.createdAt,
+          Date.now(),
+          serverClockOffsetRef.current
+        );
         if (remainingSeconds > 0) {
           throw new Error(
-            `Please wait ${remainingSeconds}s until the 90-second customer cancellation window ends.`
+            `Chef cannot accept this order yet. Wait ${remainingSeconds}s for the ${ORDER_CANCEL_WINDOW_SECONDS}-second customer cancellation window to finish.`
           );
         }
       }
@@ -2033,6 +2113,20 @@ export function useLiveOrders(options?: {
       try {
         await withFreshTokenRetry(() => updateDoc(doc(db, 'orders', orderId), patch));
       } catch (error) {
+        const msg = error instanceof Error ? error.message.toLowerCase() : '';
+        const elapsedApprox = Math.floor(
+          (Date.now() + serverClockOffsetRef.current - new Date(existing.createdAt).getTime()) /
+            1000
+        );
+        if (
+          isAcceptingFromPlaced &&
+          elapsedApprox < ORDER_CANCEL_WINDOW_SECONDS + 15 &&
+          msg.includes('missing or insufficient permissions')
+        ) {
+          throw new Error(
+            `Order is still within the ${ORDER_CANCEL_WINDOW_SECONDS}-second customer cancellation window. Wait until the countdown ends before starting preparation.`
+          );
+        }
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
 
@@ -3006,6 +3100,7 @@ export function useLiveOrders(options?: {
     pendingEmailLinkInfo,
     isLoading,
     isConnected,
+    serverClockOffsetMs,
     isStaticMode: false,
     authSession,
     authStatus,

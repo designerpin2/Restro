@@ -1,16 +1,23 @@
 import {
   extractMenuFromPamphlet,
+  ScanMenuError,
   verifyFirebaseIdToken,
 } from '../server/scanMenuHandler.js';
+
+export const config = {
+  maxDuration: 60,
+};
 
 interface VercelLikeRequest {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
-  body?: {
-    imageBase64?: string;
-    mimeType?: string;
-    restaurantName?: string;
-  };
+  body?:
+    | string
+    | {
+        imageBase64?: string;
+        mimeType?: string;
+        restaurantName?: string;
+      };
 }
 
 interface VercelLikeResponse {
@@ -35,7 +42,18 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   try {
-    const body = req.body ?? {};
+    let body: { imageBase64?: string; mimeType?: string; restaurantName?: string } = {};
+    if (typeof req.body === 'string') {
+      try {
+        body = JSON.parse(req.body) as typeof body;
+      } catch {
+        res.status(400).json({ error: 'Invalid request body sent to menu scanner.' });
+        return;
+      }
+    } else if (req.body && typeof req.body === 'object') {
+      body = req.body;
+    }
+
     const items = await extractMenuFromPamphlet({
       imageBase64: String(body.imageBase64 ?? ''),
       mimeType: String(body.mimeType ?? ''),
@@ -43,6 +61,10 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     });
     res.status(200).json({ items });
   } catch (err) {
+    if (err instanceof ScanMenuError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
     const message =
       err instanceof Error ? err.message : 'Unable to scan menu pamphlet right now.';
     const status = message.includes('GEMINI_API_KEY') ? 503 : 400;

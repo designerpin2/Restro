@@ -248,6 +248,7 @@ export default function App() {
     authSession,
     adminEmailGrants,
     pendingEmailLinkInfo,
+    serverClockOffsetMs,
     signInWithEmailPassword,
     verifyCurrentEmailAndContinue,
     resendVerificationEmail,
@@ -898,6 +899,7 @@ export default function App() {
             selectedOrderId={selectedTrackedOrderId}
             customerPhone={customerPhone}
             settings={activeVenueSettings}
+            serverClockOffsetMs={serverClockOffsetMs}
             onSelectOrder={setSelectedTrackedOrderId}
             onOrderMore={() => setActiveTab('menu')}
             onLookupHistoryByPhone={lookupOrdersByPhone}
@@ -912,6 +914,7 @@ export default function App() {
             restaurants={restaurants}
             activeRestaurant={isRestroAdmin ? adminManagedRestaurant : activeRestaurant}
             settings={activeVenueSettings}
+            serverClockOffsetMs={serverClockOffsetMs}
             soundEnabled={kitchenSoundEnabled}
             canManageActiveOutlet={canManageActiveKitchen}
             canSwitchOutlets={isSuperAdmin}
@@ -965,6 +968,7 @@ export default function App() {
           <SuperAdminView
             restaurants={restaurants}
             orders={orders}
+            serverClockOffsetMs={serverClockOffsetMs}
             adminEmailGrants={adminEmailGrants}
             onCreateRestaurant={createRestaurant}
             onUpdateRestaurant={updateRestaurant}

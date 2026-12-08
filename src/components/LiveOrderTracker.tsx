@@ -17,6 +17,10 @@ import {
 import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
 import type { Order, VenueSettings } from '../types/order';
 import { formatMoney } from '../utils/format';
+import {
+  getCancelWindowRemainingSeconds,
+  getElapsedOrderMinutes,
+} from '../utils/orderTiming';
 
 interface LiveOrderTrackerProps {
   orders: Order[];
@@ -24,6 +28,7 @@ interface LiveOrderTrackerProps {
   selectedOrderId: string | null;
   customerPhone: string;
   settings: VenueSettings;
+  serverClockOffsetMs?: number;
   onSelectOrder: (orderId: string) => void;
   onOrderMore: () => void;
   onLookupHistoryByPhone: (phone: string) => Promise<Order[]>;
@@ -85,6 +90,7 @@ export function LiveOrderTracker({
   selectedOrderId,
   customerPhone,
   settings,
+  serverClockOffsetMs = 0,
   onSelectOrder,
   onOrderMore,
   onLookupHistoryByPhone,
@@ -308,12 +314,16 @@ export function LiveOrderTracker({
   }
 
   const stepIndex = getStepIndex(currentOrder.status);
-  const elapsedSeconds = Math.max(
-    0,
-    Math.floor((nowMs - new Date(currentOrder.createdAt).getTime()) / 1000)
+  const elapsedMinutes = getElapsedOrderMinutes(
+    currentOrder.createdAt,
+    nowMs,
+    serverClockOffsetMs
   );
-  const elapsedMinutes = Math.floor(elapsedSeconds / 60);
-  const cancelSecondsLeft = Math.max(0, ORDER_CANCEL_WINDOW_SECONDS - elapsedSeconds);
+  const cancelSecondsLeft = getCancelWindowRemainingSeconds(
+    currentOrder.createdAt,
+    nowMs,
+    serverClockOffsetMs
+  );
   const cancelProgressPct = Math.max(
     0,
     Math.min(100, (cancelSecondsLeft / ORDER_CANCEL_WINDOW_SECONDS) * 100)

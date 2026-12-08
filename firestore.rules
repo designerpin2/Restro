@@ -546,9 +546,18 @@ service cloud.firestore {
             ) &&
             (
               // Action 1: Advance kitchen status (with optional auto-ping)
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'status', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt', 'pings', 'updatedAt'
-              ]) ||
+              // Enforce strict 90-second customer cancellation slab before kitchen can accept a 'placed' order
+              (
+                (
+                  existing().status != 'placed' ||
+                  incoming().status == 'placed' ||
+                  incoming().status == 'cancelled' ||
+                  request.time >= existing().createdAt + duration.value(90, 's')
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt', 'pings', 'updatedAt'
+                ])
+              ) ||
               // Action 2: Send customer ready ping without status change
               incoming().diff(existing()).affectedKeys().hasOnly(['pings', 'updatedAt'])
             )

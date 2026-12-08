@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Loader2,
+  RefreshCw,
   ScanLine,
   Sparkles,
   Trash2,
@@ -30,6 +31,12 @@ interface ScannedDishDraft {
   prepMinutes: number;
 }
 
+interface PreparedScanImage {
+  base64: string;
+  mimeType: string;
+  previewUrl: string;
+}
+
 interface MenuPamphletScannerProps {
   restaurantName: string;
   existingCategories?: string[];
@@ -37,33 +44,24 @@ interface MenuPamphletScannerProps {
   tone?: 'light' | 'dark';
 }
 
-const MAX_SCAN_DIMENSION = 1600;
+const MAX_SCAN_DIMENSION = 1800;
+const MAX_SAFE_BASE64_CHARS = 2_600_000; // Stays comfortably under Vercel's 4.5 MB serverless limit
 
-async function prepareImageForScan(file: File): Promise<{ base64: string; mimeType: string; previewUrl: string }> {
+async function prepareImageForScan(file: File): Promise<PreparedScanImage> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read the selected image file.'));
     reader.onload = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl.startsWith('data:image/')) {
-        reject(new Error('Please select a valid JPG, PNG, or WebP photo of your menu pamphlet.'));
+        reject(new Error('Please select a valid photo of your menu (JPG, PNG, WebP, or HEIC).'));
         return;
       }
 
       const img = new Image();
-      img.onerror = () => reject(new Error('Could not decode image. Please try another photo.'));
-      img.onload = () => {
-        const scale = Math.min(
-          1,
-          MAX_SCAN_DIMENSION / Math.max(img.width || 1, img.height || 1)
-        );
-        const targetW = Math.max(1, Math.round(img.width * scale));
-        const targetH = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+      img.onerror = () => {
+        // Fallback: if browser cannot render to canvas (rare format), send original if small enough
+        if (dataUrl.length <= MAX_SAFE_BASE64_CHARS) {
           resolve({
             base64: dataUrl,
             mimeType: file.type || 'image/jpeg',
@@ -71,12 +69,60 @@ async function prepareImageForScan(file: File): Promise<{ base64: string; mimeTy
           });
           return;
         }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        const compressed = canvas.toDataURL('image/jpeg', 0.86);
+        reject(new Error('Could not decode this photo format. Please try a JPG or PNG menu image.'));
+      };
+      img.onload = () => {
+        const naturalW = img.naturalWidth || img.width || 1;
+        const naturalH = img.naturalHeight || img.height || 1;
+        const maxSide = Math.max(naturalW, naturalH);
+
+        const encodeAt = (maxDim: number, quality: number): string | null => {
+          const scale = Math.min(1, maxDim / maxSide);
+          const targetW = Math.max(1, Math.round(naturalW * scale));
+          const targetH = Math.max(1, Math.round(naturalH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+          // Fill white background so transparent PNG menus never turn black on JPEG export
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        // Step down only if needed so mobile 12MP photos stay sharp yet safe under serverless limits
+        const attempts: [number, number][] = [
+          [MAX_SCAN_DIMENSION, 0.86],
+          [1500, 0.78],
+          [1280, 0.7],
+          [1024, 0.62],
+        ];
+
+        let encoded: string | null = null;
+        for (const [dim, q] of attempts) {
+          const candidate = encodeAt(dim, q);
+          if (!candidate) break;
+          encoded = candidate;
+          if (candidate.length <= MAX_SAFE_BASE64_CHARS) {
+            break;
+          }
+        }
+
+        if (!encoded) {
+          resolve({
+            base64: dataUrl,
+            mimeType: file.type || 'image/jpeg',
+            previewUrl: dataUrl,
+          });
+          return;
+        }
+
         resolve({
-          base64: compressed,
+          base64: encoded,
           mimeType: 'image/jpeg',
-          previewUrl: compressed,
+          previewUrl: encoded,
         });
       };
       img.src = dataUrl;
@@ -95,6 +141,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [lastPreparedImage, setLastPreparedImage] = useState<PreparedScanImage | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -107,38 +154,45 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
     new Set([...existingCategories, ...STANDARD_MENU_CATEGORIES, ...drafts.map((d) => d.category)])
   ).filter(Boolean);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const runScanWithImage = async (prepared: PreparedScanImage) => {
     setScanError(null);
     setImportSuccess(null);
     setIsScanning(true);
 
     try {
-      const idToken = await auth.currentUser?.getIdToken();
+      let idToken = await auth.currentUser?.getIdToken();
       if (!idToken) {
-        throw new Error('Please sign in to scan printed menus.');
+        throw new Error('Please sign in as a verified Restaurant Admin or Super Admin to scan menus.');
       }
 
-      const prepared = await prepareImageForScan(file);
-      setPreviewUrl(prepared.previewUrl);
+      const sendRequest = async (token: string) =>
+        fetch('/api/scan-menu', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            imageBase64: prepared.base64,
+            mimeType: prepared.mimeType,
+            restaurantName,
+          }),
+        });
 
-      const resp = await fetch('/api/scan-menu', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          imageBase64: prepared.base64,
-          mimeType: prepared.mimeType,
-          restaurantName,
-        }),
-      });
+      let resp = await sendRequest(idToken);
 
-      const data = (await resp.json().catch(() => ({}))) as {
+      // If Firebase ID token just expired, refresh once and retry transparently
+      if (resp.status === 401 && auth.currentUser) {
+        try {
+          idToken = await auth.currentUser.getIdToken(true);
+          resp = await sendRequest(idToken);
+        } catch {
+          // Keep original 401 response
+        }
+      }
+
+      const rawText = await resp.text();
+      let data: {
         items?: {
           name: string;
           category: string;
@@ -150,11 +204,32 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
           prepMinutes: number;
         }[];
         error?: string;
-      };
+      } = {};
+
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        data = {};
+      }
 
       if (!resp.ok || !Array.isArray(data.items)) {
+        if (data.error) {
+          throw new Error(data.error);
+        }
+        if (resp.status === 413) {
+          throw new Error('Menu photo was too large for upload. Please crop closer to the menu and try again.');
+        }
+        if (resp.status === 401 || resp.status === 403) {
+          throw new Error('Your admin session expired. Please sign out and sign in again to scan menus.');
+        }
+        if (resp.status === 429) {
+          throw new Error('AI scanner rate limit reached temporarily. Please wait a few seconds and tap Retry Scan.');
+        }
+        if (resp.status === 503 || resp.status === 504) {
+          throw new Error('The AI menu scanner is temporarily busy or timed out. Please tap Retry Scan.');
+        }
         throw new Error(
-          data.error || 'Could not scan menu pamphlet. Try taking a clearer, well-lit photo.'
+          `Menu scan request failed (HTTP ${resp.status}). Please tap Retry Scan or try again in a moment.`
         );
       }
 
@@ -164,7 +239,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
         name: item.name,
         category: item.category || 'Specials',
         description: item.description || 'Freshly prepared to order in our hygienic kitchen.',
-        price: item.price,
+        price: Math.max(0, Math.round(Number(item.price) || 0)),
         quarterPrice: item.plateSizes?.quarter ? String(item.plateSizes.quarter) : '',
         halfPrice: item.plateSizes?.half ? String(item.plateSizes.half) : '',
         fullPrice: item.plateSizes?.full ? String(item.plateSizes.full) : '',
@@ -176,9 +251,31 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
       setDrafts(mapped);
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Menu scan failed. Please try again.'
+        err instanceof Error ? err.message : 'Menu scan failed. Please tap Retry Scan.'
       );
     } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScanError(null);
+    setImportSuccess(null);
+    setIsScanning(true);
+
+    try {
+      const prepared = await prepareImageForScan(file);
+      setPreviewUrl(prepared.previewUrl);
+      setLastPreparedImage(prepared);
+      await runScanWithImage(prepared);
+    } catch (err) {
+      setScanError(
+        err instanceof Error ? err.message : 'Could not prepare this menu photo. Please try another image.'
+      );
       setIsScanning(false);
     }
   };
@@ -194,6 +291,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
   };
 
   const selectedDrafts = drafts.filter((d) => d.selected && d.name.trim() && d.price > 0);
+  const missingPriceCount = drafts.filter((d) => d.selected && d.name.trim() && d.price <= 0).length;
 
   const handleBulkImport = async () => {
     if (selectedDrafts.length === 0) return;
@@ -233,6 +331,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
       );
       setDrafts([]);
       setPreviewUrl(null);
+      setLastPreparedImage(null);
     } catch (err) {
       setScanError(err instanceof Error ? err.message : 'Failed to import scanned dishes.');
     } finally {
@@ -270,7 +369,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
               isDark ? 'text-stone-400' : 'text-stone-600'
             }`}
           >
-            Take a clear photo of your printed rate card or pamphlet for{' '}
+            Take a photo of your printed rate card or pamphlet for{' '}
             <strong className={isDark ? 'text-stone-200' : 'text-stone-900'}>
               {restaurantName}
             </strong>
@@ -314,7 +413,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
           <input
             ref={cameraInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             capture="environment"
             onChange={handleFileChange}
             className="hidden"
@@ -322,7 +421,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
           <input
             ref={uploadInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             onChange={handleFileChange}
             className="hidden"
           />
@@ -348,9 +447,21 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
       )}
 
       {scanError && (
-        <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{scanError}</span>
+        <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <span>{scanError}</span>
+          </div>
+          {lastPreparedImage && !isScanning && (
+            <button
+              type="button"
+              onClick={() => void runScanWithImage(lastPreparedImage)}
+              className="min-h-[36px] shrink-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-700 hover:bg-red-800 px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry Scan
+            </button>
+          )}
         </div>
       )}
 
@@ -378,14 +489,16 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                     isDark ? 'text-white' : 'text-stone-900'
                   }`}
                 >
-                  Found {drafts.length} Dishes · {selectedDrafts.length} Selected
+                  Found {drafts.length} Dishes · {selectedDrafts.length} Ready to Add
                 </p>
                 <p
                   className={`text-xs ${
                     isDark ? 'text-stone-400' : 'text-stone-500'
                   }`}
                 >
-                  Review or tweak any name, category, Veg/Non-Veg flag, or price before adding.
+                  {missingPriceCount > 0
+                    ? `${missingPriceCount} item(s) had unclear prices — fill in their ₹ price below to include them.`
+                    : 'Review or tweak any name, category, Veg/Non-Veg flag, or price before adding.'}
                 </p>
               </div>
             </div>
@@ -396,6 +509,7 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                 onClick={() => {
                   setDrafts([]);
                   setPreviewUrl(null);
+                  setLastPreparedImage(null);
                 }}
                 className={`min-h-[42px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
                   isDark
@@ -433,9 +547,13 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                 key={row.tempId}
                 className={`grid grid-cols-1 gap-2 rounded-xl border p-3 sm:grid-cols-12 sm:items-center ${
                   row.selected
-                    ? isDark
-                      ? 'border-stone-700 bg-stone-950/90'
-                      : 'border-stone-200 bg-white'
+                    ? row.price <= 0
+                      ? isDark
+                        ? 'border-amber-500/60 bg-amber-950/20'
+                        : 'border-amber-300 bg-amber-50/50'
+                      : isDark
+                        ? 'border-stone-700 bg-stone-950/90'
+                        : 'border-stone-200 bg-white'
                     : isDark
                       ? 'border-stone-800 bg-stone-950/40 opacity-50'
                       : 'border-stone-200/60 bg-stone-50 opacity-50'
@@ -514,17 +632,20 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
                     </span>
                     <input
                       type="number"
-                      min={1}
-                      value={row.price}
+                      min={0}
+                      placeholder="Price"
+                      value={row.price || ''}
                       onChange={(e) =>
                         updateDraft(row.tempId, {
                           price: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
                       className={`w-20 min-h-[36px] rounded-lg border px-2 py-1.5 text-xs font-bold outline-none ${
-                        isDark
-                          ? 'border-stone-700 bg-stone-900 text-white'
-                          : 'border-stone-200 bg-stone-50 text-stone-900'
+                        row.price <= 0
+                          ? 'border-amber-500 bg-amber-50 text-amber-950'
+                          : isDark
+                            ? 'border-stone-700 bg-stone-900 text-white'
+                            : 'border-stone-200 bg-stone-50 text-stone-900'
                       }`}
                     />
                     {(row.halfPrice || row.fullPrice || row.quarterPrice) && (

@@ -7,7 +7,11 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { buildStandardModifiers } from './src/data/menu.ts';
 import { createSeedPlatformState } from './src/data/seedData.ts';
-import { extractMenuFromPamphlet, verifyFirebaseIdToken } from './server/scanMenuHandler.ts';
+import {
+  extractMenuFromPamphlet,
+  ScanMenuError,
+  verifyFirebaseIdToken,
+} from './server/scanMenuHandler.ts';
 import {
   checkInquiryRateLimit,
   dispatchSuperAdminInquiry,
@@ -290,6 +294,12 @@ function requireAdminAccess(
 async function startServer() {
   const app = express();
 
+  // Authoritative server UTC time endpoint so kitchen & customer countdowns ignore device clock skew
+  app.get('/api/time', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.status(200).json({ serverNowMs: Date.now() });
+  });
+
   // Printed menu pamphlet scanner route (allows larger mobile camera photos up to 10 MB)
   app.post('/api/scan-menu', express.json({ limit: '10mb' }), async (req, res) => {
     try {
@@ -313,9 +323,13 @@ async function startServer() {
 
       res.status(200).json({ items });
     } catch (err) {
+      if (err instanceof ScanMenuError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
       const message =
         err instanceof Error ? err.message : 'Failed to scan menu pamphlet. Please try again.';
-      res.status(400).json({ error: message });
+      res.status(500).json({ error: message });
     }
   });
 
@@ -1054,10 +1068,26 @@ async function startServer() {
     if (!session) return;
 
     const { status } = req.body as { status?: OrderStatus };
-    const validStatuses: OrderStatus[] = ['placed', 'preparing', 'ready', 'completed'];
+    const validStatuses: OrderStatus[] = ['placed', 'preparing', 'ready', 'completed', 'cancelled'];
     if (!status || !validStatuses.includes(status)) {
       res.status(400).json({ error: 'Invalid status' });
       return;
+    }
+
+    if (
+      existing.status === 'placed' &&
+      (status === 'preparing' || status === 'ready' || status === 'completed')
+    ) {
+      const elapsedSeconds = Math.floor(
+        (Date.now() - new Date(existing.createdAt).getTime()) / 1000
+      );
+      if (elapsedSeconds < 90) {
+        const remaining = 90 - elapsedSeconds;
+        res.status(409).json({
+          error: `Chef cannot accept this order yet. Wait ${remaining}s for the 90-second customer cancellation window to finish.`,
+        });
+        return;
+      }
     }
 
     const nowIso = new Date().toISOString();

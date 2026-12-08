@@ -20,9 +20,14 @@ import {
   Pencil,
   X,
   AlertCircle,
+  Lock,
 } from 'lucide-react';
 import type { AddDishInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import { ORDER_CANCEL_WINDOW_SECONDS } from '../types/order';
+import {
+  getElapsedOrderMinutes,
+  getKitchenAcceptLockSeconds,
+} from '../utils/orderTiming';
 import type {
   MenuItem,
   Order,
@@ -48,6 +53,7 @@ interface KitchenDisplayViewProps {
   restaurants: Restaurant[];
   activeRestaurant: Restaurant;
   settings: VenueSettings;
+  serverClockOffsetMs?: number;
   soundEnabled: boolean;
   canManageActiveOutlet: boolean;
   canSwitchOutlets: boolean;
@@ -171,6 +177,7 @@ export function KitchenDisplayView({
   restaurants,
   activeRestaurant,
   settings,
+  serverClockOffsetMs = 0,
   soundEnabled,
   canManageActiveOutlet,
   canSwitchOutlets,
@@ -397,6 +404,23 @@ export function KitchenDisplayView({
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
     const targetOrder = orders.find((o) => o.id === orderId);
+    if (
+      targetOrder &&
+      targetOrder.status === 'placed' &&
+      (nextStatus === 'preparing' || nextStatus === 'ready' || nextStatus === 'completed')
+    ) {
+      const lockSeconds = getKitchenAcceptLockSeconds(
+        targetOrder.createdAt,
+        Date.now(),
+        serverClockOffsetMs
+      );
+      if (lockSeconds > 0) {
+        setTicketError(
+          `Order #${targetOrder.tokenNumber} is locked for ${formatGraceCountdown(lockSeconds)} while the customer's 90-second cancellation window is active.`
+        );
+        return;
+      }
+    }
     setBusyId(orderId);
     setTicketError(null);
     setTicketNotice(null);
@@ -612,14 +636,10 @@ export function KitchenDisplayView({
   );
 
   const renderTicket = (order: Order) => {
-    const elapsedSeconds = Math.max(
-      0,
-      Math.floor((nowMs - new Date(order.createdAt).getTime()) / 1000)
-    );
-    const elapsedMin = Math.floor(elapsedSeconds / 60);
+    const elapsedMin = getElapsedOrderMinutes(order.createdAt, nowMs, serverClockOffsetMs);
     const cancelGraceLeft =
       order.status === 'placed'
-        ? Math.max(0, ORDER_CANCEL_WINDOW_SECONDS - elapsedSeconds)
+        ? getKitchenAcceptLockSeconds(order.createdAt, nowMs, serverClockOffsetMs)
         : 0;
     const isAcceptLocked = order.status === 'placed' && cancelGraceLeft > 0;
     const gracePct = Math.max(
@@ -747,9 +767,12 @@ export function KitchenDisplayView({
             {order.status === 'placed' && (
               <div className="space-y-2">
                 {isAcceptLocked && (
-                  <div className="rounded-xl bg-[#242724] border border-[#343934] px-3 py-2 space-y-1.5">
+                  <div className="rounded-xl bg-[#2B2214] border border-[#6B4E1B] px-3 py-2 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[#D4D6D2] font-medium">Customer cancel window</span>
+                      <span className="text-[#FDE68A] font-medium inline-flex items-center gap-1.5">
+                        <Lock className="w-3 h-3 text-[#FBBF24]" />
+                        90s Cancel Window Active
+                      </span>
                       <span className="font-mono tabular-nums font-semibold text-[#FBBF24]">
                         {formatGraceCountdown(cancelGraceLeft)}
                       </span>
@@ -766,18 +789,26 @@ export function KitchenDisplayView({
                 <button
                   type="button"
                   disabled={isBusy || isAcceptLocked}
-                  onClick={() => void handleStatusChange(order.id, 'preparing')}
+                  aria-disabled={isBusy || isAcceptLocked}
+                  onClick={() => {
+                    if (isBusy || isAcceptLocked) return;
+                    void handleStatusChange(order.id, 'preparing');
+                  }}
                   className={`w-full min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
                     isAcceptLocked
-                      ? 'bg-[#2A2D2A] border border-[#3A3E3A] text-[#8E938C] cursor-not-allowed'
+                      ? 'bg-[#262926] border border-[#363A36] text-[#8E938C] cursor-not-allowed opacity-75 pointer-events-none select-none'
                       : 'bg-[#D97706] hover:bg-[#B45309] disabled:opacity-60 text-white cursor-pointer'
                   }`}
                 >
-                  <ChefHat className="w-4 h-4" />
+                  {isAcceptLocked ? (
+                    <Lock className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ChefHat className="w-4 h-4 shrink-0" />
+                  )}
                   {isBusy
                     ? 'Moving to Preparing...'
                     : isAcceptLocked
-                      ? `Start Preparing (in ${formatGraceCountdown(cancelGraceLeft)})`
+                      ? `Locked · Accept in ${formatGraceCountdown(cancelGraceLeft)}`
                       : 'Start Preparing'}
                 </button>
               </div>
