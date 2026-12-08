@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  ArrowDown,
   ArrowRight,
   Check,
   ChevronDown,
@@ -39,6 +40,7 @@ interface HeroSlide {
   label: string;
   title: string;
   caption: string;
+  accentHex: string;
   image: string;
   alt: string;
 }
@@ -47,27 +49,33 @@ const HERO_SLIDES: HeroSlide[] = [
   {
     id: 'table-qr',
     index: '01',
-    label: 'Tabletop QR',
-    title: 'Instant Table Ordering',
-    caption: 'Guests scan a clean table standee and browse your live menu with zero app download.',
+    label: 'Tabletop QR Code',
+    title: 'Scan at the Table, Order in Seconds',
+    caption:
+      'Diners scan a crisp standee on the table and open your live photo menu right in their phone browser—zero app downloads.',
+    accentHex: '#EA580C',
     image: indianTableQrImg,
     alt: 'Smiling Indian friends at a sunlit cafe table scanning a matte white QR code standee with a smartphone beside dosa and masala chai',
   },
   {
     id: 'upi-track',
     index: '02',
-    label: 'Menu & UPI',
-    title: 'Customize, Pay & Track Live',
-    caption: 'Pick Full/Half/Quarter plates, spice levels, UPI, card, or pay-at-counter in seconds.',
+    label: 'Menu & UPI Pay',
+    title: 'Customize Plates, Pay & Track Live',
+    caption:
+      'Guests pick Full, Half, or Quarter plates, choose spice levels, and pay via Unified Payments Interface (UPI), card, or cash at the counter.',
+    accentHex: '#D97706',
     image: indianUpiTrackImg,
     alt: 'Indian cafe guest holding a smartphone viewing a clean mobile digital menu beside South Indian filter coffee and medu vada',
   },
   {
     id: 'kitchen-kds',
     index: '03',
-    label: 'Kitchen KDS',
-    title: 'Live 4-Stage Kitchen Display',
-    caption: 'Multiple chefs track orders from Incoming Queue to Ready to Pick on any tablet or phone.',
+    label: 'Kitchen Display',
+    title: '4-Stage Live Kitchen Display System (KDS)',
+    caption:
+      'Chefs see every new ticket instantly on any tablet or phone—moving orders smoothly from Incoming Queue to Ready to Pick.',
+    accentHex: '#0F5132',
     image: indianKitchenKdsImg,
     alt: 'Indian head chef in a bright modern open kitchen glancing at a mounted tablet kitchen order screen while plating curry and kulcha',
   },
@@ -75,8 +83,10 @@ const HERO_SLIDES: HeroSlide[] = [
     id: 'counter-pickup',
     index: '04',
     label: 'Counter Pickup',
-    title: 'Express Counter Ready Pings',
-    caption: 'Automatic token numbers and ready chimes clear crowded takeaway and street counters fast.',
+    title: 'Zero Shouting at Busy Pickup Counters',
+    caption:
+      'Automatic token numbers and instant phone ready chimes clear evening street-counter and takeaway rushes calmly.',
+    accentHex: '#0F766E',
     image: indianCounterPickupImg,
     alt: 'Smiling Indian customer holding a phone while collecting a kraft takeaway bag at a sunlit Indian cafe pickup counter with a white QR standee',
   },
@@ -85,6 +95,13 @@ const HERO_SLIDES: HeroSlide[] = [
 interface JourneyStep {
   index: string;
   shortLabel: string;
+  tabAccent: {
+    activeBorder: string;
+    activeBg: string;
+    numberColor: string;
+    buttonBg: string;
+    kickerColor: string;
+  };
   title: string;
   summary: string;
   details: string[];
@@ -97,16 +114,23 @@ interface JourneyStep {
 const JOURNEY_STEPS: JourneyStep[] = [
   {
     index: '01',
-    shortLabel: 'Place QR',
-    title: 'Place a printed QR standee on every table or counter',
+    shortLabel: 'Place QR Code',
+    tabAccent: {
+      activeBorder: 'border-[#EA580C]',
+      activeBg: 'bg-[#FFF7ED]',
+      numberColor: 'text-[#C2410C]',
+      buttonBg: 'bg-[#EA580C] hover:bg-[#C2410C]',
+      kickerColor: 'text-[#C2410C]',
+    },
+    title: 'Put a printed Quick Response (QR) standee on every table or counter',
     summary:
-      'Generate numbered Table Stickers (1 to 100), Street Queue posters, or Takeaway Desk standees directly from your admin panel in clean light mode.',
+      'Type how many tables you have—10, 20, or up to 100—and print clean Table Stickers, Street Queue posters, or Takeaway Desk standees directly from your admin panel.',
     details: [
-      'Each table sticker encodes its exact table number so the kitchen knows where to serve.',
-      'Street counter and takeaway posters generate a single express queue link for walk-up crowds.',
-      'Print directly on standard A4 sheets in a crisp 2-column layout with your restaurant name and tagline.',
+      'Each table sticker knows its exact table number, so your kitchen never guesses where to serve.',
+      'Street counters and takeaway desks get one express walk-up QR poster for fast queues.',
+      'Prints cleanly on regular A4 paper in a crisp 2-column layout with your cafe name and tagline.',
     ],
-    outcome: 'Live on your tables in under 15 minutes with zero special hardware.',
+    outcome: 'Live on your tables in under 15 minutes—no special machines or wiring required.',
     image: indianTableQrImg,
     imageAlt: 'Indian cafe diners scanning a clean tabletop QR code standee with a smartphone',
     imageCaption: 'Branded tabletop QR standee at an Indian cafe',
@@ -114,55 +138,79 @@ const JOURNEY_STEPS: JourneyStep[] = [
   {
     index: '02',
     shortLabel: 'Scan & Order',
-    title: 'Guests scan with their phone camera and order without an app',
+    tabAccent: {
+      activeBorder: 'border-[#D97706]',
+      activeBg: 'bg-[#FFFBEB]',
+      numberColor: 'text-[#B45309]',
+      buttonBg: 'bg-[#D97706] hover:bg-[#B45309]',
+      kickerColor: 'text-[#B45309]',
+    },
+    title: 'Guests scan with their phone camera and order with zero app install',
     summary:
-      'No app store download and no customer account creation. Your branded digital menu opens immediately in the mobile browser.',
+      'No app store download and no sign-up password. Your colourful live menu opens immediately in Chrome or Safari on any smartphone.',
     details: [
-      'Diners choose Veg / Non-Veg filters, Full/Half/Quarter plate sizes, spice levels, and add-ons.',
-      'Checkout supports UPI, Card, or Pay at Counter with guest name and phone number.',
-      'Every confirmed order receives an automatic sequential token number (#108, #109) across all devices.',
+      'Diners filter Veg / Non-Veg dishes, select Full, Half, or Quarter plates, and pick spice levels or extra ghee.',
+      'Checkout supports Unified Payments Interface (UPI — GPay, PhonePe, Paytm), Card, or Pay at Counter.',
+      'Every placed order gets an automatic sequential token number (#108, #109) across all devices.',
     ],
-    outcome: 'Faster table turns and higher average ticket size from self-paced add-ons.',
+    outcome: 'Faster table turnover and bigger bills as guests happily add drinks and sides themselves.',
     image: indianUpiTrackImg,
     imageAlt: 'Indian guest viewing a mobile digital menu and order confirmation screen at a cafe table',
-    imageCaption: 'Instant browser menu with UPI, card, or pay-at-counter checkout',
+    imageCaption: 'Instant mobile browser menu with Unified Payments Interface (UPI) and cash checkout',
   },
   {
     index: '03',
     shortLabel: 'Kitchen Sync',
-    title: 'Your kitchen receives live tickets and alerts guests in one tap',
+    tabAccent: {
+      activeBorder: 'border-[#0F5132]',
+      activeBg: 'bg-[#ECFDF5]',
+      numberColor: 'text-[#0F5132]',
+      buttonBg: 'bg-[#0F5132] hover:bg-[#14532D]',
+      kickerColor: 'text-[#0F5132]',
+    },
+    title: 'Your kitchen receives live tickets and alerts guests with a single tap',
     summary:
-      'Orders arrive instantaneously on any tablet, laptop, or phone open to your Kitchen Display System with an optional audible bell.',
+      'Orders land immediately on any tablet, phone, or laptop open to your Kitchen Display System (KDS)—complete with an optional new-order bell chime.',
     details: [
-      'Multiple chefs and cashiers can sign in simultaneously under one restaurant account.',
-      'Move tickets cleanly across Incoming Queue, Preparing, Ready to Pick, and Order Complete.',
-      'Marking an order Ready automatically pings the guest screen and enables 1-tap WhatsApp or SMS pickup alerts.',
+      'Multiple chefs, managers, and cashiers can sign in together under one restaurant account.',
+      'Tap orders smoothly across Incoming Queue, Preparing, Ready to Pick, and Order Complete.',
+      'Marking an order Ready rings the guest phone screen and offers 1-tap WhatsApp or Text Message (SMS) alerts.',
     ],
-    outcome: 'Zero lost paper KOTs and no shouting token numbers over counter noise.',
+    outcome: 'Zero lost paper Kitchen Order Tickets (KOTs) and zero shouting over counter noise.',
     image: indianKitchenKdsImg,
     imageAlt: 'Indian head chef checking a live tablet Kitchen Display System while plating hot Indian dishes',
-    imageCaption: 'Real-time 4-stage Kitchen Display System on any tablet',
+    imageCaption: 'Real-time 4-stage Kitchen Display System (KDS) on any tablet',
   },
   {
     index: '04',
     shortLabel: 'Track & Pick Up',
-    title: 'Guests watch live prep progress and collect fresh food on time',
+    tabAccent: {
+      activeBorder: 'border-[#0F766E]',
+      activeBg: 'bg-[#F0FDFA]',
+      numberColor: 'text-[#0F766E]',
+      buttonBg: 'bg-[#0F766E] hover:bg-[#115E59]',
+      kickerColor: 'text-[#0F766E]',
+    },
+    title: 'Guests watch live cooking progress and pick up piping-hot food on time',
     summary:
-      'Customers stay seated or relaxed near the counter while their phone displays real-time kitchen progress and chimes when ready.',
+      'Diners relax at their table or near the counter while watching real-time kitchen status on their phone until the pickup chime plays.',
     details: [
-      'Live progress tracker reflects exact kitchen stages in real time across devices.',
-      'Order history stays accessible on the guest phone via browser memory or 10-digit phone lookup.',
-      'Restaurant owners see every completed ticket permanently in a read-only Order History and daily P&L ledger.',
+      'Live progress tracker mirrors the exact stage your chef tapped in the kitchen.',
+      'Guests can reopen past orders anytime using browser memory or their 10-digit phone number.',
+      'Owners see every completed order permanently inside a read-only Order History and daily Profit & Loss (P&L) ledger.',
     ],
-    outcome: 'Calmer counter lines, accurate handovers, and transparent daily profit tracking.',
+    outcome: 'Calm pickup counters, zero mixed-up bags, and crystal-clear daily profit visibility.',
     image: indianCounterPickupImg,
     imageAlt: 'Indian customer holding her phone collecting a ready takeaway order from an Indian cafe counter',
-    imageCaption: 'Smooth counter pickup once the ready alert arrives',
+    imageCaption: 'Smooth counter handover the moment the ready chime rings',
   },
 ];
 
 interface ProblemGroup {
   id: string;
+  tag: string;
+  surfaceTint: string;
+  accentColor: string;
   image: string;
   imageAlt: string;
   imageCaption: string;
@@ -177,49 +225,57 @@ interface ProblemGroup {
 const PROBLEM_GROUPS: ProblemGroup[] = [
   {
     id: 'rush-and-crowds',
+    tag: 'Evening Rush & Counter Chaos',
+    surfaceTint: 'bg-[#FFF7ED]',
+    accentColor: 'text-[#C2410C]',
     image: indianProblemRushImg,
-    imageAlt: 'Busy Indian snacks and cafe counter crowded with customers holding paper token slips waiting at peak evening rush hour',
-    imageCaption: 'Peak-hour counter crowding, paper token slips, and delayed table service',
+    imageAlt:
+      'Busy Indian snacks and cafe counter crowded with customers holding paper token slips waiting at peak evening rush hour',
+    imageCaption: 'Crowded counters, crumpled paper tokens, and guests waving for attention',
     items: [
       {
         num: '01',
-        title: 'Peak-hour waiter bottlenecks',
+        title: 'Guests wait 15 minutes just to place an order',
         problem:
-          'Guests wait 10–15 minutes just to get a menu, flag down staff, or add one extra chai or starter during busy lunch and evening hours.',
+          'During peak lunch and evening rushes, staff cannot hand out menus, take orders, and handle add-ons like extra chai or bread fast enough—so hungry guests walk out.',
         solution:
-          'Every table carries an instant scannable QR menu. Diners browse live photos, customize spice or plate sizes, and fire orders straight to the kitchen.',
+          'Every table gets a scannable Quick Response (QR) menu. Diners browse dish photos, customize spice or plate size, and send orders directly to your kitchen in seconds.',
       },
       {
         num: '02',
-        title: 'Crowded pickup counters & shouted tokens',
+        title: 'Crowded pickup counters & shouted token numbers',
         problem:
-          'Walk-up guests huddle around the billing desk waving pink paper slips and asking "how much longer?" while orders get mixed up.',
+          'Walk-up customers bunch around the cash counter waving paper slips and asking "how much longer?" while parcels get handed to the wrong person.',
         solution:
-          'Sequential digital tokens sync with your Kitchen Display. One tap sends an audible ready chime to the guest phone plus optional WhatsApp/SMS pickup text.',
+          'Automatic digital token numbers stay synced with your Kitchen Display System (KDS). One tap plays a ready chime on the guest phone and opens a ready-to-send WhatsApp or Text Message (SMS) alert.',
       },
     ],
   },
   {
     id: 'menus-and-commissions',
+    tag: 'Menu Costs & Heavy Commissions',
+    surfaceTint: 'bg-[#FFFBEB]',
+    accentColor: 'text-[#B45309]',
     image: indianProblemMenuImg,
-    imageAlt: 'Worn laminated Indian restaurant menu card with pen-crossed-out prices beside a spike stacked with handwritten paper KOT slips',
-    imageCaption: 'Hand-crossed menu prices, cluttered paper KOT spikes, and legacy billing friction',
+    imageAlt:
+      'Worn laminated Indian restaurant menu card with pen-crossed-out prices beside a spike stacked with handwritten paper Kitchen Order Ticket slips',
+    imageCaption: 'Pen-crossed menu prices, stacked paper Kitchen Order Tickets (KOTs), and heavy fees',
     items: [
       {
         num: '03',
-        title: 'Costly menu reprints & out-of-stock confusion',
+        title: 'Expensive menu reprints & sold-out dish apologies',
         problem:
-          'Every price change or sold-out dish means scribbling over laminated cards with a marker or apologizing after taking the guest order.',
+          'Every time ingredient rates rise or a bestseller runs out at 8 PM, staff either cross out laminated menus with a marker or apologize after taking the order.',
         solution:
-          'Pause any item in 1 tap, update prices instantly, manage categories, upload dish photos (up to 500 KB), or scan a printed pamphlet to import dishes automatically.',
+          'Pause any sold-out dish in 1 tap, edit prices live, organize categories, upload crisp dish photos (up to 500 KB), or snap a photo of your printed pamphlet to load dishes automatically.',
       },
       {
         num: '04',
-        title: '18%–30% commissions & bulky POS terminals',
+        title: '18%–30% app commissions & clunky Point of Sale (POS) rentals',
         problem:
-          'Dining apps eat into every order while legacy POS suites lock independent cafes into proprietary hardware rentals and week-long installations.',
+          'Third-party dining apps take a huge cut from every bill, while traditional Point of Sale (POS) software locks small cafes into bulky terminals and costly yearly renewals.',
         solution:
-          'Kasa runs in any browser on phones or tablets you already own, charges 0% commission per order, and gives your outlet a dedicated branded URL.',
+          'Kasa runs in any browser on phones or tablets you already own, charges 0% commission per order, and gives your outlet its own branded Website Link (URL).',
       },
     ],
   },
@@ -235,56 +291,56 @@ interface ComparisonRow {
 
 const COMPARISON_ROWS: ComparisonRow[] = [
   {
-    feature: 'Per-order commission',
+    feature: 'Per-order commission fee',
     kasa: '0% commission',
-    legacyPos: '0% + hardware AMC',
-    aggregators: '18% – 30% per order',
-    pdfQr: '0% (view-only)',
+    legacyPos: '0% + hardware Annual Maintenance Contract (AMC)',
+    aggregators: '18% – 30% cut per order',
+    pdfQr: '0% (view-only menu)',
   },
   {
-    feature: 'Guest app download or login',
-    kasa: 'None — instant browser',
+    feature: 'Guest app download or sign-up',
+    kasa: 'None — instant phone browser',
     legacyPos: 'Often required',
     aggregators: 'Mandatory app + login',
-    pdfQr: 'None (cannot order)',
+    pdfQr: 'None (cannot place orders)',
   },
   {
     feature: 'Table, Street Counter & Takeaway modes',
     kasa: 'All 3 built-in',
-    legacyPos: 'Separate paid modules',
+    legacyPos: 'Separate paid add-ons',
     aggregators: 'Limited dine-in only',
     pdfQr: 'Static file only',
   },
   {
-    feature: 'Live Kitchen Display & ready pings',
-    kasa: 'Included on any device',
-    legacyPos: 'Dedicated KDS add-on',
+    feature: 'Live Kitchen Display System (KDS) & ready pings',
+    kasa: 'Included on any phone or tablet',
+    legacyPos: 'Paid Kitchen Display System (KDS) screen',
     aggregators: 'Not included',
     pdfQr: 'Not supported',
   },
   {
     feature: 'Printed menu pamphlet photo import',
-    kasa: 'Included (1 photo scan)',
-    legacyPos: 'Manual CSV / onboarding',
-    aggregators: 'Account manager queue',
-    pdfQr: 'Manual PDF re-upload',
+    kasa: 'Included (1 quick photo scan)',
+    legacyPos: 'Manual Spreadsheet (CSV) onboarding',
+    aggregators: 'Account manager wait queue',
+    pdfQr: 'Manual Portable Document Format (PDF) upload',
   },
   {
-    feature: 'Daily P&L, food cost & expense ledger',
-    kasa: 'Included per outlet',
-    legacyPos: 'Enterprise tier only',
+    feature: 'Daily Profit & Loss (P&L) & expense ledger',
+    kasa: 'Included for every outlet',
+    legacyPos: 'Expensive enterprise plan only',
     aggregators: 'No expense tracking',
     pdfQr: 'Not supported',
   },
   {
-    feature: 'Branded URL & multi-chef logins',
+    feature: 'Branded Website Link (URL) & multi-chef logins',
     kasa: 'Included (/yourcafe)',
-    legacyPos: 'Shared generic portal',
-    aggregators: 'Marketplace listing',
-    pdfQr: 'Generic shortlink',
+    legacyPos: 'Generic shared portal',
+    aggregators: 'Crowded marketplace listing',
+    pdfQr: 'Generic short link',
   },
   {
-    feature: 'Time to go live',
+    feature: 'Time to launch live',
     kasa: 'Under 15 minutes',
     legacyPos: '3 – 7 days installation',
     aggregators: '5 – 14 days approval',
@@ -295,23 +351,23 @@ const COMPARISON_ROWS: ComparisonRow[] = [
 const FAQ_ITEMS = [
   {
     q: 'Do my customers need to download an app or create an account?',
-    a: 'No. Guests simply point their standard phone camera at the table or counter QR code. Your live digital menu opens directly in Chrome or Safari, and they can place an order and track it without signing up.',
+    a: 'No. Guests simply point their standard phone camera at the table or counter Quick Response (QR) code. Your live digital menu opens straight inside Chrome or Safari so they can order and track their food without creating a password.',
   },
   {
-    q: 'What hardware do I need in my kitchen or billing counter?',
-    a: 'None beyond a smartphone, tablet, or laptop you already own. Kasa runs in any modern web browser, syncs tickets in real time via cloud infrastructure, and plays an audible chime when new orders arrive.',
+    q: 'Do I need to buy special billing machines for my kitchen or counter?',
+    a: 'No extra hardware is required. Any smartphone, tablet, or laptop you already own works immediately as your Kitchen Display System (KDS) and Restaurant Admin panel, with live sound chimes for new orders.',
   },
   {
-    q: 'Can multiple chefs and staff members log in at the same time?',
-    a: 'Yes. From your Restaurant Admin panel, you can add individual email accounts for multiple Kitchen Chefs, Head Chefs, Managers, and Cashiers. Everyone signs in through your private outlet link (/yourcafe/login) and stays synchronized.',
+    q: 'Can multiple chefs, managers, and cashiers log in at the same time?',
+    a: 'Yes. Inside your Restaurant Admin panel, you can add individual emails for your Head Chef, Kitchen Chefs, Managers, and Cashiers. Everyone logs in through your private outlet link (/yourcafe/login) and sees the exact same live queue.',
   },
   {
-    q: 'Can I update prices, categories, or pause out-of-stock dishes myself?',
-    a: 'Yes. Restaurant Admins have full independent control over their menu—add dishes, upload photos up to 500 KB, manage categories, edit prices, or pause out-of-stock items in one tap without waiting for Super Admin approval.',
+    q: 'Can I edit prices, manage categories, or pause out-of-stock dishes myself?',
+    a: 'Yes. Restaurant owners and managers have full independent control to add dishes, upload photos up to 500 KB, edit prices, manage menu categories, and pause out-of-stock items in 1 tap—without waiting on anyone else.',
   },
   {
-    q: 'Does Kasa work for street counters and takeaway kiosks without tables?',
-    a: 'Yes. Switch your outlet service layout to Street Counter Only or Hybrid mode in the QR Studio. You can print a single Street Queue or Takeaway Desk standee where walk-up guests scan, order, and receive live ready pings.',
+    q: 'Does Kasa work for street food counters and takeaway kiosks without tables?',
+    a: 'Yes. Switch your outlet layout to Street Counter Only or Hybrid mode in the Quick Response (QR) Sticker Studio. Print one Street Queue or Takeaway Desk poster so walk-up guests scan, pay, and get notified when their parcel is ready.',
   },
 ];
 
@@ -331,13 +387,13 @@ function ResilientEditorialImage({
   if (failed) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-[#F2F2EE] border border-[#E5E5E0] text-[#575752] p-8 text-center ${className}`}
+        className={`flex flex-col items-center justify-center bg-[#FFF7ED] border border-[#FED7AA] text-[#7C2D12] p-8 text-center ${className}`}
         role="img"
         aria-label={alt}
       >
-        <QrCode className="w-8 h-8 text-[#166534] mb-3" />
-        <p className="font-display text-lg font-semibold text-[#141413]">{caption}</p>
-        <p className="text-xs text-[#6B6B65] mt-1 max-w-xs">{alt}</p>
+        <QrCode className="w-8 h-8 text-[#EA580C] mb-3" />
+        <p className="font-display text-lg font-semibold text-[#181512]">{caption}</p>
+        <p className="text-xs text-[#6B5B50] mt-1 max-w-xs">{alt}</p>
       </div>
     );
   }
@@ -353,18 +409,27 @@ function ResilientEditorialImage({
   );
 }
 
+const NAV_LINKS = [
+  { id: 'problem', label: 'Problem' },
+  { id: 'how-it-works', label: 'How It Works' },
+  { id: 'capabilities', label: 'Features' },
+  { id: 'compare', label: 'Compare' },
+  { id: 'demo', label: 'Live Stores' },
+];
+
 export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeNavId, setActiveNavId] = useState<string>('');
 
   // Hero Feature Slider state
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
 
-  // How It Works step state (single tab set inside the body)
+  // How It Works step state (single horizontal tab set in the body)
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  // Interactive Savings Estimator state
+  // Interactive Profit & Savings Estimator state
   const [dailyOrders, setDailyOrders] = useState(65);
   const [avgTicketInr, setAvgTicketInr] = useState(260);
 
@@ -389,7 +454,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
   } | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
-  // Respect prefers-reduced-motion for auto-advancing hero slider
+  // Auto-advance hero slider while respecting prefers-reduced-motion
   useEffect(() => {
     if (sliderPaused || typeof window === 'undefined') return;
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -400,6 +465,31 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
     return () => window.clearInterval(timer);
   }, [sliderPaused]);
 
+  // Subtle scroll-spy so the top nav highlights the current section as the user scrolls
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
+    const sectionIds = NAV_LINKS.map((n) => n.id);
+    const elements = sectionIds
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => Boolean(el));
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) {
+          setActiveNavId(visible[0].target.id);
+        }
+      },
+      { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.35, 0.6] }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
   const activeOutlets = useMemo(
     () => restaurants.filter((r) => r.isActive !== false),
     [restaurants]
@@ -408,6 +498,8 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
   const primaryDemoRestaurant = activeOutlets[0] ?? restaurants[0];
   const currentHeroSlide = HERO_SLIDES[heroSlideIdx];
   const activeStep = JOURNEY_STEPS[activeStepIdx];
+  const nextStepIdx = (activeStepIdx + 1) % JOURNEY_STEPS.length;
+  const nextStep = JOURNEY_STEPS[nextStepIdx];
 
   const monthlyRevenue = dailyOrders * avgTicketInr * 30;
   const aggregatorFeeSavedMonthly = Math.round(monthlyRevenue * 0.2);
@@ -473,7 +565,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           : 'Takeaway Desk & Pickup';
 
     const summary = [
-      `Kasa QR Outlet Setup Request`,
+      `Kasa Quick Response (QR) Outlet Setup Request`,
       `Restaurant: ${cleanOutlet}`,
       `City / Area: ${cityArea.trim() || 'Not specified'}`,
       `Service Layout: ${modeLabel}`,
@@ -535,7 +627,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
         delivered: false,
         recipients: defaultRecipients,
         statusMessage:
-          'We saved your details below — click "Send via Email App" to email the Super Admin team directly.',
+          'We saved your details below — click "Open Email App" to email the Super Admin team directly.',
       });
     } finally {
       setSubmittingForm(false);
@@ -553,58 +645,65 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
     }
   };
 
-  const navLinks = [
-    { id: 'problem', label: 'Problem' },
-    { id: 'how-it-works', label: 'How It Works' },
-    { id: 'capabilities', label: 'Capabilities' },
-    { id: 'compare', label: 'Compare' },
-    { id: 'demo', label: 'Live Stores' },
+  const partnerAccentRings = [
+    { cardBg: 'bg-[#FFFDF9]', qrBoxBg: 'bg-[#FFF7ED] border-[#FED7AA]', textAccent: 'text-[#C2410C]' },
+    { cardBg: 'bg-[#FFFDF9]', qrBoxBg: 'bg-[#ECFDF5] border-[#A7F3D0]', textAccent: 'text-[#0F5132]' },
+    { cardBg: 'bg-[#FFFDF9]', qrBoxBg: 'bg-[#FFFBEB] border-[#FDE68A]', textAccent: 'text-[#B45309]' },
+    { cardBg: 'bg-[#FFFDF9]', qrBoxBg: 'bg-[#F0FDFA] border-[#99F6E4]', textAccent: 'text-[#0F766E]' },
   ];
 
   return (
-    <div className="min-h-[100dvh] bg-[#FFFFFF] text-[#141413] flex flex-col overflow-x-clip">
+    <div className="min-h-[100dvh] bg-[#FFFDF9] text-[#181512] flex flex-col overflow-x-clip">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#141413] focus:text-white focus:text-sm focus:font-semibold"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#181512] focus:text-white focus:text-sm focus:font-semibold"
       >
         Skip to main content
       </a>
 
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 h-16 bg-white/95 backdrop-blur-md border-b border-[#E5E5E0]">
+      <header className="sticky top-0 z-40 h-16 bg-[#FFFDF9]/95 backdrop-blur-md border-b border-[#EFE7DC]">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
+              setActiveNavId('');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="font-display text-xl font-semibold tracking-tight text-[#141413] whitespace-nowrap shrink-0"
+            className="font-display text-2xl font-bold tracking-tight text-[#181512] whitespace-nowrap shrink-0"
           >
             Kasa
           </a>
 
           <nav
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#575752]"
+            className="hidden md:flex items-center gap-7 text-sm font-semibold text-[#5C534A]"
             aria-label="Primary navigation"
           >
-            {navLinks.map((link) => (
-              <button
-                key={link.id}
-                type="button"
-                onClick={() => scrollToSection(link.id)}
-                className="py-1 border-b-2 border-transparent hover:text-[#141413] hover:border-[#166534] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {link.label}
-              </button>
-            ))}
+            {NAV_LINKS.map((link) => {
+              const isCurrent = activeNavId === link.id;
+              return (
+                <button
+                  key={link.id}
+                  type="button"
+                  onClick={() => scrollToSection(link.id)}
+                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isCurrent
+                      ? 'text-[#181512] border-[#EA580C]'
+                      : 'border-transparent hover:text-[#181512] hover:border-[#F59E0B]'
+                  }`}
+                >
+                  {link.label}
+                </button>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => scrollToSection('setup-form')}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Book a Setup
             </button>
@@ -613,7 +712,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-expanded={mobileMenuOpen}
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#E5E5E0] text-[#141413] hover:bg-[#F7F7F5] transition-colors cursor-pointer"
+              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#E7DDD0] text-[#181512] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -622,15 +721,15 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
 
         {mobileMenuOpen && (
           <nav
-            className="md:hidden bg-white border-b border-[#E5E5E0] px-4 py-3 space-y-1 shadow-sm"
+            className="md:hidden bg-[#FFFDF9] border-b border-[#EFE7DC] px-4 py-3 space-y-1 shadow-sm"
             aria-label="Mobile navigation"
           >
-            {navLinks.map((link) => (
+            {NAV_LINKS.map((link) => (
               <button
                 key={link.id}
                 type="button"
                 onClick={() => scrollToSection(link.id)}
-                className="w-full text-left min-h-[44px] px-3 rounded-lg text-sm font-medium text-[#141413] hover:bg-[#F7F7F5] transition-colors cursor-pointer"
+                className="w-full text-left min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#181512] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
               >
                 {link.label}
               </button>
@@ -640,65 +739,76 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
       </header>
 
       <main id="main-content" className="flex-1">
-        {/* 1. HERO SECTION — Proposition + Multi-Image Interactive Feature Slider */}
-        <section className="bg-white pt-10 pb-14 sm:pt-16 sm:pb-20">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12 sm:space-y-16">
+        {/* 1. VIBRANT HERO SECTION — SUNLIT HOSPITALITY ENERGY + MULTI-IMAGE FEATURE SLIDER */}
+        <section className="bg-gradient-to-b from-[#FFF7ED] via-[#FFFDF9] to-[#FFFDF9] pt-10 pb-14 sm:pt-14 sm:pb-20">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10 sm:space-y-14">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+              {/* Left Column: Catchy, Plain-Language Value Proposition */}
               <div className="lg:col-span-5 flex flex-col justify-center space-y-6">
-                <p className="text-xs sm:text-sm font-medium text-[#575752]">
-                  Kasa QR Cafe &amp; Counter Ordering · Built for Indian Cafes, Tables &amp; Counters
+                <p className="text-xs sm:text-sm font-semibold text-[#C2410C]">
+                  Kasa Cafe &amp; Counter Ordering · Built for Indian Restaurants, Cafes &amp; Counters
                 </p>
 
-                <h1 className="font-display text-[clamp(2.25rem,3.9vw,3.45rem)] font-semibold leading-[1.08] tracking-tight text-[#141413] max-w-xl">
-                  Turn every table and counter into a self-ordering lane.
+                <h1 className="font-display text-[clamp(2.35rem,4.1vw,3.65rem)] font-bold leading-[1.06] tracking-tight text-[#181512] max-w-xl">
+                  Faster tables, calmer counters, and{' '}
+                  <span className="text-[#0F5132]">zero commission</span> on every order.
                 </h1>
 
-                <p className="text-base text-[#575752] leading-relaxed max-w-xl">
-                  Place a scannable QR code at each table or pickup desk. Guests scan with their
-                  phone camera, browse your live digital menu, pay via UPI, card, or cash at the
-                  counter, and get pinged the moment the kitchen marks their order ready.
+                <p className="text-base text-[#4A423B] leading-relaxed max-w-xl">
+                  Place a printed Quick Response (QR) code standee on every table or billing desk.
+                  Guests scan with their phone camera, browse your live menu, pay via Unified
+                  Payments Interface (UPI), card, or cash, and get an alert the second your kitchen
+                  marks their food ready.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3.5 pt-1">
                   <button
                     type="button"
                     onClick={() => scrollToSection('setup-form')}
-                    className="min-h-[48px] px-6 py-3 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[48px] px-6 py-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Request Outlet Setup
+                    Launch Your Outlet
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
-                    onClick={() =>
-                      onOpenRestaurantDemo(primaryDemoRestaurant?.id || 'swad-41', 'dine_in', '3')
-                    }
-                    className="min-h-[48px] px-5 py-3 rounded-xl border border-[#D8D8D1] bg-white hover:bg-[#F7F7F5] text-[#141413] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={() => scrollToSection('problem')}
+                    className="min-h-[48px] px-5 py-3 rounded-xl border border-[#D9CBB9] bg-white hover:bg-[#FFFBEB] text-[#181512] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Try Live Menu
-                    <ExternalLink className="w-4 h-4 text-[#575752]" />
+                    See the Rush-Hour Problem
+                    <ArrowDown className="w-4 h-4 text-[#C2410C]" />
                   </button>
                 </div>
 
-                <p className="text-xs text-[#6B6B65]">
-                  Dedicated public URL (
-                  <span className="font-mono text-[#141413]">yourdomain.com/yourcafe</span>) and
-                  private staff login (
-                  <span className="font-mono text-[#141413]">/yourcafe/login</span>) included for
-                  every partner.
-                </p>
+                <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#5C534A]">
+                  <span>
+                    Dedicated outlet link:{' '}
+                    <strong className="font-mono text-[#181512]">yourdomain.com/yourcafe</strong>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenRestaurantDemo(primaryDemoRestaurant?.id || 'swad-41', 'dine_in', '3')
+                    }
+                    className="inline-flex items-center gap-1 font-semibold text-[#0F5132] hover:underline cursor-pointer"
+                  >
+                    Preview a live menu
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
-              {/* Right Column: Interactive Multi-Feature Indian Photo Slider */}
+              {/* Right Column: Vibrant Multi-Image Interactive Indian Feature Slider */}
               <div
                 className="lg:col-span-7 flex flex-col space-y-3"
                 onMouseEnter={() => setSliderPaused(true)}
                 onMouseLeave={() => setSliderPaused(false)}
                 aria-roledescription="carousel"
-                aria-label="Kasa QR ordering feature highlights"
+                aria-label="Kasa Quick Response (QR) ordering feature highlights"
               >
-                <div className="relative flex-1 rounded-2xl overflow-hidden border border-[#E5E5E0] bg-[#F7F7F5] min-h-[280px] sm:min-h-[380px] lg:min-h-[430px]">
+                <div className="relative flex-1 rounded-3xl overflow-hidden border border-[#EBDCCB] bg-[#181512] min-h-[290px] sm:min-h-[390px] lg:min-h-[450px]">
                   <ResilientEditorialImage
                     key={currentHeroSlide.id}
                     src={currentHeroSlide.image}
@@ -707,13 +817,13 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     className="w-full h-full object-cover"
                   />
 
-                  {/* Measured contrast scrim for bottom feature caption */}
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 sm:p-6 flex items-end justify-between gap-4">
-                    <div className="space-y-1 max-w-lg">
-                      <p className="font-mono tabular-nums text-[11px] font-semibold text-white/85">
+                  {/* Rich contrast scrim for legible bottom feature story */}
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#14100D]/92 via-[#14100D]/55 to-transparent p-5 sm:p-7 flex items-end justify-between gap-4">
+                    <div className="space-y-1.5 max-w-lg">
+                      <p className="font-mono tabular-nums text-xs font-semibold text-[#FCD34D]">
                         {currentHeroSlide.index} / 0{HERO_SLIDES.length} · {currentHeroSlide.label}
                       </p>
-                      <h2 className="font-display text-lg sm:text-2xl font-semibold text-white leading-snug">
+                      <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
                         {currentHeroSlide.title}
                       </h2>
                       <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
@@ -726,7 +836,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         type="button"
                         onClick={handlePrevSlide}
                         aria-label="Previous feature slide"
-                        className="min-h-[40px] min-w-[40px] rounded-xl bg-white/95 hover:bg-white text-[#141413] inline-flex items-center justify-center transition-colors cursor-pointer"
+                        className="min-h-[42px] min-w-[42px] rounded-xl bg-white/95 hover:bg-[#FFF7ED] text-[#181512] inline-flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -734,7 +844,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         type="button"
                         onClick={handleNextSlide}
                         aria-label="Next feature slide"
-                        className="min-h-[40px] min-w-[40px] rounded-xl bg-white/95 hover:bg-white text-[#141413] inline-flex items-center justify-center transition-colors cursor-pointer"
+                        className="min-h-[42px] min-w-[42px] rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white inline-flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -742,8 +852,8 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                   </div>
                 </div>
 
-                {/* Feature Slide Selector Strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {/* Colourful Interactive Slide Selector Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {HERO_SLIDES.map((slide, idx) => {
                     const isActive = idx === heroSlideIdx;
                     return (
@@ -755,14 +865,18 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                           setHeroSlideIdx(idx);
                         }}
                         aria-current={isActive ? 'true' : undefined}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                        className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                           isActive
-                            ? 'border-[#166534] bg-[#166534]/[0.05] text-[#141413]'
-                            : 'border-[#E5E5E0] bg-white text-[#575752] hover:border-[#C5C5BD] hover:text-[#141413]'
+                            ? 'border-[#EA580C] bg-[#FFF7ED] text-[#181512]'
+                            : 'border-[#EAE0D2] bg-white text-[#5C534A] hover:border-[#D9CBB9] hover:text-[#181512]'
                         }`}
                       >
                         <p className="text-xs font-semibold truncate">
-                          <span className="font-mono tabular-nums text-[#166534] mr-1.5">
+                          <span
+                            className={`font-mono tabular-nums mr-1.5 ${
+                              isActive ? 'text-[#EA580C]' : 'text-[#0F5132]'
+                            }`}
+                          >
                             {slide.index}
                           </span>
                           {slide.label}
@@ -774,37 +888,37 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               </div>
             </div>
 
-            {/* Full-Width Quantified Proof Strip directly below the Hero Split */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-b border-[#E5E5E0] divide-y sm:divide-y-0 lg:divide-x divide-[#E5E5E0]">
-              <div className="py-6 pr-4 lg:px-6 lg:first:pl-0">
-                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+            {/* Full-Width Colour-Keyed Proof Strip below the Hero Split */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] p-5">
+                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-[#0F5132]">
                   0%
                 </p>
-                <p className="text-xs sm:text-sm text-[#575752] mt-1">
-                  Commission on every dine-in, takeaway, and counter order
+                <p className="text-xs sm:text-sm font-medium text-[#181512] mt-1">
+                  Commission on every dine-in, takeaway, and street-counter bill
                 </p>
               </div>
-              <div className="py-6 pl-4 lg:px-6">
-                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+              <div className="rounded-2xl bg-[#FFF7ED] border border-[#FED7AA] p-5">
+                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-[#C2410C]">
                   &lt; 15 sec
                 </p>
-                <p className="text-xs sm:text-sm text-[#575752] mt-1">
-                  Camera scan to live digital menu with zero app install
+                <p className="text-xs sm:text-sm font-medium text-[#181512] mt-1">
+                  Phone camera scan to live photo menu with zero app download
                 </p>
               </div>
-              <div className="py-6 pr-4 lg:px-6">
-                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
-                  1–100 QRs
+              <div className="rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] p-5">
+                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-[#B45309]">
+                  1–100 Tables
                 </p>
-                <p className="text-xs sm:text-sm text-[#575752] mt-1">
-                  Numbered table stickers &amp; counter posters printable in one batch
+                <p className="text-xs sm:text-sm font-medium text-[#181512] mt-1">
+                  Numbered table stickers &amp; counter posters printable in 1 click
                 </p>
               </div>
-              <div className="py-6 pl-4 lg:px-6 lg:last:pr-0">
-                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#141413]">
+              <div className="rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] p-5">
+                <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-[#0F766E]">
                   4 Stages
                 </p>
-                <p className="text-xs sm:text-sm text-[#575752] mt-1">
+                <p className="text-xs sm:text-sm font-medium text-[#181512] mt-1">
                   Live kitchen sync from Incoming Queue to Order Complete
                 </p>
               </div>
@@ -812,37 +926,51 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           </div>
         </section>
 
-        {/* 2. PROBLEM STATEMENT VS. SOLUTION — WITH RELATABLE INDIAN PAIN-POINT PHOTOS */}
-        <section id="problem" className="bg-[#F7F7F5] border-t border-b border-[#E5E5E0] py-16 sm:py-24">
+        {/* 2. PROBLEM STATEMENT VS. SOLUTION — WARM CORAL & EMERALD STORYTELLING */}
+        <section
+          id="problem"
+          className="bg-[#FFF5EA] border-t border-b border-[#F3DFC8] py-16 sm:py-24 scroll-mt-16"
+        >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-            <div className="max-w-2xl space-y-3">
-              <p className="text-xs sm:text-sm font-medium text-[#166534]">
-                Problem Statement &amp; Operational Solution
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413]">
-                Why busy Indian cafes and street counters lose orders during rush hour
-              </h2>
-              <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
-                Most outlets do not have a demand problem—they have an ordering bottleneck. See the
-                everyday floor pain points below and how Kasa resolves each one cleanly.
-              </p>
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="max-w-2xl space-y-3">
+                <p className="text-xs sm:text-sm font-bold text-[#C2410C]">
+                  The Real-World Problem &amp; How Kasa Fixes It
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
+                  Why busy Indian cafes lose money every evening rush
+                </h2>
+                <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
+                  Your food brings crowds in—slow paper ordering pushes them away. Compare the four
+                  everyday floor headaches below with how Kasa clears each one cleanly.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => scrollToSection('how-it-works')}
+                className="self-start lg:self-end min-h-[44px] px-4 py-2 rounded-xl bg-white border border-[#E7CFB3] hover:bg-[#FFFBEB] text-[#181512] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                See the 4-step journey
+                <ArrowDown className="w-4 h-4 text-[#0F5132]" />
+              </button>
             </div>
 
             <div className="space-y-8">
               {PROBLEM_GROUPS.map((group, groupIdx) => (
                 <div
                   key={group.id}
-                  className="bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch"
+                  className="bg-white rounded-3xl border border-[#EDD8C0] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch"
                 >
-                  {/* Visual Pain-Point Photograph */}
+                  {/* Visual Indian Pain-Point Photograph */}
                   <div
-                    className={`lg:col-span-5 flex flex-col bg-[#FAF9F7] border-b lg:border-b-0 ${
+                    className={`lg:col-span-5 flex flex-col ${group.surfaceTint} border-b lg:border-b-0 ${
                       groupIdx % 2 === 1
-                        ? 'lg:order-2 lg:border-l border-[#E5E5E0]'
-                        : 'lg:border-r border-[#E5E5E0]'
+                        ? 'lg:order-2 lg:border-l border-[#EDD8C0]'
+                        : 'lg:border-r border-[#EDD8C0]'
                     }`}
                   >
-                    <div className="flex-1 min-h-[240px] sm:min-h-[300px]">
+                    <div className="flex-1 min-h-[250px] sm:min-h-[320px] relative">
                       <ResilientEditorialImage
                         src={group.image}
                         alt={group.imageAlt}
@@ -850,28 +978,30 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <p className="px-5 py-3.5 text-xs font-medium text-[#575752] border-t border-[#E5E5E0] bg-white">
-                      Everyday floor reality: {group.imageCaption}
-                    </p>
+                    <div className="px-5 py-4 border-t border-[#EDD8C0] bg-white space-y-0.5">
+                      <p className={`text-xs font-bold ${group.accentColor}`}>{group.tag}</p>
+                      <p className="text-xs text-[#4A423B]">{group.imageCaption}</p>
+                    </div>
                   </div>
 
                   {/* Paired Problem -> Solution Details */}
-                  <div className="lg:col-span-7 divide-y divide-[#ECECE7]">
+                  <div className="lg:col-span-7 divide-y divide-[#F3E8DB]">
                     {group.items.map((item) => (
                       <article key={item.num} className="p-6 sm:p-8 space-y-4">
                         <div className="space-y-1.5">
-                          <p className="text-xs font-medium text-[#6B6B65]">
-                            <span className="font-mono tabular-nums">{item.num}.</span> Pain Point
+                          <p className="text-xs font-bold text-[#C2410C]">
+                            <span className="font-mono tabular-nums mr-1">{item.num}.</span>
+                            The Pain Point
                           </p>
-                          <h3 className="font-display text-xl sm:text-2xl font-semibold text-[#141413]">
+                          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#181512]">
                             {item.title}
                           </h3>
-                          <p className="text-sm text-[#575752] leading-relaxed">{item.problem}</p>
+                          <p className="text-sm text-[#4A423B] leading-relaxed">{item.problem}</p>
                         </div>
 
-                        <div className="pt-3 border-t border-[#F0F0EC] space-y-1">
-                          <p className="text-xs font-semibold text-[#166534]">How Kasa Solves It</p>
-                          <p className="text-sm text-[#141413] leading-relaxed">{item.solution}</p>
+                        <div className="rounded-2xl bg-[#ECFDF5] border border-[#BBF7D0] p-4 space-y-1">
+                          <p className="text-xs font-bold text-[#0F5132]">The Kasa Fix</p>
+                          <p className="text-sm text-[#181512] leading-relaxed">{item.solution}</p>
                         </div>
                       </article>
                     ))}
@@ -882,30 +1012,26 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           </div>
         </section>
 
-        {/* 3. HOW THE SYSTEM WORKS — SINGLE TAB SET IN BODY + AUTHENTIC INDIAN IMAGERY */}
-        <section id="how-it-works" className="bg-white py-16 sm:py-24">
+        {/* 3. HOW THE SYSTEM WORKS — HORIZONTAL STEP TABS IN BODY + LEFT INDIAN PHOTO / RIGHT CONTENT */}
+        <section id="how-it-works" className="bg-[#FFFDF9] py-16 sm:py-24 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            {/* Clean Section Header (duplicate top tabs removed) */}
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs sm:text-sm font-medium text-[#166534]">
-                How the System Works
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413]">
-                From table scan to kitchen handover in four smooth steps
+              <p className="text-xs sm:text-sm font-bold text-[#0F5132]">How the System Works</p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
+                From table scan to piping-hot handover in four effortless steps
               </h2>
-              <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
-                Select any stage in the journey below to see how guests, cashiers, and kitchen
-                chefs stay in sync from start to finish.
+              <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
+                Click through the four steps below to watch how guests, cashiers, and chefs stay
+                perfectly synchronized from start to finish.
               </p>
             </div>
 
-            {/* Body Container: Horizontal Step Tabs on Top + Left Image / Right Content Split */}
             <div className="space-y-5">
-              {/* Horizontal 4-Step Tab Bar */}
+              {/* Single Horizontal 4-Step Tab Bar inside the Body */}
               <div
-                className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+                className="grid grid-cols-2 lg:grid-cols-4 gap-3"
                 role="tablist"
-                aria-label="Four-step QR ordering journey"
+                aria-label="Four-step Quick Response (QR) ordering journey"
               >
                 {JOURNEY_STEPS.map((step, idx) => {
                   const isCurrent = idx === activeStepIdx;
@@ -916,30 +1042,32 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                       role="tab"
                       aria-selected={isCurrent}
                       onClick={() => setActiveStepIdx(idx)}
-                      className={`min-h-[56px] text-left px-4 py-3.5 rounded-xl border transition-colors cursor-pointer ${
+                      className={`min-h-[62px] text-left px-4 py-3.5 rounded-2xl border-2 transition-colors cursor-pointer ${
                         isCurrent
-                          ? 'border-[#166534] bg-[#166534]/[0.05] text-[#141413]'
-                          : 'border-[#E5E5E0] bg-[#FAF9F7] text-[#575752] hover:bg-white hover:border-[#C5C5BD] hover:text-[#141413]'
+                          ? `${step.tabAccent.activeBorder} ${step.tabAccent.activeBg} text-[#181512]`
+                          : 'border-[#EDE4D8] bg-white text-[#5C534A] hover:border-[#D9CBB9] hover:bg-[#FFFDF9] hover:text-[#181512]'
                       }`}
                     >
-                      <p className="text-xs sm:text-sm font-semibold text-[#141413] whitespace-nowrap truncate">
-                        <span className="font-mono tabular-nums text-xs text-[#166534] mr-1.5">
+                      <p className="text-xs sm:text-sm font-bold text-[#181512] whitespace-nowrap truncate">
+                        <span
+                          className={`font-mono tabular-nums text-xs mr-1.5 ${step.tabAccent.numberColor}`}
+                        >
                           {step.index}.
                         </span>
                         {step.shortLabel}
                       </p>
-                      <p className="text-[11px] text-[#6B6B65] mt-0.5 truncate">
-                        {isCurrent ? 'Active stage' : `View step ${step.index}`}
+                      <p className="text-[11px] font-medium text-[#6B5F55] mt-0.5 truncate">
+                        {isCurrent ? 'Currently viewing' : `Explore step ${step.index}`}
                       </p>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Balanced 2-Column Content Card: Left Image, Right Step Details */}
-              <div className="bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+              {/* Balanced 2-Column Content Card: Left Authentic Indian Photo, Right Step Details */}
+              <div className="bg-white rounded-3xl border border-[#EAE0D2] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
                 {/* Left-Hand Side: Authentic Indian Photo */}
-                <div className="lg:col-span-6 min-h-[260px] sm:min-h-[340px] lg:min-h-[420px] bg-[#F2F2EE] border-b lg:border-b-0 lg:border-r border-[#E5E5E0]">
+                <div className="lg:col-span-6 min-h-[260px] sm:min-h-[340px] lg:min-h-[440px] bg-[#FFF7ED] border-b lg:border-b-0 lg:border-r border-[#EAE0D2]">
                   <ResilientEditorialImage
                     key={activeStep.index}
                     src={activeStep.image}
@@ -952,13 +1080,13 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 {/* Right-Hand Side: Active Step Content */}
                 <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 flex flex-col justify-between space-y-6">
                   <div className="space-y-4">
-                    <p className="text-xs font-semibold text-[#166534]">
+                    <p className={`text-xs font-bold ${activeStep.tabAccent.kickerColor}`}>
                       Step {activeStep.index} of 04 · {activeStep.shortLabel}
                     </p>
-                    <h3 className="font-display text-2xl sm:text-3xl font-semibold text-[#141413] leading-snug">
+                    <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#181512] leading-snug">
                       {activeStep.title}
                     </h3>
-                    <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
+                    <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
                       {activeStep.summary}
                     </p>
 
@@ -966,10 +1094,10 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                       {activeStep.details.map((detail) => (
                         <li
                           key={detail}
-                          className="flex items-start gap-2.5 text-sm text-[#141413] leading-relaxed"
+                          className="flex items-start gap-2.5 text-sm text-[#181512] leading-relaxed"
                         >
                           <Check
-                            className="w-4 h-4 text-[#166534] shrink-0 mt-1"
+                            className="w-4 h-4 text-[#0F5132] shrink-0 mt-1"
                             aria-hidden="true"
                           />
                           <span>{detail}</span>
@@ -978,21 +1106,22 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     </ul>
                   </div>
 
-                  <div className="pt-4 border-t border-[#ECECE7] space-y-2">
-                    <p className="text-xs sm:text-sm font-medium text-[#575752]">
-                      Outcome: <span className="text-[#141413]">{activeStep.outcome}</span>
-                    </p>
-                    <p className="text-xs text-[#6B6B65]">
-                      Want to test this live on your phone? Scroll to{' '}
-                      <button
-                        type="button"
-                        onClick={() => scrollToSection('demo')}
-                        className="text-[#166534] font-semibold hover:underline cursor-pointer"
-                      >
-                        Live Partner Stores
-                      </button>{' '}
-                      and scan a restaurant QR code.
-                    </p>
+                  <div className="pt-5 border-t border-[#EFE7DC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <p className="text-xs font-bold text-[#0F5132]">Result for your outlet</p>
+                      <p className="text-xs sm:text-sm font-medium text-[#181512]">
+                        {activeStep.outcome}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveStepIdx(nextStepIdx)}
+                      className={`min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${activeStep.tabAccent.buttonBg}`}
+                    >
+                      Next: {nextStep.index}. {nextStep.shortLabel}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1000,141 +1129,146 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           </div>
         </section>
 
-        {/* 4. CORE CAPABILITIES — ASYMMETRIC BENTO GRID */}
+        {/* 4. CORE CAPABILITIES — COLOUR-BLOCKED ASYMMETRIC SHOWCASE */}
         <section
           id="capabilities"
-          className="bg-[#F7F7F5] border-t border-b border-[#E5E5E0] py-16 sm:py-24"
+          className="bg-[#F2FBF6] border-t border-b border-[#CBEAD9] py-16 sm:py-24 scroll-mt-16"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs sm:text-sm font-medium text-[#166534]">
-                Built for Real Restaurant Operations
+              <p className="text-xs sm:text-sm font-bold text-[#0F5132]">
+                Everything Included Out of the Box
               </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413]">
-                Everything an independent cafe or multi-outlet group needs
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
+                Built for daily Indian cafe speed—from first scan to closing accounts
               </h2>
-              <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
-                Designed around daily service realities—fast menu editing, multi-chef kitchen
-                coordination, printable QR sheets, and clean financial reporting.
+              <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
+                No hidden add-ons. Every restaurant gets a live Kitchen Display System (KDS), fast
+                menu editor, printable sticker generator, and daily Profit &amp; Loss (P&amp;L)
+                tracking.
               </p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <article className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden grid grid-cols-1 sm:grid-cols-12">
-                <div className="sm:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-4">
+              {/* Feature 01 — Rich Deep Emerald Marquee Card */}
+              <article className="lg:col-span-7 bg-[#0F5132] text-white rounded-3xl overflow-hidden grid grid-cols-1 sm:grid-cols-12">
+                <div className="sm:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-5">
                   <div className="space-y-3">
-                    <p className="text-xs font-medium text-[#6B6B65]">
-                      01 · Kitchen Display System
+                    <p className="text-xs font-semibold text-[#FDE68A]">
+                      01 · Kitchen Display System (KDS)
                     </p>
-                    <h3 className="font-display text-2xl font-semibold text-[#141413] leading-snug">
+                    <h3 className="font-display text-2xl font-bold text-white leading-snug">
                       Live 4-stage kitchen board with multi-chef sign-in
                     </h3>
-                    <p className="text-sm text-[#575752] leading-relaxed">
-                      Assign multiple chefs, managers, and cashiers to the same outlet. Tickets
-                      move from Incoming Queue to Preparing, Ready to Pick, and Order Complete with
-                      instant customer pings. Older completed cards automatically clear after 2
-                      minutes while keeping the latest 4 visible.
+                    <p className="text-sm text-[#DCFCE7] leading-relaxed">
+                      Add multiple chefs, managers, and cashiers under one outlet. Orders move
+                      cleanly from Incoming Queue to Preparing, Ready to Pick, and Order Complete
+                      with instant guest alerts. Older completed tickets clear after 2 minutes while
+                      keeping the latest 4 visible.
                     </p>
                   </div>
-                  <p className="text-xs font-medium text-[#166534] pt-2 border-t border-[#ECECE7]">
-                    Runs on any tablet, phone, or kitchen monitor
+                  <p className="text-xs font-semibold text-[#FDE68A] pt-3 border-t border-white/15">
+                    Works on any phone, tablet, or kitchen screen
                   </p>
                 </div>
-                <div className="sm:col-span-6 min-h-[240px]">
+                <div className="sm:col-span-6 min-h-[250px]">
                   <ResilientEditorialImage
                     src={indianKitchenKdsImg}
                     alt="Indian head chef checking a mounted kitchen display tablet while plating fresh Indian dishes"
-                    caption="Live Kitchen Display System"
+                    caption="Live Kitchen Display System (KDS)"
                     className="w-full h-full object-cover"
                   />
                 </div>
               </article>
 
-              <article className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-6 sm:p-8 flex flex-col justify-between space-y-6">
+              {/* Feature 02 — Sunlit Marigold Card */}
+              <article className="lg:col-span-5 bg-[#FFFBEB] rounded-3xl border border-[#FDE68A] p-6 sm:p-8 flex flex-col justify-between space-y-6">
                 <div className="space-y-3">
-                  <p className="text-xs font-medium text-[#6B6B65]">
-                    02 · Fast Menu Setup &amp; Pamphlet Scanner
+                  <p className="text-xs font-bold text-[#B45309]">
+                    02 · Menu Editor &amp; Pamphlet Scanner
                   </p>
-                  <h3 className="font-display text-2xl font-semibold text-[#141413] leading-snug">
-                    Snap your printed menu to upload every dish in one go
+                  <h3 className="font-display text-2xl font-bold text-[#181512] leading-snug">
+                    Snap your printed menu to upload every dish in minutes
                   </h3>
-                  <p className="text-sm text-[#575752] leading-relaxed">
-                    Take a photo of your existing printed pamphlet and import dish names,
-                    categories, prices, and veg/non-veg markers automatically. Restaurant admins
-                    can then edit prices, add or rename categories, upload dish photos (up to 500
-                    KB), and pause out-of-stock dishes anytime.
+                  <p className="text-sm text-[#4A423B] leading-relaxed">
+                    Take one photo of your existing menu card to extract dish names, categories,
+                    prices, and Veg / Non-Veg markers automatically. Restaurant admins can edit
+                    prices, manage categories, upload photos (up to 500 KB), and pause sold-out
+                    items anytime.
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#ECECE7]">
+                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#FDE68A]">
                   <div>
-                    <p className="font-mono tabular-nums text-lg font-semibold text-[#141413]">
+                    <p className="font-mono tabular-nums text-lg font-bold text-[#B45309]">
                       500 KB
                     </p>
-                    <p className="text-xs text-[#6B6B65]">Direct dish photo upload</p>
+                    <p className="text-xs text-[#5C534A]">Direct dish photo upload</p>
                   </div>
                   <div>
-                    <p className="font-mono tabular-nums text-lg font-semibold text-[#141413]">
+                    <p className="font-mono tabular-nums text-lg font-bold text-[#B45309]">
                       1-Tap
                     </p>
-                    <p className="text-xs text-[#6B6B65]">In-stock / pause toggle</p>
+                    <p className="text-xs text-[#5C534A]">In-stock or pause switch</p>
                   </div>
                 </div>
               </article>
 
-              <article className="lg:col-span-5 bg-white rounded-2xl border border-[#E5E5E0] p-6 sm:p-8 flex flex-col justify-between space-y-6">
+              {/* Feature 03 — Warm Coral Card */}
+              <article className="lg:col-span-5 bg-[#FFF7ED] rounded-3xl border border-[#FED7AA] p-6 sm:p-8 flex flex-col justify-between space-y-6">
                 <div className="space-y-3">
-                  <p className="text-xs font-medium text-[#6B6B65]">
-                    03 · Printable QR Sticker Studio
+                  <p className="text-xs font-bold text-[#C2410C]">
+                    03 · Printable Quick Response (QR) Sticker Studio
                   </p>
-                  <h3 className="font-display text-2xl font-semibold text-[#141413] leading-snug">
+                  <h3 className="font-display text-2xl font-bold text-[#181512] leading-snug">
                     Generate 10, 20, or 100 table stickers in one click
                   </h3>
-                  <p className="text-sm text-[#575752] leading-relaxed">
-                    Enter your restaurant name, short tagline, and table count. Kasa generates
-                    light-mode, print-ready Table Stickers, Street Queue standees, and Takeaway
-                    Desk posters—complete with test-scan buttons and clean 2-column A4 print
-                    sheets.
+                  <p className="text-sm text-[#4A423B] leading-relaxed">
+                    Enter your restaurant name, short description, and exact table count. Kasa
+                    generates crisp, ink-friendly light-mode Table Stickers, Street Queue standees,
+                    and Takeaway Desk posters ready for A4 printing.
                   </p>
                 </div>
-                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#ECECE7]">
+                <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#FED7AA]">
                   <div>
-                    <p className="font-mono tabular-nums text-lg font-semibold text-[#141413]">
-                      Light Mode
+                    <p className="font-mono tabular-nums text-lg font-bold text-[#C2410C]">
+                      A4 Ready
                     </p>
-                    <p className="text-xs text-[#6B6B65]">Ink-friendly crisp posters</p>
+                    <p className="text-xs text-[#5C534A]">Ink-friendly crisp posters</p>
                   </div>
                   <div>
-                    <p className="font-mono tabular-nums text-lg font-semibold text-[#141413]">
+                    <p className="font-mono tabular-nums text-lg font-bold text-[#C2410C]">
                       3 Modes
                     </p>
-                    <p className="text-xs text-[#6B6B65]">Table, Street &amp; Takeaway</p>
+                    <p className="text-xs text-[#5C534A]">Table, Street &amp; Takeaway</p>
                   </div>
                 </div>
               </article>
 
-              <article className="lg:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden grid grid-cols-1 sm:grid-cols-12">
-                <div className="sm:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-4">
+              {/* Feature 04 — Crisp White Split with Counter Pickup Photo */}
+              <article className="lg:col-span-7 bg-white rounded-3xl border border-[#CBEAD9] overflow-hidden grid grid-cols-1 sm:grid-cols-12">
+                <div className="sm:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-5">
                   <div className="space-y-3">
-                    <p className="text-xs font-medium text-[#6B6B65]">
-                      04 · Branded URLs, Order Ledger &amp; Daily P&amp;L
+                    <p className="text-xs font-bold text-[#0F766E]">
+                      04 · Branded Links &amp; Daily Profit &amp; Loss (P&amp;L)
                     </p>
-                    <h3 className="font-display text-2xl font-semibold text-[#141413] leading-snug">
-                      Dedicated outlet URLs, daily profit tracking, and read-only audit history
+                    <h3 className="font-display text-2xl font-bold text-[#181512] leading-snug">
+                      Your own Website Link (URL), daily profit report &amp; order history
                     </h3>
-                    <p className="text-sm text-[#575752] leading-relaxed">
-                      Each partner gets a memorable storefront URL (
-                      <span className="font-mono text-xs text-[#141413]">/yourcafe</span>) and a
-                      private admin login URL (
-                      <span className="font-mono text-xs text-[#141413]">/yourcafe/login</span>).
-                      Log daily expenses (ingredients, wages, gas, packaging), export sales
-                      reports, and review a tamper-proof read-only Order History.
+                    <p className="text-sm text-[#4A423B] leading-relaxed">
+                      Every outlet gets a clean public link (
+                      <span className="font-mono text-xs text-[#181512]">/yourcafe</span>) and a
+                      private staff login (
+                      <span className="font-mono text-xs text-[#181512]">/yourcafe/login</span>).
+                      Log daily expenses like groceries, wages, gas, and packaging to see your real
+                      daily Profit &amp; Loss (P&amp;L) alongside a tamper-proof read-only Order
+                      History.
                     </p>
                   </div>
-                  <p className="text-xs font-medium text-[#166534] pt-2 border-t border-[#ECECE7]">
-                    Isolated customer phone privacy &amp; role-verified security rules
+                  <p className="text-xs font-semibold text-[#0F766E] pt-3 border-t border-[#E6F4EC]">
+                    Private customer phone numbers &amp; verified staff access
                   </p>
                 </div>
-                <div className="sm:col-span-6 min-h-[240px]">
+                <div className="sm:col-span-6 min-h-[250px]">
                   <ResilientEditorialImage
                     src={indianCounterPickupImg}
                     alt="Happy Indian guest holding a smartphone collecting a fresh takeaway order at a sunlit cafe counter"
@@ -1147,76 +1281,74 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           </div>
         </section>
 
-        {/* 5. COMPETITOR ANALYSIS & SAVINGS ESTIMATOR */}
-        <section id="compare" className="bg-white py-16 sm:py-24">
+        {/* 5. COMPETITOR COMPARISON & HIGH-CONTRAST MARGIN CALCULATOR */}
+        <section id="compare" className="bg-[#FFFDF9] py-16 sm:py-24 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs sm:text-sm font-medium text-[#166534]">
-                Competitor Analysis
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413]">
-                How Kasa compares to legacy POS terminals, aggregators, and PDF menus
+              <p className="text-xs sm:text-sm font-bold text-[#C2410C]">Side-by-Side Comparison</p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
+                How Kasa compares to traditional Point of Sale (POS) systems, delivery apps, and
+                static menus
               </h2>
-              <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
-                Before adopting any ordering tool, restaurant owners weigh commission fees,
-                hardware costs, and guest friction. Here is how Kasa stacks up across everyday
-                operations.
+              <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
+                See why independent cafes, dhabas, and takeaway counters switch to Kasa instead of
+                paying heavy commissions or buying bulky machines.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#E5E5E0] overflow-hidden bg-white">
+            <div className="rounded-3xl border border-[#EAE0D2] overflow-hidden bg-white">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[720px]">
+                <table className="w-full text-left border-collapse min-w-[740px]">
                   <thead>
-                    <tr className="border-b border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#575752]">
-                      <th scope="col" className="py-4 px-5 w-[28%]">
-                        Capability
+                    <tr className="border-b border-[#EAE0D2] bg-[#FFF7ED] text-xs font-bold text-[#4A423B]">
+                      <th scope="col" className="py-4 px-5 w-[27%]">
+                        What Your Restaurant Needs
                       </th>
                       <th
                         scope="col"
-                        className="py-4 px-5 w-[20%] bg-[#166534]/[0.06] text-[#141413] border-x border-[#E5E5E0]"
+                        className="py-4 px-5 w-[21%] bg-[#0F5132] text-white border-x border-[#0F5132]"
                       >
-                        Kasa QR Platform
+                        Kasa Quick Response (QR) Platform
                       </th>
                       <th scope="col" className="py-4 px-5 w-[18%]">
-                        Legacy POS Suites
+                        Traditional Point of Sale (POS)
                       </th>
                       <th scope="col" className="py-4 px-5 w-[17%]">
-                        Dining Aggregators
+                        Dining &amp; Delivery Apps
                       </th>
                       <th scope="col" className="py-4 px-5 w-[17%]">
-                        Static PDF QR
+                        Static Portable Document Format (PDF)
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ECECE7] text-sm">
+                  <tbody className="divide-y divide-[#F0E8DC] text-sm">
                     {COMPARISON_ROWS.map((row) => (
-                      <tr key={row.feature} className="hover:bg-[#FAF9F7]/60 transition-colors">
+                      <tr key={row.feature} className="hover:bg-[#FFFDF9] transition-colors">
                         <th
                           scope="row"
-                          className="py-4 px-5 font-medium text-[#141413] align-top"
+                          className="py-4 px-5 font-semibold text-[#181512] align-top"
                         >
                           {row.feature}
                         </th>
-                        <td className="py-4 px-5 bg-[#166534]/[0.04] border-x border-[#E5E5E0] font-semibold text-[#166534] align-top">
+                        <td className="py-4 px-5 bg-[#ECFDF5] border-x border-[#BBF7D0] font-semibold text-[#0F5132] align-top">
                           <span className="inline-flex items-start gap-2">
                             <Check
-                              className="w-4 h-4 shrink-0 mt-0.5 text-[#166534]"
+                              className="w-4 h-4 shrink-0 mt-0.5 text-[#0F5132]"
                               aria-hidden="true"
                             />
                             <span className="tabular-nums">{row.kasa}</span>
                           </span>
                         </td>
-                        <td className="py-4 px-5 text-[#575752] align-top tabular-nums">
+                        <td className="py-4 px-5 text-[#4A423B] align-top tabular-nums">
                           {row.legacyPos}
                         </td>
-                        <td className="py-4 px-5 text-[#575752] align-top tabular-nums">
+                        <td className="py-4 px-5 text-[#4A423B] align-top tabular-nums">
                           {row.aggregators}
                         </td>
-                        <td className="py-4 px-5 text-[#6B6B65] align-top tabular-nums">
+                        <td className="py-4 px-5 text-[#6B5F55] align-top tabular-nums">
                           <span className="inline-flex items-start gap-1.5">
                             <Minus
-                              className="w-3.5 h-3.5 shrink-0 mt-1 text-[#A1A19A]"
+                              className="w-3.5 h-3.5 shrink-0 mt-1 text-[#A89E93]"
                               aria-hidden="true"
                             />
                             <span>{row.pdfQr}</span>
@@ -1229,27 +1361,27 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               </div>
             </div>
 
-            {/* Interactive Commission Savings Estimator */}
-            <div className="rounded-2xl border border-[#E5E5E0] bg-[#FAF9F7] p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            {/* Interactive Margin Calculator — Rich Espresso & Marigold Centerpiece */}
+            <div className="rounded-3xl bg-[#181512] text-white p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-6 space-y-5">
-                <div className="space-y-1.5">
-                  <p className="text-xs font-semibold text-[#166534]">
-                    Interactive Margin Calculator
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-[#FCD34D]">
+                    Interactive Monthly Savings Calculator
                   </p>
-                  <h3 className="font-display text-2xl font-semibold text-[#141413]">
-                    Estimate how much commission you keep every month
+                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-white leading-snug">
+                    See how much commission stays in your pocket every month
                   </h3>
-                  <p className="text-sm text-[#575752]">
-                    Adjust your average daily order volume and ticket size to compare 0% Kasa QR
-                    ordering against a typical 20% aggregator commission.
+                  <p className="text-sm text-[#D6CFC7] leading-relaxed">
+                    Slide your daily orders and average bill value to compare 0% Kasa direct
+                    ordering against a typical 20% third-party app commission.
                   </p>
                 </div>
 
-                <div className="space-y-4">
+                <div className="space-y-5 pt-1">
                   <div>
-                    <div className="flex items-center justify-between text-xs font-medium text-[#141413] mb-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-[#F5EFE6] mb-2">
                       <label htmlFor="calc-daily-orders">Daily dine-in &amp; counter orders</label>
-                      <span className="font-mono tabular-nums font-semibold">
+                      <span className="font-mono tabular-nums text-[#FCD34D]">
                         {dailyOrders} orders / day
                       </span>
                     </div>
@@ -1261,14 +1393,14 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                       step={5}
                       value={dailyOrders}
                       onChange={(e) => setDailyOrders(Number(e.target.value))}
-                      className="w-full accent-[#166534] cursor-pointer"
+                      className="w-full accent-[#F59E0B] cursor-pointer"
                     />
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between text-xs font-medium text-[#141413] mb-2">
-                      <label htmlFor="calc-avg-ticket">Average order value (INR)</label>
-                      <span className="font-mono tabular-nums font-semibold">
+                    <div className="flex items-center justify-between text-xs font-semibold text-[#F5EFE6] mb-2">
+                      <label htmlFor="calc-avg-ticket">Average bill value in Indian Rupees (₹)</label>
+                      <span className="font-mono tabular-nums text-[#FCD34D]">
                         {formatInr(avgTicketInr)}
                       </span>
                     </div>
@@ -1280,32 +1412,32 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                       step={20}
                       value={avgTicketInr}
                       onChange={(e) => setAvgTicketInr(Number(e.target.value))}
-                      className="w-full accent-[#166534] cursor-pointer"
+                      className="w-full accent-[#F59E0B] cursor-pointer"
                     />
                   </div>
                 </div>
               </div>
 
               <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-white rounded-xl border border-[#E5E5E0] p-5 space-y-1">
-                  <p className="text-xs font-medium text-[#6B6B65]">Monthly Order Volume</p>
-                  <p className="font-mono tabular-nums text-2xl font-semibold text-[#141413]">
+                <div className="bg-[#24201C] rounded-2xl border border-[#38322C] p-6 space-y-1.5">
+                  <p className="text-xs font-semibold text-[#C9C0B6]">Monthly Sales Volume</p>
+                  <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">
                     {formatInr(monthlyRevenue)}
                   </p>
-                  <p className="text-xs text-[#575752]">
-                    {dailyOrders * 30} monthly orders processed
+                  <p className="text-xs text-[#A89E93]">
+                    {dailyOrders * 30} orders processed per month
                   </p>
                 </div>
 
-                <div className="bg-white rounded-xl border border-[#166534]/40 p-5 space-y-1">
-                  <p className="text-xs font-semibold text-[#166534]">
-                    Commission Retained / Month
+                <div className="bg-[#0F5132] rounded-2xl border border-[#34D399]/30 p-6 space-y-1.5">
+                  <p className="text-xs font-semibold text-[#FDE68A]">
+                    Extra Profit Saved / Month
                   </p>
-                  <p className="font-mono tabular-nums text-2xl font-semibold text-[#166534]">
+                  <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-white">
                     {formatInr(aggregatorFeeSavedMonthly)}
                   </p>
-                  <p className="text-xs text-[#575752]">
-                    {formatInr(annualSavings)} saved per year vs. 20% fee
+                  <p className="text-xs text-[#DCFCE7]">
+                    {formatInr(annualSavings)} kept every year vs. 20% fee
                   </p>
                 </div>
               </div>
@@ -1316,24 +1448,24 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
         {/* 6. LIVE PARTNER STORES — SCANNABLE PHONE QR CODE ON THE RIGHT-HAND SIDE */}
         <section
           id="demo"
-          className="bg-[#F7F7F5] border-t border-b border-[#E5E5E0] py-16 sm:py-24"
+          className="bg-[#FFFBEB] border-t border-b border-[#F6E2A5] py-16 sm:py-24 scroll-mt-16"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs sm:text-sm font-medium text-[#166534]">
+              <p className="text-xs sm:text-sm font-bold text-[#B45309]">
                 Live Partner Storefronts
               </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413]">
-                Scan a live restaurant QR right on your phone
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
+                Scan a live restaurant Quick Response (QR) code right on your phone
               </h2>
-              <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
-                Point your phone camera at any partner QR code below to open their real digital
-                menu, customize dishes, and experience the Kasa guest flow firsthand.
+              <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
+                Open your phone camera and scan any partner code below to experience the live menu,
+                dish customizations, and checkout flow just like a real dining guest.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {activeOutlets.slice(0, 4).map((outlet) => {
+              {activeOutlets.slice(0, 4).map((outlet, idx) => {
                 const publicUrl = getRestaurantPublicUrl(
                   outlet.customUrl,
                   outlet.id,
@@ -1343,15 +1475,16 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                   ? `/${outlet.username}`
                   : `/?restaurant=${outlet.id}`;
                 const availableCount = outlet.menu.filter((m) => m.isAvailable).length;
+                const accent = partnerAccentRings[idx % partnerAccentRings.length];
 
                 return (
                   <article
                     key={outlet.id}
-                    className="bg-white rounded-2xl border border-[#E5E5E0] p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6"
+                    className={`${accent.cardBg} rounded-3xl border border-[#EED9A5] p-6 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6`}
                   >
                     {/* Left: Outlet Information */}
                     <div className="flex-1 min-w-0 space-y-2.5">
-                      <p className="text-xs text-[#6B6B65]">
+                      <p className={`text-xs font-semibold ${accent.textAccent}`}>
                         <span>
                           {outlet.venueMode === 'street_counter'
                             ? 'Street Counter Queue'
@@ -1361,37 +1494,37 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         <span className="font-mono tabular-nums">{availableCount} live dishes</span>
                       </p>
 
-                      <h3 className="font-display text-2xl font-semibold text-[#141413]">
+                      <h3 className="font-display text-2xl font-bold text-[#181512]">
                         {outlet.name}
                       </h3>
 
-                      <p className="text-sm text-[#575752] leading-relaxed">{outlet.subtitle}</p>
+                      <p className="text-sm text-[#4A423B] leading-relaxed">{outlet.subtitle}</p>
 
                       {outlet.address && (
-                        <p className="text-xs text-[#6B6B65] leading-relaxed">{outlet.address}</p>
+                        <p className="text-xs text-[#6B5F55] leading-relaxed">{outlet.address}</p>
                       )}
 
-                      <p className="text-xs font-mono text-[#6B6B65] pt-1 break-all">
-                        URL: <span className="text-[#141413]">{slugPath}</span>
+                      <p className="text-xs font-mono text-[#6B5F55] pt-1 break-all">
+                        Website Link (URL): <span className="text-[#181512]">{slugPath}</span>
                       </p>
                     </div>
 
                     {/* Right-Hand Side: Scannable Restaurant QR Code */}
-                    <div className="shrink-0 w-full sm:w-auto flex flex-col items-center rounded-2xl border border-[#E5E5E0] bg-[#FAF9F7] p-4 text-center space-y-2">
-                      <div className="rounded-xl bg-white p-2.5 border border-[#ECECE7]">
+                    <div
+                      className={`shrink-0 w-full sm:w-auto flex flex-col items-center rounded-2xl border p-4 text-center space-y-2 ${accent.qrBoxBg}`}
+                    >
+                      <div className="rounded-xl bg-white p-2.5 border border-[#EAE0D2]">
                         <QRCodeSVG
                           value={publicUrl}
                           size={128}
                           level="M"
                           bgColor="#FFFFFF"
-                          fgColor="#141413"
-                          aria-label={`QR code for ${outlet.name}`}
+                          fgColor="#181512"
+                          aria-label={`Quick Response (QR) code for ${outlet.name}`}
                         />
                       </div>
-                      <p className="text-[11px] font-semibold text-[#141413]">
-                        Scan on your phone
-                      </p>
-                      <p className="text-[10px] text-[#6B6B65]">Opens {outlet.name} menu</p>
+                      <p className="text-[11px] font-bold text-[#181512]">Scan on your phone</p>
+                      <p className="text-[10px] text-[#5C534A]">Opens {outlet.name} menu</p>
                     </div>
                   </article>
                 );
@@ -1400,48 +1533,48 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           </div>
         </section>
 
-        {/* 7. CONVERSION: OUTLET SETUP FORM (EMAILS SUPER ADMIN) & FAQ */}
-        <section id="setup-form" className="bg-white py-16 sm:py-24">
+        {/* 7. CONVERSION: OUTLET SETUP FORM (EMAILS SUPER ADMIN) & FREQUENTLY ASKED QUESTIONS (FAQ) */}
+        <section id="setup-form" className="bg-[#FFFDF9] py-16 sm:py-24 scroll-mt-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
             {/* Left: Onboarding Request Form */}
             <div className="lg:col-span-6 space-y-6">
               <div className="space-y-3">
-                <p className="text-xs sm:text-sm font-medium text-[#166534]">
-                  Launch Your Restaurant on Kasa
+                <p className="text-xs sm:text-sm font-bold text-[#C2410C]">
+                  Get Started in 15 Minutes
                 </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#141413]">
-                  Get your custom URL and printable QR pack
+                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
+                  Get your custom Website Link (URL) and printable QR pack
                 </h2>
-                <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
-                  Fill out your outlet details below. Your request is delivered directly to the
-                  Kasa Super Admin team so we can activate your storefront URL, admin logins, and
-                  table QR pack.
+                <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
+                  Share your cafe or restaurant details below. Your form goes straight to our Super
+                  Admin email inbox so we can activate your outlet link, staff logins, and printable
+                  table standees.
                 </p>
               </div>
 
               {submittedInquiry ? (
                 <div
-                  className="rounded-2xl border border-[#166534]/30 bg-[#166534]/[0.04] p-6 sm:p-7 space-y-4"
+                  className="rounded-3xl border border-[#A7F3D0] bg-[#ECFDF5] p-6 sm:p-7 space-y-4"
                   role="status"
                   aria-live="polite"
                 >
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold text-[#166534]">
+                    <p className="text-xs font-bold text-[#0F5132]">
                       {submittedInquiry.delivered
                         ? 'Email Delivered to Super Admin'
                         : 'Setup Request Ready to Send'}
                     </p>
-                    <h3 className="font-display text-2xl font-semibold text-[#141413]">
+                    <h3 className="font-display text-2xl font-bold text-[#181512]">
                       {submittedInquiry.delivered
                         ? `Request sent for ${submittedInquiry.outletName}`
                         : `Ready to onboard ${submittedInquiry.outletName}`}
                     </h3>
-                    <p className="text-sm text-[#575752] leading-relaxed">
+                    <p className="text-sm text-[#4A423B] leading-relaxed">
                       {submittedInquiry.statusMessage}
                     </p>
                   </div>
 
-                  <pre className="text-xs font-mono bg-white border border-[#E5E5E0] rounded-xl p-4 text-[#141413] whitespace-pre-wrap leading-relaxed">
+                  <pre className="text-xs font-mono bg-white border border-[#CBEAD9] rounded-xl p-4 text-[#181512] whitespace-pre-wrap leading-relaxed">
                     {submittedInquiry.summary}
                   </pre>
 
@@ -1451,7 +1584,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         href={`mailto:${submittedInquiry.recipients.join(',')}?subject=${encodeURIComponent(
                           `Kasa QR Setup — ${submittedInquiry.outletName}`
                         )}&body=${encodeURIComponent(submittedInquiry.summary)}`}
-                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
                       >
                         <Mail className="w-4 h-4" />
                         Open Email App
@@ -1461,12 +1594,12 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <button
                       type="button"
                       onClick={handleCopySummary}
-                      className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#D8D8D1] bg-white hover:bg-[#F7F7F5] text-[#141413] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#C5E5D4] bg-white hover:bg-[#F2FBF6] text-[#181512] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {copiedSummary ? (
-                        <Check className="w-4 h-4 text-[#166534]" />
+                        <Check className="w-4 h-4 text-[#0F5132]" />
                       ) : (
-                        <Copy className="w-4 h-4 text-[#575752]" />
+                        <Copy className="w-4 h-4 text-[#5C534A]" />
                       )}
                       {copiedSummary ? 'Copied Summary' : 'Copy Details'}
                     </button>
@@ -1474,7 +1607,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <button
                       type="button"
                       onClick={() => setSubmittedInquiry(null)}
-                      className="min-h-[44px] px-3 py-2 text-xs font-medium text-[#575752] hover:text-[#141413] cursor-pointer"
+                      className="min-h-[44px] px-3 py-2 text-xs font-semibold text-[#5C534A] hover:text-[#181512] cursor-pointer"
                     >
                       Submit Another Outlet
                     </button>
@@ -1484,7 +1617,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 <form
                   onSubmit={handleInquirySubmit}
                   noValidate
-                  className="rounded-2xl border border-[#E5E5E0] bg-[#FAF9F7] p-6 sm:p-7 space-y-4"
+                  className="rounded-3xl border border-[#FED7AA] bg-[#FFF7ED] p-6 sm:p-7 space-y-4"
                 >
                   {/* Hidden anti-spam honeypot field */}
                   <div className="hidden" aria-hidden="true">
@@ -1503,7 +1636,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <div>
                       <label
                         htmlFor="setup-outlet-name"
-                        className="block text-xs font-medium text-[#141413] mb-1.5"
+                        className="block text-xs font-semibold text-[#181512] mb-1.5"
                       >
                         Restaurant / Cafe Name *
                       </label>
@@ -1514,13 +1647,13 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         value={outletName}
                         onChange={(e) => setOutletName(e.target.value)}
                         placeholder="e.g. Chai & Tawa House"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="setup-city"
-                        className="block text-xs font-medium text-[#141413] mb-1.5"
+                        className="block text-xs font-semibold text-[#181512] mb-1.5"
                       >
                         City / Locality
                       </label>
@@ -1530,7 +1663,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         value={cityArea}
                         onChange={(e) => setCityArea(e.target.value)}
                         placeholder="e.g. Connaught Place, New Delhi"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1539,7 +1672,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <div>
                       <label
                         htmlFor="setup-service-type"
-                        className="block text-xs font-medium text-[#141413] mb-1.5"
+                        className="block text-xs font-semibold text-[#181512] mb-1.5"
                       >
                         Service Layout
                       </label>
@@ -1549,7 +1682,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         onChange={(e) =>
                           setServiceType(e.target.value as 'hybrid' | 'street_counter' | 'takeaway')
                         }
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       >
                         <option value="hybrid">Dine-In Tables + Counter</option>
                         <option value="street_counter">Street Counter Queue Only</option>
@@ -1559,7 +1692,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <div>
                       <label
                         htmlFor="setup-tables"
-                        className="block text-xs font-medium text-[#141413] mb-1.5"
+                        className="block text-xs font-semibold text-[#181512] mb-1.5"
                       >
                         Number of Tables (if applicable)
                       </label>
@@ -1571,7 +1704,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         disabled={serviceType !== 'hybrid'}
                         value={tableCount}
                         onChange={(e) => setTableCount(e.target.value)}
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white disabled:bg-[#F2F2EE] disabled:text-[#6B6B65] font-mono tabular-nums text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white disabled:bg-[#F5ECE2] disabled:text-[#6B5F55] font-mono tabular-nums text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1580,7 +1713,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <div>
                       <label
                         htmlFor="setup-owner"
-                        className="block text-xs font-medium text-[#141413] mb-1.5"
+                        className="block text-xs font-semibold text-[#181512] mb-1.5"
                       >
                         Owner / Manager Name *
                       </label>
@@ -1591,13 +1724,13 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         value={ownerName}
                         onChange={(e) => setOwnerName(e.target.value)}
                         placeholder="Full name"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       />
                     </div>
                     <div>
                       <label
                         htmlFor="setup-phone"
-                        className="block text-xs font-medium text-[#141413] mb-1.5"
+                        className="block text-xs font-semibold text-[#181512] mb-1.5"
                       >
                         Phone / WhatsApp Number *
                       </label>
@@ -1608,7 +1741,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         value={ownerPhone}
                         onChange={(e) => setOwnerPhone(e.target.value)}
                         placeholder="10-digit mobile number"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1616,7 +1749,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                   <div>
                     <label
                       htmlFor="setup-email"
-                      className="block text-xs font-medium text-[#141413] mb-1.5"
+                      className="block text-xs font-semibold text-[#181512] mb-1.5"
                     >
                       Admin Email Address *
                     </label>
@@ -1627,14 +1760,14 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                       value={ownerEmail}
                       onChange={(e) => setOwnerEmail(e.target.value)}
                       placeholder="owner@yourrestaurant.com"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#D8D8D1] bg-white text-sm text-[#141413] focus:border-[#166534] focus:outline-none"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                     />
                   </div>
 
                   {formError && (
                     <p
                       role="alert"
-                      className="text-xs font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] rounded-xl px-3.5 py-2.5"
+                      className="text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#FCA5A5] rounded-xl px-3.5 py-2.5"
                     >
                       {formError}
                     </p>
@@ -1644,7 +1777,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     <button
                       type="submit"
                       disabled={submittingForm}
-                      className="min-h-[46px] px-6 py-2.5 rounded-xl bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[48px] px-6 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {submittingForm ? (
                         <>
@@ -1658,26 +1791,26 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         </>
                       )}
                     </button>
-                    <p className="text-xs text-[#6B6B65]">
-                      Sent straight to our Super Admin inbox.
+                    <p className="text-xs font-medium text-[#6B5F55]">
+                      Delivered directly to our Super Admin inbox.
                     </p>
                   </div>
                 </form>
               )}
             </div>
 
-            {/* Right: Accessible FAQ Accordion */}
+            {/* Right: Accessible Frequently Asked Questions (FAQ) Accordion */}
             <div className="lg:col-span-6 space-y-6">
               <div className="space-y-2">
-                <p className="text-xs sm:text-sm font-medium text-[#166534]">
-                  Common Questions
+                <p className="text-xs sm:text-sm font-bold text-[#0F5132]">
+                  Frequently Asked Questions (FAQ)
                 </p>
-                <h2 className="font-display text-3xl font-semibold tracking-tight text-[#141413]">
-                  Answers for restaurant owners
+                <h2 className="font-display text-3xl font-bold tracking-tight text-[#181512]">
+                  Straight answers for restaurant owners
                 </h2>
               </div>
 
-              <div className="divide-y divide-[#E5E5E0] border-t border-b border-[#E5E5E0]">
+              <div className="divide-y divide-[#EAE0D2] border-t border-b border-[#EAE0D2]">
                 {FAQ_ITEMS.map((item, idx) => {
                   const isOpen = openFaqIdx === idx;
                   return (
@@ -1688,18 +1821,18 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                         className="w-full flex items-center justify-between gap-4 text-left py-1 cursor-pointer"
                       >
-                        <span className="text-sm sm:text-base font-semibold text-[#141413]">
+                        <span className="text-sm sm:text-base font-bold text-[#181512]">
                           {item.q}
                         </span>
                         <ChevronDown
-                          className={`w-4 h-4 text-[#575752] shrink-0 transition-transform duration-200 ${
+                          className={`w-4 h-4 text-[#EA580C] shrink-0 transition-transform duration-200 ${
                             isOpen ? 'rotate-180' : ''
                           }`}
                           aria-hidden="true"
                         />
                       </button>
                       {isOpen && (
-                        <p className="text-sm text-[#575752] leading-relaxed pt-2.5 pr-6">
+                        <p className="text-sm text-[#4A423B] leading-relaxed pt-2.5 pr-6">
                           {item.a}
                         </p>
                       )}
@@ -1712,23 +1845,24 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
         </section>
       </main>
 
-      {/* Quiet Editorial Footer */}
-      <footer className="bg-[#FAF9F7] border-t border-[#E5E5E0] py-10">
+      {/* Rich Espresso Footer */}
+      <footer className="bg-[#181512] text-[#D6CFC7] py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div className="space-y-1">
-            <p className="font-display text-lg font-semibold text-[#141413]">Kasa</p>
-            <p className="text-xs text-[#575752]">
-              QR Cafe &amp; Counter Ordering Platform · Design and maintained by @mahishika.digital
+          <div className="space-y-1.5">
+            <p className="font-display text-xl font-bold text-white">Kasa</p>
+            <p className="text-xs text-[#C9C0B6]">
+              Quick Response (QR) Cafe &amp; Counter Ordering · Design and maintained by
+              @mahishika.digital
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-[#575752]">
-            {navLinks.map((link) => (
+          <div className="flex flex-wrap items-center gap-6 text-xs font-semibold text-[#D6CFC7]">
+            {NAV_LINKS.map((link) => (
               <button
                 key={link.id}
                 type="button"
                 onClick={() => scrollToSection(link.id)}
-                className="hover:text-[#141413] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#FCD34D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {link.label}
               </button>
@@ -1736,7 +1870,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
             <button
               type="button"
               onClick={() => scrollToSection('setup-form')}
-              className="text-[#166534] font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-[#FCD34D] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
               Book a Setup
             </button>
