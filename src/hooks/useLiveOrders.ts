@@ -833,7 +833,10 @@ export function useLiveOrders(options?: {
             chefSpecialty: String(d.chefSpecialty || ''),
             kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
             username: typeof d.username === 'string' && d.username ? d.username : undefined,
-            customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
+            customUrl:
+              typeof d.customUrl === 'string' && d.customUrl
+                ? sanitizeHttpUrl(d.customUrl) || undefined
+                : undefined,
             isActive: d.isActive !== false,
             acceptingOrders: d.acceptingOrders !== false,
             deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,
@@ -843,6 +846,19 @@ export function useLiveOrders(options?: {
             expenses: [],
           };
         });
+        if (isSuperAdminActive) {
+          snapshot.docs.forEach((docSnap) => {
+            const rawUrl = docSnap.data()?.customUrl;
+            if (typeof rawUrl === 'string' && rawUrl.trim()) {
+              const normalized = sanitizeHttpUrl(rawUrl);
+              if (normalized && normalized !== rawUrl.trim().replace(/\/+$/, '')) {
+                void updateDoc(doc(db, 'restaurants', docSnap.id), {
+                  customUrl: normalized.slice(0, 240),
+                }).catch(() => {});
+              }
+            }
+          });
+        }
         setCloudRestaurants((prev) => {
           // Preserve a restro_admin's own paused restaurant doc if merged via direct listener
           const assignedId =
@@ -895,7 +911,10 @@ export function useLiveOrders(options?: {
           chefSpecialty: String(d.chefSpecialty || ''),
           kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
           username: typeof d.username === 'string' && d.username ? d.username : undefined,
-          customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
+          customUrl:
+            typeof d.customUrl === 'string' && d.customUrl
+              ? sanitizeHttpUrl(d.customUrl) || undefined
+              : undefined,
           isActive: d.isActive !== false,
           acceptingOrders: d.acceptingOrders !== false,
           deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,
@@ -1348,7 +1367,10 @@ export function useLiveOrders(options?: {
         chefSpecialty: String(d.chefSpecialty || ''),
         kitchenHygieneNote: String(d.kitchenHygieneNote || ''),
         username: typeof d.username === 'string' && d.username ? d.username : undefined,
-        customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
+        customUrl:
+          typeof d.customUrl === 'string' && d.customUrl
+            ? sanitizeHttpUrl(d.customUrl) || undefined
+            : undefined,
         isActive: d.isActive !== false,
         acceptingOrders: d.acceptingOrders !== false,
         deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,

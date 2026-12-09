@@ -18,7 +18,11 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { getRestaurantLoginUrl, getRestaurantPublicUrl, LIVE_APP_URL } from '../firebase';
+import {
+  getRestaurantBaseOrigin,
+  getRestaurantLoginUrl,
+  getRestaurantPublicUrl,
+} from '../firebase';
 import { formatMoney } from '../utils/format';
 import {
   formatDeleteExpiryDate,
@@ -47,15 +51,6 @@ interface SuperAdminRestaurantDrawerProps {
   onOpenAdmin: (restaurantId: string) => void;
 }
 
-function getBaseOrigin(customUrl?: string): string {
-  const fallback = typeof window !== 'undefined' ? window.location.origin : LIVE_APP_URL;
-  if (!customUrl?.trim()) return fallback;
-  try {
-    return new URL(customUrl.trim()).origin;
-  } catch {
-    return fallback;
-  }
-}
 
 export function SuperAdminRestaurantDrawer({
   restaurant,
@@ -90,7 +85,7 @@ export function SuperAdminRestaurantDrawer({
   if (!restaurant) return null;
 
   const slug = getRestaurantRouteSlug(restaurant);
-  const origin = getBaseOrigin(restaurant.customUrl);
+  const origin = getRestaurantBaseOrigin(restaurant.customUrl);
   const publicUrl = getRestaurantPublicUrl(restaurant.customUrl, restaurant.id, restaurant.username);
   const loginUrl = getRestaurantLoginUrl(restaurant.customUrl, restaurant.id, restaurant.username);
   const trackUrl = `${origin}/${encodeURIComponent(slug)}/track`;

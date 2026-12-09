@@ -36,7 +36,11 @@ export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
   'mahishika.digital@gmail.com',
 ] as const;
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = BOOTSTRAPPED_SUPER_ADMIN_EMAILS[0];
-export const LIVE_APP_URL = 'https://restro-pink-chi.vercel.app';
+export const LIVE_APP_URL = 'https://kasaqr.vercel.app';
+const LEGACY_APP_HOSTS = new Set([
+  'restro-pink-chi.vercel.app',
+  'resto-public-chi.vercel.app',
+]);
 
 export function isBootstrappedSuperAdmin(email?: string | null): boolean {
   const normalized = (email ?? '').trim().toLowerCase();
@@ -83,9 +87,26 @@ export function sanitizeHttpUrl(raw?: string): string {
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return '';
     }
+    if (LEGACY_APP_HOSTS.has(parsed.hostname.toLowerCase())) {
+      const upgraded = new URL(LIVE_APP_URL);
+      upgraded.pathname = parsed.pathname;
+      upgraded.search = parsed.search;
+      upgraded.hash = parsed.hash;
+      return upgraded.toString().replace(/\/+$/, '');
+    }
     return parsed.toString().replace(/\/+$/, '');
   } catch {
     return '';
+  }
+}
+
+export function getRestaurantBaseOrigin(customUrl?: string): string {
+  const safeCustom = sanitizeHttpUrl(customUrl);
+  if (!safeCustom) return LIVE_APP_URL;
+  try {
+    return new URL(safeCustom).origin;
+  } catch {
+    return LIVE_APP_URL;
   }
 }
 

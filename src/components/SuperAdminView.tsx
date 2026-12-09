@@ -30,6 +30,7 @@ import {
   getRestaurantPublicUrl,
   isBootstrappedSuperAdmin,
   LIVE_APP_URL,
+  sanitizeHttpUrl,
   sanitizeUsername,
 } from '../firebase';
 import { formatMoney } from '../utils/format';
@@ -283,7 +284,10 @@ export function SuperAdminView({
     setRRestaurantEmail(restro.restaurantEmail ?? '');
     setRAdminEmail(restro.adminEmail ?? '');
     setRUsername(restro.username ?? '');
-    setRCustomUrl(restro.customUrl ?? getRestaurantPublicUrl(undefined, restro.id, restro.username));
+    setRCustomUrl(
+      sanitizeHttpUrl(restro.customUrl) ||
+        getRestaurantPublicUrl(undefined, restro.id, restro.username)
+    );
     setRMode(restro.venueMode);
     setRPrep(String(restro.estimatedPrepMinutes));
     setRIsActive(restro.isActive !== false);
@@ -947,7 +951,7 @@ export function SuperAdminView({
                       type="text"
                       value={rCustomUrl}
                       onChange={(e) => setRCustomUrl(e.target.value)}
-                      placeholder="https://resto-public-chi.vercel.app"
+                      placeholder="https://kasaqr.vercel.app"
                       className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-[#166534] font-mono break-all">
