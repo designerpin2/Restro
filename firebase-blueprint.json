@@ -154,6 +154,10 @@
         "acceptingOrders": {
           "type": "boolean"
         },
+        "deletedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
         "customCategories": {
           "type": "array"
         },

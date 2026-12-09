@@ -584,9 +584,9 @@ export function RestroAdminView({
             dishDesc.trim() || 'Freshly prepared to order in our hygienic kitchen.',
           price,
           costPrice: resolvedCost,
+          plateSizes: plateSizes ?? null,
           prepMinutes,
           spiceLevel: dishSpice || null,
-          plateSizes: plateSizes ?? null,
           isVeg: dishIsVeg,
           image: dishImageRef || undefined,
           includeDesiGheeOption: dishGhee,
@@ -1332,13 +1332,23 @@ export function RestroAdminView({
                             {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes} min
                           </p>
                           <div className="mt-1 flex items-center gap-2 font-mono tabular-nums text-xs">
-                            <span className="font-semibold text-[#141413]">
-                              {item.priceLabel || formatMoney(item.price, currency)}
-                            </span>
-                            <span className="text-[#6B6B65]">Cost {formatMoney(cost, currency)}</span>
-                            <span className="text-[#166534] font-medium">
-                              +{formatMoney(margin, currency)}
-                            </span>
+                            {item.price > 0 ? (
+                              <>
+                                <span className="font-semibold text-[#141413]">
+                                  {item.priceLabel || formatMoney(item.price, currency)}
+                                </span>
+                                <span className="text-[#6B6B65]">
+                                  Cost {formatMoney(cost, currency)}
+                                </span>
+                                <span className="text-[#166534] font-medium">
+                                  +{formatMoney(margin, currency)}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="font-sans font-semibold text-[#B45309]">
+                                Price not set · Tap Edit to set price
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1444,13 +1454,21 @@ export function RestroAdminView({
                             </div>
                           </td>
                           <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-[#141413]">
-                            {item.priceLabel || formatMoney(item.price, currency)}
+                            {item.price > 0 ? (
+                              item.priceLabel || formatMoney(item.price, currency)
+                            ) : (
+                              <span className="font-sans text-[11px] font-semibold text-[#B45309]">
+                                Price not set
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-2 text-right font-mono tabular-nums text-[#575752]">
-                            {formatMoney(item.costPrice || Math.round(item.price * 0.4), currency)}
+                            {item.price > 0
+                              ? formatMoney(item.costPrice || Math.round(item.price * 0.4), currency)
+                              : '—'}
                           </td>
                           <td className="py-3 px-2 text-right font-mono tabular-nums text-[#166534] font-medium">
-                            +{formatMoney(margin, currency)}
+                            {item.price > 0 ? `+${formatMoney(margin, currency)}` : '—'}
                           </td>
                           <td className="py-3 pl-2 text-right">
                             <div className="inline-flex items-center gap-1.5">

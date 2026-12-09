@@ -89,7 +89,7 @@ export function CustomerMenuView({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const availableMenu = useMemo(
-    () => restaurant.menu.filter((m) => m.isAvailable !== false),
+    () => restaurant.menu.filter((m) => m.isAvailable !== false && m.price > 0),
     [restaurant.menu]
   );
 

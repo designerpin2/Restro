@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { FIREBASE_PROJECT_ID } from '../firebase';
+import { KasaQrLogo } from './KasaQrLogo';
 import type { EmailPasswordAuthResult, PendingEmailLinkInfo } from '../hooks/useLiveOrders';
 import type { AuthSession } from '../types/order';
 
@@ -282,18 +283,21 @@ export function SuperAdminLoginView({
         </button>
 
         <div className="rounded-2xl bg-[#1B1D1B] border border-[#2D302D] p-5 sm:p-8 space-y-5">
-          <div>
-            <p className="text-xs font-medium text-[#86EFAC] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              Restricted Platform Route · /super-admin-login
-            </p>
-            <h1 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-white">
-              Super Admin Sign In
-            </h1>
-            <p className="mt-1.5 text-xs text-[#A3A6A1] leading-relaxed">
-              Sign in with your registered Super Admin email using either your password or a
-              one-time verification link sent to your inbox.
-            </p>
+          <div className="space-y-3">
+            <KasaQrLogo tone="dark" size="md" />
+            <div>
+              <p className="text-xs font-medium text-[#86EFAC] flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                Restricted Platform Route · /super-admin-login
+              </p>
+              <h1 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-white">
+                Super Admin Sign In
+              </h1>
+              <p className="mt-1.5 text-xs text-[#A3A6A1] leading-relaxed">
+                Sign in with your registered Super Admin email using either your password or a
+                one-time verification link sent to your inbox.
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#121312] border border-[#2A2D2A]">

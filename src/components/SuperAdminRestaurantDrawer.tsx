@@ -10,7 +10,9 @@ import {
   MapPin,
   Pencil,
   Phone,
+  RotateCcw,
   Store,
+  Trash2,
   User,
   Users,
   UtensilsCrossed,
@@ -18,6 +20,12 @@ import {
 } from 'lucide-react';
 import { getRestaurantLoginUrl, getRestaurantPublicUrl, LIVE_APP_URL } from '../firebase';
 import { formatMoney } from '../utils/format';
+import {
+  formatDeleteExpiryDate,
+  formatDeleteRemaining,
+  getRestaurantDeleteRemainingMs,
+  isRestaurantSoftDeleted,
+} from '../utils/restaurantDeletion';
 import { getRestaurantRouteSlug } from '../utils/routes';
 import { DietIcon } from './DietIcon';
 import type { AdminEmailGrant, Order, Restaurant } from '../types/order';
@@ -30,6 +38,9 @@ interface SuperAdminRestaurantDrawerProps {
   onCopyText: (key: string, text: string) => void;
   onClose: () => void;
   onEdit: (restaurant: Restaurant) => void;
+  onRequestDelete?: (restaurant: Restaurant) => void;
+  onRestore?: (restaurant: Restaurant) => void;
+  isRestoring?: boolean;
   onOpenMenu: (restaurantId: string) => void;
   onOpenTrack?: (restaurantId: string) => void;
   onOpenKitchen: (restaurantId: string) => void;
@@ -54,6 +65,9 @@ export function SuperAdminRestaurantDrawer({
   onCopyText,
   onClose,
   onEdit,
+  onRequestDelete,
+  onRestore,
+  isRestoring = false,
   onOpenMenu,
   onOpenTrack,
   onOpenKitchen,
@@ -153,17 +167,26 @@ export function SuperAdminRestaurantDrawer({
     },
   ];
 
-  const statusText = !restaurant.isActive
-    ? 'Paused'
-    : restaurant.acceptingOrders === false
-      ? 'Active · Orders Paused'
-      : 'Active · Orders Open';
+  const isDeleted = isRestaurantSoftDeleted(restaurant);
+  const deleteRemainingMs = getRestaurantDeleteRemainingMs(restaurant);
+  const deleteRemainingLabel = formatDeleteRemaining(deleteRemainingMs);
+  const deleteExpiryDate = formatDeleteExpiryDate(restaurant.deletedAt);
 
-  const statusClass = !restaurant.isActive
+  const statusText = isDeleted
+    ? `Scheduled for Deletion · ${deleteRemainingLabel}`
+    : !restaurant.isActive
+      ? 'Paused'
+      : restaurant.acceptingOrders === false
+        ? 'Active · Orders Paused'
+        : 'Active · Orders Open';
+
+  const statusClass = isDeleted
     ? 'text-[#B91C1C]'
-    : restaurant.acceptingOrders === false
-      ? 'text-[#B45309]'
-      : 'text-[#166534]';
+    : !restaurant.isActive
+      ? 'text-[#B91C1C]'
+      : restaurant.acceptingOrders === false
+        ? 'text-[#B45309]'
+        : 'text-[#166534]';
 
   return (
     <div
@@ -210,52 +233,105 @@ export function SuperAdminRestaurantDrawer({
             </button>
           </div>
 
-          {/* Four Primary Outlet Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onEdit(restaurant);
-              }}
-              className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              Edit Restaurant
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenMenu(restaurant.id);
-              }}
-              className="min-h-[38px] px-3.5 rounded-lg bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Store className="w-3.5 h-3.5" />
-              Customer Menu
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenKitchen(restaurant.id);
-              }}
-              className="min-h-[38px] px-3.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <ChefHat className="w-3.5 h-3.5" />
-              Kitchen Screen
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenAdmin(restaurant.id);
-              }}
-              className="min-h-[38px] px-3.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              P&amp;L &amp; Menu Admin
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+          {isDeleted && (
+            <div className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-[#7F1D1D]">
+                <p className="font-semibold">
+                  Scheduled for permanent deletion · {deleteRemainingLabel}
+                </p>
+                <p className="mt-0.5 text-[#991B1B]">
+                  All restaurant details will automatically vanish on {deleteExpiryDate}. Restore now to reactivate this outlet immediately.
+                </p>
+              </div>
+              {onRestore && (
+                <button
+                  type="button"
+                  disabled={isRestoring}
+                  onClick={() => onRestore(restaurant)}
+                  className="min-h-[38px] px-4 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {isRestoring ? 'Restoring...' : 'Restore Restaurant'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Primary Outlet Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {isDeleted ? (
+                onRestore && (
+                  <button
+                    type="button"
+                    disabled={isRestoring}
+                    onClick={() => onRestore(restaurant)}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {isRestoring ? 'Restoring...' : 'Add Back / Restore'}
+                  </button>
+                )
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onEdit(restaurant);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit Restaurant
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenMenu(restaurant.id);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    Customer Menu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenKitchen(restaurant.id);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <ChefHat className="w-3.5 h-3.5" />
+                    Kitchen Screen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdmin(restaurant.id);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    P&amp;L &amp; Menu Admin
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {!isDeleted && onRequestDelete && (
+              <button
+                type="button"
+                onClick={() => onRequestDelete(restaurant)}
+                className="min-h-[38px] px-3.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Restaurant
+              </button>
+            )}
           </div>
         </header>
 
@@ -517,13 +593,21 @@ export function SuperAdminRestaurantDrawer({
                             )}
                           </p>
                           <p className="text-[11px] text-[#6B6B65] truncate">
-                            {item.category} · {item.prepMinutes}m prep · Cost{' '}
-                            {formatMoney(item.costPrice, restaurant.currencySymbol)}
+                            {item.category} · {item.prepMinutes}m prep
+                            {item.price > 0
+                              ? ` · Cost ${formatMoney(item.costPrice, restaurant.currencySymbol)}`
+                              : ''}
                           </p>
                         </div>
                       </div>
                       <span className="font-mono tabular-nums font-semibold text-[#141413] shrink-0">
-                        {item.priceLabel || formatMoney(item.price, restaurant.currencySymbol)}
+                        {item.price > 0 ? (
+                          item.priceLabel || formatMoney(item.price, restaurant.currencySymbol)
+                        ) : (
+                          <span className="font-sans text-[11px] font-semibold text-[#B45309]">
+                            Pending Admin Price
+                          </span>
+                        )}
                       </span>
                     </div>
                   ))}

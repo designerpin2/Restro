@@ -159,6 +159,7 @@ export interface Restaurant {
   adminEmail?: string;
   isActive: boolean;
   acceptingOrders?: boolean;
+  deletedAt?: string;
   createdAt: string;
   customCategories?: string[];
   menu: MenuItem[];

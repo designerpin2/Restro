@@ -290,8 +290,12 @@ export const MenuPamphletScanner: React.FC<MenuPamphletScannerProps> = ({
     setDrafts((prev) => prev.filter((row) => row.tempId !== tempId));
   };
 
-  const selectedDrafts = drafts.filter((d) => d.selected && d.name.trim() && d.price > 0);
-  const missingPriceCount = drafts.filter((d) => d.selected && d.name.trim() && d.price <= 0).length;
+  const selectedDrafts = drafts.filter(
+    (d) => d.selected && d.name.trim() && d.price > 0
+  );
+  const missingPriceCount = drafts.filter(
+    (d) => d.selected && d.name.trim() && d.price <= 0
+  ).length;
 
   const handleBulkImport = async () => {
     if (selectedDrafts.length === 0) return;

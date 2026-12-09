@@ -207,7 +207,7 @@ service cloud.firestore {
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
           'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
-          'acceptingOrders', 'customCategories', 'menu', 'createdAt', 'updatedAt'
+          'acceptingOrders', 'deletedAt', 'customCategories', 'menu', 'createdAt', 'updatedAt'
         ]) &&
         data.id == restaurantId &&
         isValidId(data.id) &&
@@ -230,6 +230,7 @@ service cloud.firestore {
         (!('customUrl' in data) || isValidHttpUrl(data.customUrl)) &&
         data.isActive is bool &&
         (!('acceptingOrders' in data) || data.acceptingOrders is bool) &&
+        (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 40)) &&
         (!('customCategories' in data) || (
           data.customCategories is list &&
           data.customCategories.size() <= 50 &&
@@ -449,7 +450,7 @@ service cloud.firestore {
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
               'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
-              'acceptingOrders', 'customCategories', 'menu', 'updatedAt'
+              'acceptingOrders', 'deletedAt', 'customCategories', 'menu', 'updatedAt'
             ]) &&
             isSuperAdmin()
           )

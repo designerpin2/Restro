@@ -27,6 +27,7 @@ import { LiveOrderTracker } from './components/LiveOrderTracker';
 import { KitchenDisplayView } from './components/KitchenDisplayView';
 import { RestroAdminView } from './components/RestroAdminView';
 import { SuperAdminView } from './components/SuperAdminView';
+import { KasaQrLogo } from './components/KasaQrLogo';
 import { RestroAdminLoginView } from './components/RestroAdminLoginView';
 import { SuperAdminLoginView } from './components/SuperAdminLoginView';
 import { HomePage } from './components/HomePage';
@@ -219,6 +220,8 @@ export default function App() {
     pingCustomer,
     createRestaurant,
     updateRestaurant,
+    deleteRestaurant,
+    restoreRestaurant,
     addAdminEmailGrant,
     removeAdminEmailGrant,
     uploadDishImage,
@@ -256,9 +259,18 @@ export default function App() {
   const isSuperAdmin = authSession?.role === 'super_admin';
   const isAdminAuthenticated = Boolean(authSession);
 
+  const liveRestaurants = useMemo(() => {
+    const nonDeleted = restaurants.filter((r) => !r.deletedAt);
+    return nonDeleted.length > 0 ? nonDeleted : restaurants;
+  }, [restaurants]);
+
   const activeRestaurant = useMemo(
-    () => restaurants.find((r) => r.id === activeRestaurantId) ?? restaurants[0],
-    [restaurants, activeRestaurantId]
+    () =>
+      liveRestaurants.find((r) => r.id === activeRestaurantId) ??
+      restaurants.find((r) => r.id === activeRestaurantId) ??
+      liveRestaurants[0] ??
+      restaurants[0],
+    [liveRestaurants, restaurants, activeRestaurantId]
   );
 
   // When a Restaurant Admin is signed in, always scope their Admin & Kitchen workspace to their own outlet
@@ -970,7 +982,7 @@ export default function App() {
   if (showHomePage && !isAdminAuthenticated) {
     return (
       <HomePage
-        restaurants={restaurants}
+        restaurants={liveRestaurants}
         onOpenRestaurantDemo={handleOpenRestaurantFromHome}
       />
     );
@@ -1020,10 +1032,18 @@ export default function App() {
         <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           <button
             type="button"
-            onClick={() => handleNavigateTab('menu')}
-            className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate max-w-[58vw] sm:max-w-none cursor-pointer text-left"
+            onClick={() =>
+              activeTab === 'super_admin'
+                ? handleSuperAdminSubTabChange('restaurants')
+                : handleNavigateTab('menu')
+            }
+            className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate max-w-[58vw] sm:max-w-none cursor-pointer text-left inline-flex items-center"
           >
-            {activeTab === 'super_admin' ? 'Swad Platform' : activeRestaurant.name}
+            {activeTab === 'super_admin' ? (
+              <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
+            ) : (
+              activeRestaurant.name
+            )}
           </button>
 
           <nav
@@ -1128,7 +1148,7 @@ export default function App() {
         {activeTab === 'menu' && (
           <CustomerMenuView
             restaurant={activeRestaurant}
-            restaurants={restaurants}
+            restaurants={liveRestaurants}
             cart={cart}
             fulfillmentType={fulfillmentType}
             tableNumber={tableNumber}
@@ -1165,7 +1185,7 @@ export default function App() {
         {activeTab === 'kitchen' && (
           <KitchenDisplayView
             orders={orders}
-            restaurants={restaurants}
+            restaurants={liveRestaurants}
             activeRestaurant={isRestroAdmin ? adminManagedRestaurant : activeRestaurant}
             settings={activeVenueSettings}
             serverClockOffsetMs={serverClockOffsetMs}
@@ -1196,7 +1216,7 @@ export default function App() {
 
         {activeTab === 'restro_admin' && isAdminAuthenticated && (
           <RestroAdminView
-            restaurants={restaurants}
+            restaurants={liveRestaurants}
             activeRestaurant={adminManagedRestaurant}
             orders={orders}
             adminEmailGrants={adminEmailGrants}
@@ -1232,11 +1252,14 @@ export default function App() {
             onSubTabChange={handleSuperAdminSubTabChange}
             onCreateRestaurant={createRestaurant}
             onUpdateRestaurant={updateRestaurant}
+            onDeleteRestaurant={deleteRestaurant}
+            onRestoreRestaurant={restoreRestaurant}
             onAddAdminEmailGrant={addAdminEmailGrant}
             onRemoveAdminEmailGrant={removeAdminEmailGrant}
             onUploadDishImage={uploadDishImage}
             onAddDish={addDish}
             onAddBulkDishes={addBulkDishes}
+            onUpdateDish={updateDish}
             onUpdateOrderStatus={updateOrderStatus}
             onPingCustomer={pingCustomer}
             onOpenRestaurantMenu={(id) => {

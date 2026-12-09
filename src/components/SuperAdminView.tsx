@@ -4,16 +4,13 @@ import {
   Plus,
   ChefHat,
   UtensilsCrossed,
-  ArrowUpRight,
   Send,
   CheckCircle2,
   Clock,
   Store,
   Activity,
   BarChart3,
-  Pencil,
   Mail,
-  Link2,
   Copy,
   Check,
   ShieldCheck,
@@ -21,11 +18,11 @@ import {
   Save,
   X,
   AtSign,
-  Search,
   ChevronDown,
   ChevronRight,
   Eye,
   PanelLeft,
+  RotateCcw,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_SUPER_ADMIN_EMAILS,
@@ -37,14 +34,20 @@ import {
 } from '../firebase';
 import { formatMoney } from '../utils/format';
 import { getKitchenAcceptLockSeconds } from '../utils/orderTiming';
+import {
+  isRestaurantSoftDeleted,
+  RESTAURANT_DELETE_GRACE_DAYS,
+} from '../utils/restaurantDeletion';
 import { getRestaurantRouteSlug, type SuperAdminSubTab } from '../utils/routes';
-import { CategorySelectField } from './CategorySelectField';
-import { DietIcon } from './DietIcon';
-import { DishImageUploadField } from './DishImageUploadField';
-import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { SalesReportPanel } from './SalesReportPanel';
+import { SuperAdminDishCatalogPanel } from './SuperAdminDishCatalogPanel';
 import { SuperAdminRestaurantDrawer } from './SuperAdminRestaurantDrawer';
-import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
+import {
+  DeleteRestaurantConfirmModal,
+  SuperAdminRestaurantViews,
+  type RestaurantStatusFilter,
+} from './SuperAdminRestaurantViews';
+import type { AddDishInput, CreateRestaurantInput, UpdateDishInput } from '../hooks/useLiveOrders';
 import {
   ORDER_CANCEL_WINDOW_SECONDS,
   type AdminEmailGrant,
@@ -52,7 +55,6 @@ import {
   type Order,
   type OrderStatus,
   type Restaurant,
-  type SpiceLevel,
   type StaffTitle,
   type VenueMode,
 } from '../types/order';
@@ -68,6 +70,8 @@ interface SuperAdminViewProps {
   onSubTabChange?: (tab: SuperAdminSubTab) => void;
   onCreateRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
+  onDeleteRestaurant: (restaurantId: string) => Promise<Restaurant>;
+  onRestoreRestaurant: (restaurantId: string) => Promise<Restaurant>;
   onAddAdminEmailGrant: (input: {
     email: string;
     role: AuthRole;
@@ -82,6 +86,11 @@ interface SuperAdminViewProps {
     restaurantId: string,
     items: AddDishInput[]
   ) => Promise<{ restaurant: Restaurant; addedCount: number }>;
+  onUpdateDish: (
+    restaurantId: string,
+    itemId: string,
+    patch: UpdateDishInput
+  ) => Promise<Restaurant>;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
   onPingCustomer: (orderId: string) => Promise<unknown>;
   onOpenRestaurantMenu: (restaurantId: string) => void;
@@ -99,11 +108,14 @@ export function SuperAdminView({
   onSubTabChange,
   onCreateRestaurant,
   onUpdateRestaurant,
+  onDeleteRestaurant,
+  onRestoreRestaurant,
   onAddAdminEmailGrant,
   onRemoveAdminEmailGrant,
   onUploadDishImage,
   onAddDish,
   onAddBulkDishes,
+  onUpdateDish,
   onUpdateOrderStatus,
   onPingCustomer,
   onOpenRestaurantMenu,
@@ -119,12 +131,16 @@ export function SuperAdminView({
     setMobileSidebarOpen(false);
   };
 
-  // Sidebar, Table filter & 80% Restaurant Detail Overlay state
+  // Sidebar, Table filter, Delete confirmation & 80% Restaurant Detail Overlay state
   const [detailRestroId, setDetailRestroId] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState('');
-  const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [tableStatusFilter, setTableStatusFilter] = useState<RestaurantStatusFilter>('all');
   const [expandedSidebarRestroId, setExpandedSidebarRestroId] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [pendingDeleteRestro, setPendingDeleteRestro] = useState<Restaurant | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [restoringRestroId, setRestoringRestroId] = useState<string | null>(null);
 
   // Add / Edit Restaurant state
   const [showAddRestro, setShowAddRestro] = useState(false);
@@ -169,21 +185,8 @@ export function SuperAdminView({
   const [filterStatus, setFilterStatus] = useState<'active' | 'all' | OrderStatus>('active');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
 
-  // Multi-restaurant Dish Publisher state
+  // Multi-restaurant Dish Publisher target outlet
   const [targetRestroId, setTargetRestroId] = useState<string>(restaurants[0]?.id ?? 'swad-41');
-  const [dishName, setDishName] = useState('');
-  const [dishCategory, setDishCategory] = useState('Specials');
-  const [dishPrice, setDishPrice] = useState('');
-  const [dishCost, setDishCost] = useState('');
-  const [dishPrep, setDishPrep] = useState('10');
-  const [dishSpice, setDishSpice] = useState<SpiceLevel>('Medium');
-  const [dishIsVeg, setDishIsVeg] = useState(true);
-  const [dishGhee, setDishGhee] = useState(false);
-  const [dishImageRef, setDishImageRef] = useState('');
-  const [dishImagePreview, setDishImagePreview] = useState('/assets/dishes/special.jpg');
-  const [dishDesc, setDishDesc] = useState('');
-  const [dishBusy, setDishBusy] = useState(false);
-  const [dishFeedback, setDishFeedback] = useState<string | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -191,6 +194,12 @@ export function SuperAdminView({
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Active (non-soft-deleted) restaurants for operational dropdowns & dish catalog
+  const activeRestaurants = useMemo(
+    () => restaurants.filter((r) => !isRestaurantSoftDeleted(r)),
+    [restaurants]
+  );
 
   // Platform-wide KPIs (exclude cancelled orders from sales & active counts)
   const metrics = useMemo(() => {
@@ -210,7 +219,8 @@ export function SuperAdminView({
     ).length;
     const preparingCount = orders.filter((o) => o.status === 'preparing').length;
     const readyCount = orders.filter((o) => o.status === 'ready').length;
-    const totalDishes = restaurants.reduce((sum, r) => sum + r.menu.length, 0);
+    const totalDishes = activeRestaurants.reduce((sum, r) => sum + r.menu.length, 0);
+    const softDeletedCount = restaurants.length - activeRestaurants.length;
 
     return {
       totalRevenue,
@@ -219,8 +229,9 @@ export function SuperAdminView({
       preparingCount,
       readyCount,
       totalDishes,
+      softDeletedCount,
     };
-  }, [restaurants, orders]);
+  }, [restaurants, activeRestaurants, orders]);
 
   const filteredLiveOrders = useMemo(() => {
     return orders.filter((o) => {
@@ -407,48 +418,6 @@ export function SuperAdminView({
     }
   };
 
-  const handleSuperDishPhotoUpload = async (file: File) => {
-    const imageRef = await onUploadDishImage(targetRestroId, file);
-    const previewDataUrl = URL.createObjectURL(file);
-    setDishImageRef(imageRef);
-    setDishImagePreview(previewDataUrl);
-    return { imageRef, previewDataUrl };
-  };
-
-  const handlePublishDish = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const price = Number(dishPrice);
-    if (!dishName.trim() || !Number.isFinite(price) || price <= 0) return;
-    setDishBusy(true);
-    setDishFeedback(null);
-    try {
-      const costVal = Number(dishCost);
-      await onAddDish(targetRestroId, {
-        name: dishName.trim(),
-        category: dishCategory.trim() || 'Specials',
-        description: dishDesc.trim() || 'Freshly prepared to order.',
-        price,
-        costPrice: Number.isFinite(costVal) && costVal > 0 ? costVal : Math.round(price * 0.4),
-        prepMinutes: Math.max(1, Math.round(Number(dishPrep) || 10)),
-        spiceLevel: dishSpice,
-        isVeg: dishIsVeg,
-        image: dishImageRef || '/assets/dishes/special.jpg',
-        includeDesiGheeOption: dishGhee,
-      });
-      const targetName = restaurants.find((r) => r.id === targetRestroId)?.name ?? 'Restaurant';
-      setDishFeedback(`Added "${dishName.trim()}" to ${targetName}.`);
-      setDishName('');
-      setDishPrice('');
-      setDishCost('');
-      setDishDesc('');
-      setDishImageRef('');
-      setDishImagePreview('/assets/dishes/special.jpg');
-      window.setTimeout(() => setDishFeedback(null), 3500);
-    } finally {
-      setDishBusy(false);
-    }
-  };
-
   const handleQuickStatus = async (orderId: string, nextStatus: OrderStatus) => {
     setBusyOrderId(orderId);
     try {
@@ -458,8 +427,49 @@ export function SuperAdminView({
     }
   };
 
-  const selectedTargetRestaurant =
-    restaurants.find((r) => r.id === targetRestroId) ?? restaurants[0];
+  const handleRequestDeleteRestaurant = (restro: Restaurant) => {
+    setDeleteError(null);
+    setPendingDeleteRestro(restro);
+  };
+
+  const handleConfirmDeleteRestaurant = async () => {
+    if (!pendingDeleteRestro) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      const target = pendingDeleteRestro;
+      await onDeleteRestaurant(target.id);
+      setPendingDeleteRestro(null);
+      if (detailRestroId === target.id) {
+        setDetailRestroId(null);
+      }
+      if (editingRestroId === target.id) {
+        setShowAddRestro(false);
+        resetRestaurantForm();
+      }
+      setRNotice(
+        `"${target.name}" has been scheduled for deletion. It will remain faded for ${RESTAURANT_DELETE_GRACE_DAYS} days so you can restore it anytime before its data permanently vanishes.`
+      );
+      window.setTimeout(() => setRNotice(null), 6500);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Unable to delete restaurant.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleRestoreRestaurant = async (restro: Restaurant) => {
+    setRestoringRestroId(restro.id);
+    try {
+      await onRestoreRestaurant(restro.id);
+      setRNotice(`Restored "${restro.name}" back to active live status.`);
+      window.setTimeout(() => setRNotice(null), 5000);
+    } catch (err) {
+      setRError(err instanceof Error ? err.message : 'Unable to restore restaurant.');
+    } finally {
+      setRestoringRestroId(null);
+    }
+  };
 
   const selectedDetailRestaurant = useMemo(
     () => (detailRestroId ? restaurants.find((r) => r.id === detailRestroId) ?? null : null),
@@ -469,8 +479,10 @@ export function SuperAdminView({
   const filteredRestaurants = useMemo(() => {
     const query = tableSearch.trim().toLowerCase();
     return restaurants.filter((restro) => {
-      if (tableStatusFilter === 'active' && restro.isActive === false) return false;
-      if (tableStatusFilter === 'paused' && restro.isActive !== false) return false;
+      const isDeleted = isRestaurantSoftDeleted(restro);
+      if (tableStatusFilter === 'active' && (isDeleted || restro.isActive === false)) return false;
+      if (tableStatusFilter === 'paused' && (isDeleted || restro.isActive !== false)) return false;
+      if (tableStatusFilter === 'deleted' && !isDeleted) return false;
       if (!query) return true;
       const slug = getRestaurantRouteSlug(restro).toLowerCase();
       return (
@@ -560,7 +572,7 @@ export function SuperAdminView({
         </button>
       </div>
 
-      {/* Left-Hand Side Menu Bar (Super Admin URLs + Direct Outlet URLs) */}
+      {/* Left-Hand Side Menu Bar (Starts directly with Platform Sections) */}
       <aside
         aria-label="Super Admin navigation"
         className={`${
@@ -568,24 +580,6 @@ export function SuperAdminView({
         } lg:block lg:w-[272px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-[#E5E5E0] lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:overflow-y-auto`}
       >
         <div className="p-4 space-y-5">
-          {/* Sidebar Brand & Primary Action */}
-          <div className="space-y-3 pb-4 border-b border-[#ECECE7]">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B6B65]">
-                Super Admin Console
-              </p>
-              <p className="mt-0.5 text-xs text-[#575752] font-mono">/super-admin</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleTriggerAddRestaurant}
-              className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Add New Restaurant
-            </button>
-          </div>
-
           {/* Super Admin Sections */}
           <nav className="space-y-1">
             <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
@@ -639,6 +633,7 @@ export function SuperAdminView({
             <div className="space-y-1">
               {restaurants.map((restro) => {
                 const slug = getRestaurantRouteSlug(restro);
+                const isDeleted = isRestaurantSoftDeleted(restro);
                 const isExpanded = expandedSidebarRestroId === restro.id;
                 const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id, restro.username);
                 const copyKey = `side-login-${restro.id}`;
@@ -646,7 +641,9 @@ export function SuperAdminView({
                 return (
                   <div
                     key={restro.id}
-                    className="rounded-xl border border-transparent hover:border-[#ECECE7] transition-colors"
+                    className={`rounded-xl border border-transparent hover:border-[#ECECE7] transition-colors ${
+                      isDeleted ? 'opacity-60' : ''
+                    }`}
                   >
                     <button
                       type="button"
@@ -656,8 +653,17 @@ export function SuperAdminView({
                       className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between gap-2 hover:bg-[#FAF9F7] cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-[#141413] truncate">{restro.name}</p>
-                        <p className="font-mono text-[10px] text-[#6B6B65] truncate">/{slug}</p>
+                        <p
+                          className={`text-xs font-medium truncate ${
+                            isDeleted ? 'text-[#6B6B65] line-through' : 'text-[#141413]'
+                          }`}
+                        >
+                          {restro.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-[#6B6B65] truncate">
+                          /{slug}
+                          {isDeleted ? ' · Deleting' : ''}
+                        </p>
                       </div>
                       {isExpanded ? (
                         <ChevronDown className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
@@ -668,20 +674,49 @@ export function SuperAdminView({
 
                     {isExpanded && (
                       <div className="px-2.5 pb-2.5 pt-1 space-y-1 border-t border-[#F0F0EC]">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDetailRestroId(restro.id);
-                            setMobileSidebarOpen(false);
-                          }}
-                          className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#166534] hover:bg-[#166534]/10 flex items-center justify-between cursor-pointer"
-                        >
-                          <span className="inline-flex items-center gap-1.5">
-                            <Eye className="w-3.5 h-3.5" />
-                            View Outlet Details
-                          </span>
-                          <span className="font-mono text-[10px]">80%</span>
-                        </button>
+                        {isDeleted ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailRestroId(restro.id);
+                                setMobileSidebarOpen(false);
+                              }}
+                              className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#575752] hover:bg-[#FAF9F7] flex items-center justify-between cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <Eye className="w-3.5 h-3.5" />
+                                View Details
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={restoringRestroId === restro.id}
+                              onClick={() => void handleRestoreRestaurant(restro)}
+                              className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-[#166534] hover:bg-[#166534]/10 flex items-center justify-between cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                {restoringRestroId === restro.id ? 'Restoring...' : 'Restore Outlet'}
+                              </span>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDetailRestroId(restro.id);
+                                setMobileSidebarOpen(false);
+                              }}
+                              className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#166534] hover:bg-[#166534]/10 flex items-center justify-between cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <Eye className="w-3.5 h-3.5" />
+                                View Outlet Details
+                              </span>
+                              <span className="font-mono text-[10px]">80%</span>
+                            </button>
                         <button
                           type="button"
                           onClick={() => onOpenRestaurantMenu(restro.id)}
@@ -743,31 +778,14 @@ export function SuperAdminView({
                           </span>
                           <span className="font-mono text-[10px] text-[#6B6B65]">/login</span>
                         </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
                 );
               })}
             </div>
-          </div>
-
-          {/* Super Admin Login URL Quick Copy */}
-          <div className="pt-4 border-t border-[#ECECE7]">
-            <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
-              Super Admin Login URL
-            </p>
-            <button
-              type="button"
-              onClick={() => handleCopyText('sidebar-super-login', `${LIVE_APP_URL}/super-admin-login`)}
-              className="mt-1.5 w-full min-h-[36px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-[11px] font-mono text-[#141413] flex items-center justify-between gap-2 cursor-pointer"
-            >
-              <span className="truncate">/super-admin-login</span>
-              {copiedKey === 'sidebar-super-login' ? (
-                <Check className="w-3.5 h-3.5 text-[#166534] shrink-0" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
-              )}
-            </button>
           </div>
         </div>
       </aside>
@@ -804,10 +822,11 @@ export function SuperAdminView({
           <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
             <p className="text-[11px] sm:text-xs text-[#6B6B65]">Restaurants Onboarded</p>
             <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413]">
-              {restaurants.length}
+              {activeRestaurants.length}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums">
-              {metrics.totalDishes} total dishes live
+            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums truncate">
+              {metrics.totalDishes} dishes live
+              {metrics.softDeletedCount > 0 ? ` · ${metrics.softDeletedCount} deleting` : ''}
             </p>
           </div>
 
@@ -1149,280 +1168,27 @@ export function SuperAdminView({
             </form>
           )}
 
-          {/* High-Density Restaurant Directory Table */}
-          <div className="bg-white rounded-xl border border-[#E5E5E0] overflow-hidden">
-            {/* Table Filter & Search Toolbar */}
-            <div className="px-4 sm:px-5 py-3.5 border-b border-[#ECECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
-                  placeholder="Search restaurant name, username, city, or email..."
-                  className="w-full min-h-[38px] pl-9 pr-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413] placeholder:text-[#6B6B65]"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: `All (${restaurants.length})` },
-                    {
-                      id: 'active',
-                      label: `Active (${restaurants.filter((r) => r.isActive !== false).length})`,
-                    },
-                    {
-                      id: 'paused',
-                      label: `Paused (${restaurants.filter((r) => r.isActive === false).length})`,
-                    },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setTableStatusFilter(opt.id)}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                      tableStatusFilter === opt.id
-                        ? 'bg-[#141413] text-white'
-                        : 'border border-[#E5E5E0] bg-[#FAF9F7] text-[#575752] hover:text-[#141413]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredRestaurants.length === 0 ? (
-              <div className="px-6 py-12 text-center space-y-2">
-                <p className="text-sm font-medium text-[#141413]">No matching restaurants found</p>
-                <p className="text-xs text-[#6B6B65]">
-                  Adjust your search query or status filter to view outlets.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTableSearch('');
-                    setTableStatusFilter('all');
-                  }}
-                  className="mt-2 min-h-[36px] px-3.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] cursor-pointer"
-                >
-                  Reset Filters
-                </button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[1040px]">
-                  <thead>
-                    <tr className="border-b border-[#ECECE7] bg-[#FAF9F7] text-[11px] font-semibold uppercase tracking-wider text-[#6B6B65]">
-                      <th scope="col" className="py-3 pl-5 pr-3">
-                        Restaurant
-                      </th>
-                      <th scope="col" className="py-3 px-3">
-                        Status
-                      </th>
-                      <th scope="col" className="py-3 px-3">
-                        Public URL
-                      </th>
-                      <th scope="col" className="py-3 px-3">
-                        Admin Login URL
-                      </th>
-                      <th scope="col" className="py-3 px-3 text-right">
-                        Sales
-                      </th>
-                      <th scope="col" className="py-3 px-3 text-right">
-                        Orders &amp; Net Profit
-                      </th>
-                      <th scope="col" className="py-3 pl-3 pr-5 text-right">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ECECE7] text-xs">
-                    {filteredRestaurants.map((restro) => {
-                      const slug = getRestaurantRouteSlug(restro);
-                      const rOrders = orders.filter((o) => o.restaurantId === restro.id);
-                      const rBillableOrders = rOrders.filter((o) => o.status !== 'cancelled');
-                      const rRevenue = rBillableOrders.reduce((s, o) => s + o.total, 0);
-                      const rFoodCost = rBillableOrders.reduce(
-                        (s, o) => s + (o.estimatedCost || Math.round(o.total * 0.4)),
-                        0
-                      );
-                      const rOpsCost = restro.expenses.reduce((s, e) => s + e.amount, 0);
-                      const rProfit = rRevenue - rFoodCost - rOpsCost;
-                      const activeKitchen = rOrders.filter(
-                        (o) => o.status !== 'completed' && o.status !== 'cancelled'
-                      ).length;
-                      const publicUrl = getRestaurantPublicUrl(
-                        restro.customUrl,
-                        restro.id,
-                        restro.username
-                      );
-                      const loginUrl = getRestaurantLoginUrl(
-                        restro.customUrl,
-                        restro.id,
-                        restro.username
-                      );
-                      const pubCopyKey = `tbl-pub-${restro.id}`;
-                      const loginCopyKey = `tbl-login-${restro.id}`;
-
-                      return (
-                        <tr
-                          key={restro.id}
-                          className="hover:bg-[#FAF9F7]/85 transition-colors align-middle"
-                        >
-                          {/* 1. Restaurant Name (click opens 80% overlay screen) */}
-                          <td className="py-3.5 pl-5 pr-3">
-                            <button
-                              type="button"
-                              onClick={() => setDetailRestroId(restro.id)}
-                              className="group text-left block max-w-[240px] cursor-pointer"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-semibold text-sm text-[#141413] group-hover:text-[#166534] group-hover:underline truncate">
-                                  {restro.name}
-                                </span>
-                                <Eye className="w-3.5 h-3.5 text-[#8E8E87] group-hover:text-[#166534] shrink-0" />
-                              </div>
-                              <p className="mt-0.5 text-[11px] text-[#6B6B65] truncate">
-                                <span className="font-mono text-[#575752]">/{slug}</span>
-                                <span aria-hidden="true"> · </span>
-                                {restro.menu.length} dishes
-                                <span aria-hidden="true"> · </span>
-                                {restro.venueMode === 'street_counter' ? 'Counter' : 'Dine-In'}
-                              </p>
-                            </button>
-                          </td>
-
-                          {/* 2. Status (explicit text labels, never color-only) */}
-                          <td className="py-3.5 px-3 whitespace-nowrap">
-                            <p
-                              className={`font-semibold ${
-                                restro.isActive === false ? 'text-[#B91C1C]' : 'text-[#166534]'
-                              }`}
-                            >
-                              {restro.isActive === false ? 'Paused' : 'Active'}
-                            </p>
-                            <p
-                              className={`mt-0.5 text-[11px] ${
-                                restro.acceptingOrders === false
-                                  ? 'text-[#B45309] font-medium'
-                                  : 'text-[#6B6B65]'
-                              }`}
-                            >
-                              {restro.acceptingOrders === false ? 'Orders Paused' : 'Orders Open'}
-                            </p>
-                          </td>
-
-                          {/* 3. Public URL (1-click copy) */}
-                          <td className="py-3.5 px-3">
-                            <button
-                              type="button"
-                              onClick={() => handleCopyText(pubCopyKey, publicUrl)}
-                              title={`Copy ${publicUrl}`}
-                              className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-[#141413] inline-flex items-center gap-1.5 max-w-[200px] cursor-pointer"
-                            >
-                              <Link2 className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
-                              <span className="font-mono text-[11px] truncate">
-                                {copiedKey === pubCopyKey ? 'Copied!' : `/${slug}/menu`}
-                              </span>
-                              {copiedKey === pubCopyKey ? (
-                                <Check className="w-3.5 h-3.5 text-[#166534] shrink-0" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
-                              )}
-                            </button>
-                          </td>
-
-                          {/* 4. Admin Login URL (1-click copy) */}
-                          <td className="py-3.5 px-3">
-                            <button
-                              type="button"
-                              onClick={() => handleCopyText(loginCopyKey, loginUrl)}
-                              title={`Copy ${loginUrl}`}
-                              className="min-h-[34px] px-2.5 rounded-lg border border-[#166534]/25 bg-[#166534]/5 hover:bg-[#166534]/12 text-[#166534] inline-flex items-center gap-1.5 max-w-[200px] cursor-pointer"
-                            >
-                              <span className="font-mono text-[11px] font-semibold truncate">
-                                {copiedKey === loginCopyKey ? 'Copied!' : `/${slug}/login`}
-                              </span>
-                              {copiedKey === loginCopyKey ? (
-                                <Check className="w-3.5 h-3.5 shrink-0" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                            </button>
-                          </td>
-
-                          {/* 5. Sales */}
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            <p className="font-mono tabular-nums text-sm font-semibold text-[#141413]">
-                              {formatMoney(rRevenue, restro.currencySymbol)}
-                            </p>
-                            <p className="mt-0.5 font-mono tabular-nums text-[11px] text-[#6B6B65]">
-                              {activeKitchen} in kitchen
-                            </p>
-                          </td>
-
-                          {/* 6. Orders & Net Profit */}
-                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                            <p
-                              className={`font-mono tabular-nums text-sm font-semibold ${
-                                rProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
-                              }`}
-                            >
-                              {formatMoney(rProfit, restro.currencySymbol)}
-                            </p>
-                            <p className="mt-0.5 font-mono tabular-nums text-[11px] text-[#6B6B65]">
-                              {rOrders.length} {rOrders.length === 1 ? 'order' : 'orders'}
-                            </p>
-                          </td>
-
-                          {/* 7. Four Action Items */}
-                          <td className="py-3.5 pl-3 pr-5">
-                            <div className="flex items-center justify-end gap-1.5 flex-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => openEditRestaurant(restro)}
-                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenRestaurantMenu(restro.id)}
-                                className="min-h-[34px] px-2.5 rounded-lg bg-[#141413] hover:bg-[#2C2C2A] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                <Store className="w-3 h-3" />
-                                Customer Menu
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenRestaurantKitchen(restro.id)}
-                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                <ChefHat className="w-3 h-3" />
-                                Kitchen Screen
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onOpenRestaurantAdmin(restro.id)}
-                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                P&amp;L &amp; Menu Admin
-                                <ArrowUpRight className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+          {/* Restaurant Directory — List View, Grid View & Tile View + 3-Day Soft-Delete */}
+          <SuperAdminRestaurantViews
+            restaurants={restaurants}
+            filteredRestaurants={filteredRestaurants}
+            orders={orders}
+            nowMs={nowMs}
+            tableSearch={tableSearch}
+            onTableSearchChange={setTableSearch}
+            tableStatusFilter={tableStatusFilter}
+            onTableStatusFilterChange={setTableStatusFilter}
+            copiedKey={copiedKey}
+            onCopyText={handleCopyText}
+            restoringId={restoringRestroId}
+            onOpenDetail={(id) => setDetailRestroId(id)}
+            onEdit={(restro) => openEditRestaurant(restro)}
+            onRequestDelete={handleRequestDeleteRestaurant}
+            onRestore={(restro) => void handleRestoreRestaurant(restro)}
+            onOpenMenu={onOpenRestaurantMenu}
+            onOpenKitchen={onOpenRestaurantKitchen}
+            onOpenAdmin={onOpenRestaurantAdmin}
+          />
         </div>
       )}
 
@@ -1523,7 +1289,7 @@ export function SuperAdminView({
                         onChange={(e) => setGrantRestroId(e.target.value)}
                         className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold"
                       >
-                        {restaurants.map((r) => (
+                        {activeRestaurants.map((r) => (
                           <option key={r.id} value={r.id}>
                             {r.name}
                           </option>
@@ -1576,7 +1342,7 @@ export function SuperAdminView({
                   Restaurant Admin Login URLs (/{'{username}'}/login)
                 </p>
                 <div className="space-y-2">
-                  {restaurants.map((restro) => {
+                  {activeRestaurants.map((restro) => {
                     const url = getRestaurantLoginUrl(restro.customUrl, restro.id, restro.username);
                     const key = `access-login-${restro.id}`;
                     return (
@@ -2057,249 +1823,17 @@ export function SuperAdminView({
         </div>
       )}
 
-      {/* ── SUB-TAB 3: MULTI-RESTAURANT DISH PUBLISHER & PAMPHLET SCANNER ── */}
+      {/* ── SUB-TAB 3: MULTI-RESTAURANT DISH LIST & SINGLE-OUTLET MAPPER ── */}
       {subTab === 'dish_publisher' && (
-        <div className="space-y-6">
-          {selectedTargetRestaurant && (
-            <MenuPamphletScanner
-              restaurantName={selectedTargetRestaurant.name}
-              existingCategories={Array.from(
-                new Set(selectedTargetRestaurant.menu.map((m) => m.category).filter(Boolean))
-              )}
-              onImportDishes={(items) => onAddBulkDishes(selectedTargetRestaurant.id, items)}
-              tone="light"
-            />
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form
-            onSubmit={handlePublishDish}
-            className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4"
-          >
-            <div>
-              <h2 className="font-display text-xl font-semibold text-[#141413]">
-                Add Dishes to Any Restaurant
-              </h2>
-              <p className="text-xs text-[#6B6B65] mt-0.5">
-                Pick an outlet below and add multiple Veg or Non-Veg dishes on the spot.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#575752] mb-1">
-                Target Restaurant
-              </label>
-              <select
-                value={targetRestroId}
-                onChange={(e) => setTargetRestroId(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm font-semibold text-[#141413]"
-              >
-                {restaurants.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} ({r.menu.length} items)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">Dish Name</label>
-                <input
-                  type="text"
-                  required
-                  value={dishName}
-                  onChange={(e) => setDishName(e.target.value)}
-                  placeholder="e.g. Cheese Paneer Kulcha"
-                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                />
-              </div>
-              <CategorySelectField
-                value={dishCategory}
-                onChange={setDishCategory}
-                existingCategories={Array.from(
-                  new Set(
-                    (selectedTargetRestaurant?.menu ?? []).map((m) => m.category).filter(Boolean)
-                  )
-                )}
-                tone="light"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">
-                  Veg / Non-Veg
-                </label>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F2F2EE]">
-                  <button
-                    type="button"
-                    onClick={() => setDishIsVeg(true)}
-                    className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                      dishIsVeg ? 'bg-white text-[#15803D] shadow-xs' : 'text-[#575752]'
-                    }`}
-                  >
-                    <DietIcon isVeg={true} />
-                    Veg
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDishIsVeg(false)}
-                    className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                      !dishIsVeg ? 'bg-white text-[#B91C1C] shadow-xs' : 'text-[#575752]'
-                    }`}
-                  >
-                    <DietIcon isVeg={false} />
-                    Non-Veg
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">
-                  Spicy Level
-                </label>
-                <select
-                  value={dishSpice}
-                  onChange={(e) => setDishSpice(e.target.value as SpiceLevel)}
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium"
-                >
-                  <option value="Non-Spicy">Non-Spicy</option>
-                  <option value="Mild">Mild</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Spicy">Spicy</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">Price (₹)</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={dishPrice}
-                  onChange={(e) => setDishPrice(e.target.value)}
-                  placeholder="150"
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">Cost (₹)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={dishCost}
-                  onChange={(e) => setDishCost(e.target.value)}
-                  placeholder="60"
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#575752] mb-1">Cook (min)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={60}
-                  value={dishPrep}
-                  onChange={(e) => setDishPrep(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-sm"
-                />
-              </div>
-            </div>
-
-            <DishImageUploadField
-              previewUrl={dishImagePreview}
-              hasCustomImage={Boolean(dishImageRef)}
-              onUploadFile={handleSuperDishPhotoUpload}
-              onClear={() => {
-                setDishImageRef('');
-                setDishImagePreview('/assets/dishes/special.jpg');
-              }}
-              tone="light"
-            />
-
-            <div>
-              <label className="block text-xs font-medium text-[#575752] mb-1">Description</label>
-              <input
-                type="text"
-                value={dishDesc}
-                onChange={(e) => setDishDesc(e.target.value)}
-                placeholder="Short description..."
-                className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs"
-              />
-            </div>
-
-            <label className="flex items-center gap-2.5 text-xs text-[#141413] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={dishGhee}
-                onChange={(e) => setDishGhee(e.target.checked)}
-                className="w-4 h-4 accent-[#166534]"
-              />
-              Include Pure Desi Ghee (+₹20) upgrade option
-            </label>
-
-            {dishFeedback && <p className="text-xs font-medium text-[#166534]">{dishFeedback}</p>}
-
-            <button
-              type="submit"
-              disabled={dishBusy}
-              className="w-full min-h-[46px] rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              {dishBusy ? 'Publishing...' : 'Add Dish to Selected Restaurant'}
-            </button>
-          </form>
-
-          {/* Live Preview of Selected Restaurant's Menu */}
-          <div className="lg:col-span-6 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
-            <div className="flex items-baseline justify-between">
-              <h2 className="font-display text-xl font-semibold text-[#141413]">
-                {selectedTargetRestaurant?.name} Menu
-              </h2>
-              <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
-                {selectedTargetRestaurant?.menu.length ?? 0} dishes
-              </span>
-            </div>
-
-            {!selectedTargetRestaurant || selectedTargetRestaurant.menu.length === 0 ? (
-              <p className="text-xs text-[#6B6B65] py-8 text-center">
-                No dishes yet in this restaurant. Use the pamphlet scanner above or the form on the
-                left to add dishes immediately.
-              </p>
-            ) : (
-              <div className="divide-y divide-[#ECECE7] max-h-[520px] overflow-y-auto pr-1">
-                {selectedTargetRestaurant.menu.map((item) => (
-                  <div
-                    key={item.id}
-                    className="py-3 first:pt-0 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <img
-                        src={item.image || '/assets/dishes/special.jpg'}
-                        alt={item.name}
-                        className="h-9 w-9 rounded-lg object-cover border border-[#E5E5E0] shrink-0"
-                      />
-                      <DietIcon isVeg={item.isVeg} />
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#141413] truncate">{item.name}</p>
-                        <p className="text-[11px] text-[#6B6B65]">
-                          {item.category}
-                          {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes} min
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-mono tabular-nums font-semibold text-[#141413] shrink-0">
-                      {item.priceLabel || formatMoney(item.price, selectedTargetRestaurant.currencySymbol)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          </div>
-        </div>
+        <SuperAdminDishCatalogPanel
+          restaurants={activeRestaurants}
+          targetRestroId={targetRestroId}
+          onSelectTargetRestroId={setTargetRestroId}
+          onUploadDishImage={onUploadDishImage}
+          onAddDish={onAddDish}
+          onAddBulkDishes={onAddBulkDishes}
+          onUpdateDish={onUpdateDish}
+        />
       )}
       </div>
 
@@ -2312,10 +1846,27 @@ export function SuperAdminView({
         onCopyText={handleCopyText}
         onClose={() => setDetailRestroId(null)}
         onEdit={(restro) => openEditRestaurant(restro)}
+        onRequestDelete={handleRequestDeleteRestaurant}
+        onRestore={(restro) => void handleRestoreRestaurant(restro)}
+        isRestoring={Boolean(
+          selectedDetailRestaurant && restoringRestroId === selectedDetailRestaurant.id
+        )}
         onOpenMenu={onOpenRestaurantMenu}
         onOpenTrack={onOpenRestaurantTrack}
         onOpenKitchen={onOpenRestaurantKitchen}
         onOpenAdmin={onOpenRestaurantAdmin}
+      />
+
+      {/* Delete Restaurant Confirmation Pop-up */}
+      <DeleteRestaurantConfirmModal
+        restaurant={pendingDeleteRestro}
+        busy={deleteBusy}
+        error={deleteError}
+        onCancel={() => {
+          setPendingDeleteRestro(null);
+          setDeleteError(null);
+        }}
+        onConfirm={() => void handleConfirmDeleteRestaurant()}
       />
     </div>
   );

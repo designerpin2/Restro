@@ -49,6 +49,7 @@ import {
   getCancelWindowRemainingSeconds,
   getKitchenAcceptLockSeconds,
 } from '../utils/orderTiming';
+import { isRestaurantDeleteExpired } from '../utils/restaurantDeletion';
 import type {
   AdminEmailGrant,
   AuthRole,
@@ -477,14 +478,19 @@ export function useLiveOrders(options?: {
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const knownPingCountsRef = useRef<Map<string, number>>(new Map());
   const seededCloudRef = useRef(false);
+  const purgedRestaurantIdsRef = useRef<Set<string>>(new Set());
 
   // Combine cloud restaurants + resolved dishMedia photos + admin-only private settings + expenses
+  // Automatically hides any soft-deleted restaurant whose 3-day recovery window has expired.
   const restaurants = useMemo<Restaurant[]>(() => {
     const base =
-      cloudRestaurants && cloudRestaurants.length > 0
+      cloudRestaurants !== null && (cloudRestaurants.length > 0 || seededCloudRef.current)
         ? cloudRestaurants
         : initialSeed.restaurants;
-    return base.map((r) => {
+    const nowMs = Date.now();
+    return base
+      .filter((r) => !isRestaurantDeleteExpired(r, nowMs))
+      .map((r) => {
       const priv = privateSettingsByRestro[r.id];
       const mediaMap = dishMediaByRestro[r.id];
       const resolvedMenu = r.menu.map((item) => {
@@ -830,6 +836,7 @@ export function useLiveOrders(options?: {
             customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
             isActive: d.isActive !== false,
             acceptingOrders: d.acceptingOrders !== false,
+            deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,
             createdAt: toIsoString(d.createdAt),
             customCategories: sanitizeCustomCategories(d.customCategories),
             menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -891,6 +898,7 @@ export function useLiveOrders(options?: {
           customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
           isActive: d.isActive !== false,
           acceptingOrders: d.acceptingOrders !== false,
+          deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,
           createdAt: toIsoString(d.createdAt),
           customCategories: sanitizeCustomCategories(d.customCategories),
           menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -1002,6 +1010,64 @@ export function useLiveOrders(options?: {
     };
     void seedOnce();
   }, [authReady, firebaseUser, authSession, cloudRestaurants, initialSeed.restaurants]);
+
+  // 3b. Automatically & permanently purge any soft-deleted restaurant whose 3-day grace window has elapsed
+  useEffect(() => {
+    if (!authReady || authSession?.role !== 'super_admin' || !cloudRestaurants) {
+      return;
+    }
+    const nowMs = Date.now();
+    const expired = cloudRestaurants.filter(
+      (r) => isRestaurantDeleteExpired(r, nowMs) && !purgedRestaurantIdsRef.current.has(r.id)
+    );
+    if (expired.length === 0) return;
+
+    const purgeExpired = async () => {
+      for (const restro of expired) {
+        purgedRestaurantIdsRef.current.add(restro.id);
+        try {
+          // Clean up subcollections & private settings before deleting the restaurant document
+          try {
+            await deleteDoc(doc(db, 'restaurants', restro.id, 'private', 'settings'));
+          } catch {
+            // Private settings doc may not exist
+          }
+          try {
+            const expSnap = await getDocs(
+              query(
+                collection(db, 'restaurants', restro.id, 'expenses'),
+                where('restaurantId', '==', restro.id),
+                limit(100)
+              )
+            );
+            for (const expDoc of expSnap.docs) {
+              await deleteDoc(expDoc.ref);
+            }
+          } catch {
+            // Ignore expense cleanup failures
+          }
+          try {
+            const mediaSnap = await getDocs(
+              query(
+                collection(db, 'restaurants', restro.id, 'dishMedia'),
+                where('restaurantId', '==', restro.id),
+                limit(120)
+              )
+            );
+            for (const mediaDoc of mediaSnap.docs) {
+              await deleteDoc(mediaDoc.ref);
+            }
+          } catch {
+            // Ignore dishMedia cleanup failures
+          }
+          await deleteDoc(doc(db, 'restaurants', restro.id));
+        } catch (err) {
+          console.warn('Could not auto-purge expired restaurant:', restro.id, err);
+        }
+      }
+    };
+    void purgeExpired();
+  }, [authReady, authSession?.role, cloudRestaurants]);
 
   // 4. Live Firestore subscription for ALL real-time orders (PII-free queue, synced across ALL devices & Vercel!)
   useEffect(() => {
@@ -1285,6 +1351,7 @@ export function useLiveOrders(options?: {
         customUrl: typeof d.customUrl === 'string' && d.customUrl ? d.customUrl : undefined,
         isActive: d.isActive !== false,
         acceptingOrders: d.acceptingOrders !== false,
+        deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,
         createdAt: toIsoString(d.createdAt),
         customCategories: sanitizeCustomCategories(d.customCategories),
         menu: Array.isArray(d.menu) ? (d.menu as MenuItem[]) : [],
@@ -2556,6 +2623,82 @@ export function useLiveOrders(options?: {
     [resolveScopedRestaurantId, ensureRestaurantPersisted, syncRestaurantAdminGrant, applyLocalRestaurantPatch]
   );
 
+  // Soft-delete restaurant for 3 days (faded recovery state; auto-vanishes after 3 days)
+  const deleteRestaurant = useCallback(
+    async (restaurantId: string): Promise<Restaurant> => {
+      if (authSessionRef.current?.role !== 'super_admin') {
+        throw new Error('Super Admin authentication is required to delete a restaurant.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      const deletedAtIso = new Date().toISOString();
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            deletedAt: deletedAtIso,
+            isActive: false,
+            acceptingOrders: false,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        deletedAt: deletedAtIso,
+        isActive: false,
+        acceptingOrders: false,
+      }));
+      return {
+        ...existing,
+        deletedAt: deletedAtIso,
+        isActive: false,
+        acceptingOrders: false,
+      };
+    },
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
+  );
+
+  // Restore a soft-deleted restaurant within the 3-day grace window
+  const restoreRestaurant = useCallback(
+    async (restaurantId: string): Promise<Restaurant> => {
+      if (authSessionRef.current?.role !== 'super_admin') {
+        throw new Error('Super Admin authentication is required to restore a restaurant.');
+      }
+      const existing = await ensureRestaurantPersisted(restaurantId);
+      if (isRestaurantDeleteExpired(existing)) {
+        throw new Error('The 3-day restore window for this restaurant has expired.');
+      }
+      const path = `restaurants/${restaurantId}`;
+      try {
+        await withFreshTokenRetry(() =>
+          updateDoc(doc(db, 'restaurants', restaurantId), {
+            deletedAt: deleteField(),
+            isActive: true,
+            acceptingOrders: true,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+      applyLocalRestaurantPatch(restaurantId, (prev) => ({
+        ...prev,
+        deletedAt: undefined,
+        isActive: true,
+        acceptingOrders: true,
+      }));
+      return {
+        ...existing,
+        deletedAt: undefined,
+        isActive: true,
+        acceptingOrders: true,
+      };
+    },
+    [ensureRestaurantPersisted, applyLocalRestaurantPatch]
+  );
+
   const uploadDishImage = useCallback(
     async (restaurantId: string, file: File): Promise<string> => {
       if (!authSessionRef.current) {
@@ -2833,7 +2976,9 @@ export function useLiveOrders(options?: {
               : item.description,
           price: finalPrice,
           costPrice:
-            typeof patch.costPrice === 'number' && Number.isFinite(patch.costPrice) && patch.costPrice >= 0
+            typeof patch.costPrice === 'number' &&
+            Number.isFinite(patch.costPrice) &&
+            patch.costPrice >= 0
               ? roundMoney(patch.costPrice)
               : item.costPrice,
           priceLabel: finalPriceLabel,
@@ -3148,6 +3293,8 @@ export function useLiveOrders(options?: {
     pingCustomer,
     createRestaurant,
     updateRestaurant,
+    deleteRestaurant,
+    restoreRestaurant,
     uploadDishImage,
     addDish,
     addBulkDishes,

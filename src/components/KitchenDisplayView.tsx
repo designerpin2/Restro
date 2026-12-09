@@ -556,9 +556,9 @@ export function KitchenDisplayView({
           description: dishDesc.trim() || 'Freshly prepared to order in our live kitchen.',
           price: effectivePrice,
           costPrice: effectiveCost,
+          plateSizes: plateSizes ?? null,
           prepMinutes: effectivePrep,
           spiceLevel: dishSpice === '' ? null : dishSpice,
-          plateSizes: plateSizes ?? null,
           isVeg: dishIsVeg,
           image: dishImageRef || undefined,
           includeDesiGheeOption: dishGhee,
@@ -1655,7 +1655,13 @@ export function KitchenDisplayView({
                             <p className="font-semibold text-white leading-snug">{item.name}</p>
                             <p className="text-[11px] text-[#9B9F99] mt-0.5">
                               {item.category} ·{' '}
-                              {item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)}
+                              {item.price > 0 ? (
+                                item.priceLabel ?? formatMoney(item.price, settings.currencySymbol)
+                              ) : (
+                                <span className="text-[#F59E0B] font-semibold">
+                                  Price not set
+                                </span>
+                              )}
                               {item.spiceLevel ? ` · ${item.spiceLevel}` : ''} · {item.prepMinutes}m
                             </p>
                           </div>
