@@ -1288,7 +1288,17 @@ export default function App() {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-center text-center">
           <p className="text-xs font-medium tracking-wide">
-            Design and maintained by @mahishika.digital
+            Design and maintained by{' '}
+            <a
+              href="https://mahishika.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`underline-offset-4 hover:underline transition-colors ${
+                isDarkHeader ? 'text-[#D4D6D1] hover:text-white' : 'text-[#141413] hover:text-[#166534]'
+              }`}
+            >
+              @mahishika.digital
+            </a>
           </p>
         </div>
       </footer>

@@ -1849,8 +1849,15 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           <div className="space-y-1.5">
             <p className="font-display text-xl font-bold text-white">Kasa</p>
             <p className="text-xs text-[#C9C0B6]">
-              Quick Response (QR) Cafe &amp; Counter Ordering · Design and maintained by
-              @mahishika.digital
+              Quick Response (QR) Cafe &amp; Counter Ordering · Design and maintained by{' '}
+              <a
+                href="https://mahishika.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-white hover:text-[#FCD34D] underline-offset-4 hover:underline transition-colors"
+              >
+                @mahishika.digital
+              </a>
             </p>
           </div>
 

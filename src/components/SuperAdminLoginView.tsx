@@ -587,7 +587,15 @@ export function SuperAdminLoginView({
         </div>
 
         <p className="text-center text-xs text-[#7D807B]">
-          Design and maintained by @mahishika.digital
+          Design and maintained by{' '}
+          <a
+            href="https://mahishika.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#C8CBC5] hover:text-white underline-offset-4 hover:underline transition-colors"
+          >
+            @mahishika.digital
+          </a>
         </p>
       </div>
     </div>

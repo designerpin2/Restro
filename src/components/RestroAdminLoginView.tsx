@@ -658,7 +658,15 @@ export function RestroAdminLoginView({
         </div>
 
         <p className="text-center text-xs text-[#6B6B65]">
-          Design and maintained by @mahishika.digital
+          Design and maintained by{' '}
+          <a
+            href="https://mahishika.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#141413] hover:text-[#166534] underline-offset-4 hover:underline transition-colors"
+          >
+            @mahishika.digital
+          </a>
         </p>
       </div>
     </div>
