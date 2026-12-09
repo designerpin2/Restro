@@ -46,7 +46,9 @@ import type {
   VenueSettings,
 } from '../types/order';
 
-type AdminSubTab = 'pnl' | 'reports' | 'menu' | 'orders' | 'team' | 'qr';
+import type { RestroAdminSubTab } from '../utils/routes';
+
+type AdminSubTab = RestroAdminSubTab;
 
 interface RestroAdminViewProps {
   restaurants: Restaurant[];
@@ -55,6 +57,8 @@ interface RestroAdminViewProps {
   adminEmailGrants: AdminEmailGrant[];
   currentUserEmail?: string;
   canSwitchOutlets?: boolean;
+  activeSubTab?: RestroAdminSubTab;
+  onSubTabChange?: (tab: RestroAdminSubTab) => void;
   onSelectRestaurant: (restaurantId: string) => void;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
   onUploadDishImage: (restaurantId: string, file: File) => Promise<string>;
@@ -181,6 +185,8 @@ export function RestroAdminView({
   adminEmailGrants,
   currentUserEmail,
   canSwitchOutlets = false,
+  activeSubTab,
+  onSubTabChange,
   onSelectRestaurant,
   onUpdateRestaurant,
   onUploadDishImage,
@@ -197,7 +203,12 @@ export function RestroAdminView({
   onDeleteExpense,
   onSimulateScan,
 }: RestroAdminViewProps) {
-  const [subTab, setSubTab] = useState<AdminSubTab>('pnl');
+  const [internalSubTab, setInternalSubTab] = useState<AdminSubTab>('pnl');
+  const subTab: AdminSubTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (next: AdminSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
 
   // Expense form state
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('Raw Ingredients');

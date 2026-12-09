@@ -50,13 +50,17 @@ import {
   type VenueMode,
 } from '../types/order';
 
-type SuperSubTab = 'restaurants' | 'access' | 'reports' | 'live_ops' | 'dish_publisher';
+import type { SuperAdminSubTab } from '../utils/routes';
+
+type SuperSubTab = SuperAdminSubTab;
 
 interface SuperAdminViewProps {
   restaurants: Restaurant[];
   orders: Order[];
   serverClockOffsetMs?: number;
   adminEmailGrants: AdminEmailGrant[];
+  activeSubTab?: SuperAdminSubTab;
+  onSubTabChange?: (tab: SuperAdminSubTab) => void;
   onCreateRestaurant: (input: CreateRestaurantInput) => Promise<Restaurant>;
   onUpdateRestaurant: (restaurantId: string, patch: Partial<Restaurant>) => Promise<Restaurant>;
   onAddAdminEmailGrant: (input: {
@@ -85,6 +89,8 @@ export function SuperAdminView({
   orders,
   serverClockOffsetMs = 0,
   adminEmailGrants,
+  activeSubTab,
+  onSubTabChange,
   onCreateRestaurant,
   onUpdateRestaurant,
   onAddAdminEmailGrant,
@@ -98,7 +104,12 @@ export function SuperAdminView({
   onOpenRestaurantKitchen,
   onOpenRestaurantAdmin,
 }: SuperAdminViewProps) {
-  const [subTab, setSubTab] = useState<SuperSubTab>('restaurants');
+  const [internalSubTab, setInternalSubTab] = useState<SuperSubTab>('restaurants');
+  const subTab: SuperSubTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (next: SuperSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
 
   // Add / Edit Restaurant state
   const [showAddRestro, setShowAddRestro] = useState(false);
@@ -616,8 +627,8 @@ export function SuperAdminView({
                       />
                     </div>
                     <p className="mt-1 text-[11px] text-[#6B6B65]">
-                      Storefront <span className="font-mono">/{previewCleanUsername || 'username'}</span> · Admin login{' '}
-                      <span className="font-mono text-[#166534]">/{previewCleanUsername || 'username'}/login</span>
+                      Menu <span className="font-mono">/restaurant/{previewCleanUsername || 'username'}/menu</span> · Admin login{' '}
+                      <span className="font-mono text-[#166534]">/restaurant/{previewCleanUsername || 'username'}/login</span>
                     </p>
                   </div>
                   <div>
@@ -1182,7 +1193,7 @@ export function SuperAdminView({
 
               <div className="space-y-1.5">
                 <p className="font-semibold text-[#141413]">
-                  Restaurant Admin Login URLs (/username/login)
+                  Restaurant Admin Login URLs (/restaurant/username/login)
                 </p>
                 <div className="space-y-2">
                   {restaurants.map((restro) => {

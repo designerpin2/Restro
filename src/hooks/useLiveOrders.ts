@@ -731,7 +731,9 @@ export function useLiveOrders(options?: {
     const pathname = window.location.pathname.replace(/\/+$/, '');
     const portalParam = params.get('portal');
     const restaurantParam = params.get('restaurant') ?? undefined;
-    const slugLoginMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
+    const slugLoginMatch =
+      pathname.match(/^\/restaurant\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i) ??
+      pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
     let saved: { email?: string; role?: AuthRole; restaurantId?: string } = {};
     try {
       const raw = localStorage.getItem(EMAIL_OTP_STORAGE_KEY);
@@ -1382,7 +1384,7 @@ export function useLiveOrders(options?: {
       : undefined;
     const slug = targetRestro?.username || restaurantId;
     if (slug) {
-      return `${baseOrigin}/${encodeURIComponent(slug)}/login`;
+      return `${baseOrigin}/restaurant/${encodeURIComponent(slug)}/login`;
     }
     const url = new URL(baseOrigin);
     url.searchParams.set('portal', 'restro-admin');

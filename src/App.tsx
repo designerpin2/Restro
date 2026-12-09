@@ -10,7 +10,15 @@ import {
   X,
   LogOut,
 } from 'lucide-react';
-import { RESERVED_USERNAMES } from './firebase';
+import {
+  buildAppUrl,
+  getRestaurantRouteSlug,
+  parseLocationRoute,
+  type AppTab,
+  type KitchenSubTab,
+  type RestroAdminSubTab,
+  type SuperAdminSubTab,
+} from './utils/routes';
 import { useLiveOrders } from './hooks/useLiveOrders';
 import { CustomerMenuView } from './components/CustomerMenuView';
 import { MenuItemModal } from './components/MenuItemModal';
@@ -34,8 +42,6 @@ import type {
   VenueSettings,
 } from './types/order';
 
-type AppTab = 'menu' | 'track' | 'kitchen' | 'restro_admin' | 'super_admin';
-
 interface RestroLoginRouteState {
   isRestroLogin: boolean;
   slug: string | null;
@@ -44,123 +50,41 @@ interface RestroLoginRouteState {
 const STORAGE_ORDERS_KEY = 'kasa_my_order_ids';
 const STORAGE_CUSTOMER_KEY = 'kasa_customer_contact';
 
-function detectSuperAdminLoginRoute(): boolean {
+function hasEmailAuthQueryParams(): boolean {
   if (typeof window === 'undefined') return false;
-  const pathname = window.location.pathname.replace(/\/+$/, '');
   const params = new URLSearchParams(window.location.search);
-  return pathname === '/super-admin-login' || params.get('portal') === 'super-admin';
-}
-
-function detectRestroLoginRoute(): RestroLoginRouteState {
-  if (typeof window === 'undefined') return { isRestroLogin: false, slug: null };
-  const pathname = window.location.pathname.replace(/\/+$/, '');
-  const params = new URLSearchParams(window.location.search);
-
-  // Primary clean route: /<restaurant-username>/login
-  const usernameLoginMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
-  if (usernameLoginMatch) {
-    const slug = usernameLoginMatch[1].toLowerCase();
-    if (slug !== 'super-admin-login') {
-      return { isRestroLogin: true, slug };
-    }
-  }
-
-  // Legacy route: /r/<restaurant-id>/login
-  const legacyLoginMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)\/login$/i);
-  if (legacyLoginMatch) {
-    return { isRestroLogin: true, slug: legacyLoginMatch[1].toLowerCase() };
-  }
-
-  // Legacy fallback: /restro-login or ?portal=restro-admin
-  if (pathname === '/restro-login' || params.get('portal') === 'restro-admin') {
-    const restroParam = params.get('restaurant')?.toLowerCase() || null;
-    return { isRestroLogin: true, slug: restroParam };
-  }
-
-  return { isRestroLogin: false, slug: null };
-}
-
-function detectRootHomeRoute(): boolean {
-  if (typeof window === 'undefined') return false;
-  const pathname = window.location.pathname.replace(/\/+$/, '');
-  const params = new URLSearchParams(window.location.search);
-  const isRootPath = pathname === '' || pathname === '/';
-  const hasAppParams =
-    params.has('restaurant') ||
-    params.has('table') ||
-    params.has('mode') ||
-    params.has('view') ||
-    params.has('portal');
-  return isRootPath && !hasAppParams;
-}
-
-function readInitialQueryParams(): {
-  tab: AppTab;
-  restaurantId: string | null;
-  restaurantSlug: string | null;
-  fulfillment: FulfillmentType;
-  table: string;
-} {
-  if (typeof window === 'undefined') {
-    return {
-      tab: 'menu',
-      restaurantId: null,
-      restaurantSlug: null,
-      fulfillment: 'dine_in',
-      table: '3',
-    };
-  }
-  const pathname = window.location.pathname.replace(/\/+$/, '');
-  const params = new URLSearchParams(window.location.search);
-  const view = params.get('view');
-  const table = params.get('table');
-  const mode = params.get('mode');
-  const legacyPathMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)(?:\/login)?$/i);
-  const usernameLoginMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})\/login$/i);
-  const rootUsernameMatch = pathname.match(/^\/([a-zA-Z0-9][a-zA-Z0-9_-]{1,39})$/);
-  const candidateSlug = (usernameLoginMatch?.[1] || rootUsernameMatch?.[1] || '').toLowerCase() || null;
-  const restaurantSlug =
-    candidateSlug && !RESERVED_USERNAMES.has(candidateSlug) ? candidateSlug : null;
-  const restaurantId =
-    params.get('restaurant') || (legacyPathMatch ? legacyPathMatch[1] : null);
-
-  // Public visitors can open menu, track, or kitchen directly; admin views require authentication
-  const tab: AppTab = view === 'kitchen' || view === 'track' ? view : 'menu';
-
-  if (mode === 'street') {
-    return { tab, restaurantId, restaurantSlug, fulfillment: 'street_queue', table: '' };
-  }
-  if (mode === 'takeaway') {
-    return { tab, restaurantId, restaurantSlug, fulfillment: 'takeaway', table: '' };
-  }
-  if (table) {
-    return {
-      tab,
-      restaurantId,
-      restaurantSlug,
-      fulfillment: 'dine_in',
-      table: table.slice(0, 12),
-    };
-  }
-  return { tab, restaurantId, restaurantSlug, fulfillment: 'dine_in', table: '3' };
+  return params.has('oobCode') || params.has('apiKey') || params.has('emailOtp');
 }
 
 export default function App() {
-  const initialParams = useRef(readInitialQueryParams()).current;
+  const initialRoute = useRef(parseLocationRoute()).current;
 
-  const [isSuperAdminRoute, setIsSuperAdminRoute] = useState<boolean>(detectSuperAdminLoginRoute);
-  const [restroLoginRoute, setRestroLoginRoute] = useState<RestroLoginRouteState>(
-    detectRestroLoginRoute
+  const [isSuperAdminRoute, setIsSuperAdminRoute] = useState<boolean>(
+    initialRoute.isSuperAdminLogin
   );
-  const [showHomePage, setShowHomePage] = useState<boolean>(detectRootHomeRoute);
-  const [activeTab, setActiveTab] = useState<AppTab>(initialParams.tab);
+  const [restroLoginRoute, setRestroLoginRoute] = useState<RestroLoginRouteState>({
+    isRestroLogin: initialRoute.isRestroLogin,
+    slug: initialRoute.restroLoginSlug,
+  });
+  const [showHomePage, setShowHomePage] = useState<boolean>(initialRoute.isHomePage);
+  const [activeTab, setActiveTab] = useState<AppTab>(initialRoute.tab);
+  const [kitchenSubTab, setKitchenSubTab] = useState<KitchenSubTab>(initialRoute.kitchenSubTab);
+  const [restroAdminSubTab, setRestroAdminSubTab] = useState<RestroAdminSubTab>(
+    initialRoute.restroAdminSubTab
+  );
+  const [superAdminSubTab, setSuperAdminSubTab] = useState<SuperAdminSubTab>(
+    initialRoute.superAdminSubTab
+  );
   const [activeRestaurantId, setActiveRestaurantId] = useState<string>(
-    initialParams.restaurantId ?? 'swad-41'
+    initialRoute.restaurantId ?? 'swad-41'
+  );
+  const [pendingRouteSlug, setPendingRouteSlug] = useState<string | null>(
+    initialRoute.restaurantSlug
   );
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>(
-    initialParams.fulfillment
+    initialRoute.fulfillment
   );
-  const [tableNumber, setTableNumber] = useState<string>(initialParams.table);
+  const [tableNumber, setTableNumber] = useState<string>(initialRoute.table);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
@@ -211,12 +135,41 @@ export default function App() {
   kitchenSoundRef.current = kitchenSoundEnabled;
   const myOrderIdsRef = useRef(myOrderIds);
   myOrderIdsRef.current = myOrderIds;
+  const restaurantsRef = useRef<{ id: string; username?: string }[]>([]);
 
   useEffect(() => {
     const onPopState = () => {
-      setIsSuperAdminRoute(detectSuperAdminLoginRoute());
-      setRestroLoginRoute(detectRestroLoginRoute());
-      setShowHomePage(detectRootHomeRoute());
+      const parsed = parseLocationRoute();
+      setIsSuperAdminRoute(parsed.isSuperAdminLogin);
+      setRestroLoginRoute({
+        isRestroLogin: parsed.isRestroLogin,
+        slug: parsed.restroLoginSlug,
+      });
+      setShowHomePage(parsed.isHomePage);
+      setActiveTab(parsed.tab);
+      setKitchenSubTab(parsed.kitchenSubTab);
+      setRestroAdminSubTab(parsed.restroAdminSubTab);
+      setSuperAdminSubTab(parsed.superAdminSubTab);
+      setFulfillmentType(parsed.fulfillment);
+      setTableNumber(parsed.table);
+      if (parsed.restaurantId) {
+        setActiveRestaurantId(parsed.restaurantId);
+      }
+      if (parsed.restaurantSlug) {
+        const match = restaurantsRef.current.find(
+          (r) =>
+            r.username?.toLowerCase() === parsed.restaurantSlug?.toLowerCase() ||
+            r.id.toLowerCase() === parsed.restaurantSlug?.toLowerCase()
+        );
+        if (match) {
+          setActiveRestaurantId(match.id);
+          setPendingRouteSlug(null);
+        } else {
+          setPendingRouteSlug(parsed.restaurantSlug);
+        }
+      } else {
+        setPendingRouteSlug(null);
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -246,6 +199,7 @@ export default function App() {
     restaurants,
     orders,
     authSession,
+    authStatusLoaded,
     adminEmailGrants,
     pendingEmailLinkInfo,
     serverClockOffsetMs,
@@ -282,21 +236,21 @@ export default function App() {
     onOrderPinged: handleOrderPingedEvent,
   });
 
-  // Resolve clean root URL username (e.g. domain.com/swad41nangloi) to matching restaurant
-  const resolvedSlugRef = useRef(false);
+  restaurantsRef.current = restaurants;
+
+  // Resolve URL username/slug (e.g. /restaurant/swad41nangloi/menu) to matching restaurant
   useEffect(() => {
-    const slug = initialParams.restaurantSlug;
-    if (!slug || resolvedSlugRef.current || restaurants.length === 0) return;
+    if (!pendingRouteSlug || restaurants.length === 0) return;
     const match = restaurants.find(
       (r) =>
-        r.username?.toLowerCase() === slug.toLowerCase() ||
-        r.id.toLowerCase() === slug.toLowerCase()
+        r.username?.toLowerCase() === pendingRouteSlug.toLowerCase() ||
+        r.id.toLowerCase() === pendingRouteSlug.toLowerCase()
     );
     if (match) {
-      resolvedSlugRef.current = true;
       setActiveRestaurantId(match.id);
+      setPendingRouteSlug(null);
     }
-  }, [initialParams.restaurantSlug, restaurants]);
+  }, [pendingRouteSlug, restaurants]);
 
   const isRestroAdmin = authSession?.role === 'restro_admin';
   const isSuperAdmin = authSession?.role === 'super_admin';
@@ -366,44 +320,189 @@ export default function App() {
     }
   }, [pendingEmailLinkInfo, authSession, restaurants]);
 
-  // If an already-authenticated admin visits /<username>/login, route them cleanly to their dashboard
+  // Helper to push a canonical browser URL whenever the user navigates between pages or tabs
+  const pushCanonicalUrl = useCallback(
+    (overrides?: {
+      isHomePage?: boolean;
+      isSuperAdminLogin?: boolean;
+      isRestroLogin?: boolean;
+      restaurantSlug?: string;
+      tab?: AppTab;
+      kitchenSubTab?: KitchenSubTab;
+      restroAdminSubTab?: RestroAdminSubTab;
+      superAdminSubTab?: SuperAdminSubTab;
+      canManageKitchen?: boolean;
+      preserveSearch?: string;
+      replace?: boolean;
+    }) => {
+      if (typeof window === 'undefined' || hasEmailAuthQueryParams()) return;
+      const nextUrl = buildAppUrl({
+        isHomePage: overrides?.isHomePage ?? showHomePage,
+        isSuperAdminLogin: overrides?.isSuperAdminLogin ?? isSuperAdminRoute,
+        isRestroLogin: overrides?.isRestroLogin ?? restroLoginRoute.isRestroLogin,
+        restaurantSlug: overrides?.restaurantSlug ?? getRestaurantRouteSlug(activeRestaurant),
+        tab: overrides?.tab ?? activeTab,
+        kitchenSubTab: overrides?.kitchenSubTab ?? kitchenSubTab,
+        restroAdminSubTab: overrides?.restroAdminSubTab ?? restroAdminSubTab,
+        superAdminSubTab: overrides?.superAdminSubTab ?? superAdminSubTab,
+        canManageKitchen: overrides?.canManageKitchen ?? canManageActiveKitchen,
+        preserveSearch: overrides?.preserveSearch,
+      });
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (nextUrl === currentUrl) return;
+      try {
+        if (overrides?.replace) {
+          window.history.replaceState({}, '', nextUrl);
+        } else {
+          window.history.pushState({}, '', nextUrl);
+        }
+      } catch {
+        // Ignore history errors
+      }
+    },
+    [
+      showHomePage,
+      isSuperAdminRoute,
+      restroLoginRoute.isRestroLogin,
+      activeRestaurant,
+      activeTab,
+      kitchenSubTab,
+      restroAdminSubTab,
+      superAdminSubTab,
+      canManageActiveKitchen,
+    ]
+  );
+
+  // If an already-authenticated admin visits /restaurant/<username>/login, route restaurant users
+  // directly to their Menu homepage (/restaurant/<username>/menu) and Super Admin to /super-admin/outlets
   useEffect(() => {
     if (authSession && restroLoginRoute.isRestroLogin) {
       const targetId =
         authSession.restaurantId || restroLoginMatch?.restaurant.id || activeRestaurantId;
-      const target = restaurants.find((r) => r.id === targetId);
-      setActiveRestaurantId(targetId);
+      const target = restaurants.find((r) => r.id === targetId) ?? activeRestaurant;
+      const targetTab: AppTab = authSession.role === 'super_admin' ? 'super_admin' : 'menu';
+      setActiveRestaurantId(target.id);
+      setPendingRouteSlug(null);
       setRestroLoginRoute({ isRestroLogin: false, slug: null });
       setShowHomePage(false);
-      try {
-        const nextPath = target?.username ? `/${target.username}` : '/';
-        window.history.replaceState({}, '', nextPath);
-      } catch {
-        // Ignore history errors
-      }
-      setActiveTab(authSession.role === 'super_admin' ? 'super_admin' : 'restro_admin');
+      setActiveTab(targetTab);
+      pushCanonicalUrl({
+        isHomePage: false,
+        isSuperAdminLogin: false,
+        isRestroLogin: false,
+        restaurantSlug: getRestaurantRouteSlug(target),
+        tab: targetTab,
+        superAdminSubTab: 'restaurants',
+        replace: true,
+      });
     }
-  }, [authSession, restroLoginRoute.isRestroLogin, restroLoginMatch, activeRestaurantId, restaurants]);
+  }, [
+    authSession,
+    restroLoginRoute.isRestroLogin,
+    restroLoginMatch,
+    activeRestaurantId,
+    restaurants,
+    activeRestaurant,
+    pushCanonicalUrl,
+  ]);
 
-  // If a signed-in admin lands on root /, open their admin dashboard directly
+  // If a signed-in user lands on root /, Restaurant Users go straight to /restaurant/<username>/menu
+  // (Menu as homepage, NOT outlet details) and Super Admin goes to /super-admin/outlets
   useEffect(() => {
     if (authSession && showHomePage && !isSuperAdminRoute && !restroLoginRoute.isRestroLogin) {
+      const target =
+        authSession.role === 'restro_admin' && authSession.restaurantId
+          ? restaurants.find((r) => r.id === authSession.restaurantId) ?? activeRestaurant
+          : activeRestaurant;
+      const targetTab: AppTab = authSession.role === 'super_admin' ? 'super_admin' : 'menu';
       setShowHomePage(false);
-      setActiveTab(authSession.role === 'super_admin' ? 'super_admin' : 'restro_admin');
+      setActiveTab(targetTab);
+      pushCanonicalUrl({
+        isHomePage: false,
+        isSuperAdminLogin: false,
+        isRestroLogin: false,
+        restaurantSlug: getRestaurantRouteSlug(target),
+        tab: targetTab,
+        replace: true,
+      });
     }
-  }, [authSession, showHomePage, isSuperAdminRoute, restroLoginRoute.isRestroLogin]);
+  }, [
+    authSession,
+    showHomePage,
+    isSuperAdminRoute,
+    restroLoginRoute.isRestroLogin,
+    restaurants,
+    activeRestaurant,
+    pushCanonicalUrl,
+  ]);
 
-  // If user logs out while on a protected tab, return cleanly to Menu or Home
+  // Guard protected routes only after Firebase Auth has finished restoring session
   useEffect(() => {
-    if (!authSession && (activeTab === 'restro_admin' || activeTab === 'super_admin')) {
+    if (!authStatusLoaded) return;
+    if (!authSession && activeTab === 'restro_admin') {
+      const slug = getRestaurantRouteSlug(activeRestaurant);
+      setRestroLoginRoute({ isRestroLogin: true, slug });
       setActiveTab('menu');
-      if (detectRootHomeRoute()) {
-        setShowHomePage(true);
-      }
+      pushCanonicalUrl({
+        isHomePage: false,
+        isRestroLogin: true,
+        restaurantSlug: slug,
+        tab: 'menu',
+        replace: true,
+      });
+    } else if (!authSession && activeTab === 'super_admin') {
+      setIsSuperAdminRoute(true);
+      setActiveTab('menu');
+      pushCanonicalUrl({
+        isHomePage: false,
+        isSuperAdminLogin: true,
+        tab: 'menu',
+        replace: true,
+      });
     } else if (isRestroAdmin && activeTab === 'super_admin') {
-      setActiveTab('restro_admin');
+      setActiveTab('menu');
+      pushCanonicalUrl({
+        isHomePage: false,
+        restaurantSlug: getRestaurantRouteSlug(adminManagedRestaurant),
+        tab: 'menu',
+        replace: true,
+      });
     }
-  }, [authSession, isRestroAdmin, activeTab]);
+  }, [
+    authStatusLoaded,
+    authSession,
+    isRestroAdmin,
+    activeTab,
+    activeRestaurant,
+    adminManagedRestaurant,
+    pushCanonicalUrl,
+  ]);
+
+  // Canonicalize legacy/short URLs (e.g. /swad41nangloi -> /restaurant/swad41nangloi/menu)
+  useEffect(() => {
+    if (restaurants.length === 0 || pendingRouteSlug || hasEmailAuthQueryParams()) return;
+    if (!authStatusLoaded && (activeTab === 'restro_admin' || activeTab === 'super_admin' || activeTab === 'kitchen')) {
+      return;
+    }
+    const slug =
+      restroLoginRoute.isRestroLogin && restroLoginRoute.slug
+        ? restroLoginRoute.slug
+        : getRestaurantRouteSlug(activeRestaurant);
+    pushCanonicalUrl({
+      restaurantSlug: slug,
+      preserveSearch: window.location.search,
+      replace: true,
+    });
+  }, [
+    restaurants.length,
+    pendingRouteSlug,
+    authStatusLoaded,
+    activeTab,
+    restroLoginRoute.isRestroLogin,
+    restroLoginRoute.slug,
+    activeRestaurant,
+    pushCanonicalUrl,
+  ]);
 
   const activeVenueSettings: VenueSettings = useMemo(
     () => ({
@@ -438,10 +537,78 @@ export default function App() {
     }
   }, [customerName, customerPhone]);
 
+  const handleNavigateTab = useCallback(
+    (nextTab: AppTab, overrideRestaurantId?: string) => {
+      const targetRestro = overrideRestaurantId
+        ? restaurants.find((r) => r.id === overrideRestaurantId) ?? activeRestaurant
+        : activeRestaurant;
+      if (overrideRestaurantId && overrideRestaurantId !== activeRestaurantId) {
+        setActiveRestaurantId(overrideRestaurantId);
+        setCart([]);
+      }
+      setShowHomePage(false);
+      setIsSuperAdminRoute(false);
+      setRestroLoginRoute({ isRestroLogin: false, slug: null });
+      setActiveTab(nextTab);
+      pushCanonicalUrl({
+        isHomePage: false,
+        isSuperAdminLogin: false,
+        isRestroLogin: false,
+        restaurantSlug: getRestaurantRouteSlug(targetRestro),
+        tab: nextTab,
+      });
+    },
+    [restaurants, activeRestaurant, activeRestaurantId, pushCanonicalUrl]
+  );
+
+  const handleKitchenSubTabChange = useCallback(
+    (nextSub: KitchenSubTab) => {
+      setKitchenSubTab(nextSub);
+      pushCanonicalUrl({
+        tab: 'kitchen',
+        kitchenSubTab: nextSub,
+        restaurantSlug: getRestaurantRouteSlug(
+          isRestroAdmin ? adminManagedRestaurant : activeRestaurant
+        ),
+        canManageKitchen: canManageActiveKitchen,
+      });
+    },
+    [isRestroAdmin, adminManagedRestaurant, activeRestaurant, canManageActiveKitchen, pushCanonicalUrl]
+  );
+
+  const handleRestroAdminSubTabChange = useCallback(
+    (nextSub: RestroAdminSubTab) => {
+      setRestroAdminSubTab(nextSub);
+      pushCanonicalUrl({
+        tab: 'restro_admin',
+        restroAdminSubTab: nextSub,
+        restaurantSlug: getRestaurantRouteSlug(adminManagedRestaurant),
+      });
+    },
+    [adminManagedRestaurant, pushCanonicalUrl]
+  );
+
+  const handleSuperAdminSubTabChange = useCallback(
+    (nextSub: SuperAdminSubTab) => {
+      setSuperAdminSubTab(nextSub);
+      pushCanonicalUrl({
+        tab: 'super_admin',
+        superAdminSubTab: nextSub,
+      });
+    },
+    [pushCanonicalUrl]
+  );
+
   const handleSelectRestaurant = (nextId: string) => {
     if (nextId !== activeRestaurantId) {
+      const nextRestro = restaurants.find((r) => r.id === nextId);
       setActiveRestaurantId(nextId);
       setCart([]);
+      if (nextRestro && !showHomePage) {
+        pushCanonicalUrl({
+          restaurantSlug: getRestaurantRouteSlug(nextRestro),
+        });
+      }
     }
   };
 
@@ -549,7 +716,7 @@ export default function App() {
     setIsCheckoutOpen(false);
     setMyOrderIds((prev) => [created.id, ...prev.filter((id) => id !== created.id)]);
     setSelectedTrackedOrderId(created.id);
-    setActiveTab('track');
+    handleNavigateTab('track');
     return created;
   };
 
@@ -575,15 +742,20 @@ export default function App() {
   const handleReorder = (order: Order) => {
     const targetRestro = restaurants.find((r) => r.id === order.restaurantId) ?? activeRestaurant;
     if (targetRestro.acceptingOrders === false) return;
-    if (order.restaurantId !== activeRestaurantId) {
-      setActiveRestaurantId(order.restaurantId);
-    }
     const clonedItems: CartItem[] = order.items.map((item, idx) => ({
       ...item,
       cartItemId: `${item.menuItemId}-reorder-${Date.now().toString(36)}-${idx}`,
     }));
+    if (order.restaurantId !== activeRestaurantId) {
+      setActiveRestaurantId(order.restaurantId);
+    }
     setCart(clonedItems);
     setActiveTab('menu');
+    pushCanonicalUrl({
+      isHomePage: false,
+      restaurantSlug: getRestaurantRouteSlug(targetRestro),
+      tab: 'menu',
+    });
     setIsCheckoutOpen(true);
   };
 
@@ -592,12 +764,31 @@ export default function App() {
     nextFulfillment: FulfillmentType,
     nextTable?: string
   ) => {
-    handleSelectRestaurant(restaurantId);
+    const target = restaurants.find((r) => r.id === restaurantId) ?? activeRestaurant;
+    if (restaurantId !== activeRestaurantId) {
+      setActiveRestaurantId(restaurantId);
+      setCart([]);
+    }
     setFulfillmentType(nextFulfillment);
     if (nextTable) {
       setTableNumber(nextTable);
     }
+    setShowHomePage(false);
     setActiveTab('menu');
+    const search = new URLSearchParams();
+    if (nextFulfillment === 'street_queue') {
+      search.set('mode', 'street');
+    } else if (nextFulfillment === 'takeaway') {
+      search.set('mode', 'takeaway');
+    } else if (nextTable) {
+      search.set('table', nextTable);
+    }
+    pushCanonicalUrl({
+      isHomePage: false,
+      restaurantSlug: getRestaurantRouteSlug(target),
+      tab: 'menu',
+      preserveSearch: search.toString() ? `?${search.toString()}` : '',
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -607,7 +798,10 @@ export default function App() {
     nextTable?: string
   ) => {
     const target = restaurants.find((r) => r.id === restaurantId) ?? activeRestaurant;
-    handleSelectRestaurant(target.id);
+    if (target.id !== activeRestaurantId) {
+      setActiveRestaurantId(target.id);
+      setCart([]);
+    }
     if (nextFulfillment) {
       setFulfillmentType(nextFulfillment);
     }
@@ -616,76 +810,114 @@ export default function App() {
     }
     setShowHomePage(false);
     setActiveTab('menu');
-    try {
-      const basePath = target.username ? `/${target.username}` : `/?restaurant=${target.id}`;
-      const url = new URL(basePath, window.location.origin);
-      if (nextFulfillment === 'street_queue') {
-        url.searchParams.set('mode', 'street');
-      } else if (nextFulfillment === 'takeaway') {
-        url.searchParams.set('mode', 'takeaway');
-      } else if (nextTable) {
-        url.searchParams.set('table', nextTable);
-      }
-      window.history.pushState({}, '', `${url.pathname}${url.search}`);
-    } catch {
-      // Ignore history errors
+    const search = new URLSearchParams();
+    if (nextFulfillment === 'street_queue') {
+      search.set('mode', 'street');
+    } else if (nextFulfillment === 'takeaway') {
+      search.set('mode', 'takeaway');
+    } else if (nextTable) {
+      search.set('table', nextTable);
     }
+    pushCanonicalUrl({
+      isHomePage: false,
+      isSuperAdminLogin: false,
+      isRestroLogin: false,
+      restaurantSlug: getRestaurantRouteSlug(target),
+      tab: 'menu',
+      preserveSearch: search.toString() ? `?${search.toString()}` : '',
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleRestroLoginSuccess = (session: AuthSession) => {
     const targetId =
       session.restaurantId || restroLoginMatch?.restaurant.id || activeRestaurant.id;
-    const target = restaurants.find((r) => r.id === targetId);
-    setActiveRestaurantId(targetId);
+    const target = restaurants.find((r) => r.id === targetId) ?? activeRestaurant;
+    const nextTab: AppTab = session.role === 'super_admin' ? 'super_admin' : 'menu';
+    setActiveRestaurantId(target.id);
+    setPendingRouteSlug(null);
     setRestroLoginRoute({ isRestroLogin: false, slug: null });
     setShowHomePage(false);
-    try {
-      const nextPath = target?.username ? `/${target.username}` : '/';
-      window.history.replaceState({}, '', nextPath);
-    } catch {
-      // Ignore history errors
-    }
-    setActiveTab(session.role === 'super_admin' ? 'super_admin' : 'restro_admin');
+    setActiveTab(nextTab);
+    pushCanonicalUrl({
+      isHomePage: false,
+      isSuperAdminLogin: false,
+      isRestroLogin: false,
+      restaurantSlug: getRestaurantRouteSlug(target),
+      tab: nextTab,
+      superAdminSubTab: 'restaurants',
+      replace: true,
+    });
   };
 
   const handleExitRestroLoginRoute = () => {
-    const matched = restroLoginMatch && !restroLoginMatch.notFoundSlug
-      ? restroLoginMatch.restaurant
-      : null;
+    const matched =
+      restroLoginMatch && !restroLoginMatch.notFoundSlug ? restroLoginMatch.restaurant : null;
     if (matched) {
       setActiveRestaurantId(matched.id);
     }
     setRestroLoginRoute({ isRestroLogin: false, slug: null });
-    try {
-      const nextPath = matched?.username ? `/${matched.username}` : '/';
-      window.history.replaceState({}, '', nextPath);
-    } catch {
-      // Ignore history errors
-    }
-    setShowHomePage(!matched);
+    const goHome = !matched;
+    setShowHomePage(goHome);
     setActiveTab('menu');
+    pushCanonicalUrl({
+      isHomePage: goHome,
+      isRestroLogin: false,
+      restaurantSlug: matched ? getRestaurantRouteSlug(matched) : getRestaurantRouteSlug(activeRestaurant),
+      tab: 'menu',
+      replace: true,
+    });
   };
 
   const handleSuperAdminLoginSuccess = () => {
     setIsSuperAdminRoute(false);
     setShowHomePage(false);
-    window.history.replaceState({}, '', '/');
     setActiveTab('super_admin');
+    setSuperAdminSubTab('restaurants');
+    pushCanonicalUrl({
+      isHomePage: false,
+      isSuperAdminLogin: false,
+      isRestroLogin: false,
+      tab: 'super_admin',
+      superAdminSubTab: 'restaurants',
+      replace: true,
+    });
   };
 
   const handleExitSuperAdminRoute = () => {
     setIsSuperAdminRoute(false);
-    window.history.replaceState({}, '', '/');
     setShowHomePage(true);
     setActiveTab('menu');
+    pushCanonicalUrl({
+      isHomePage: true,
+      isSuperAdminLogin: false,
+      tab: 'menu',
+      replace: true,
+    });
   };
 
   const handleLogout = () => {
+    const wasSuper = activeTab === 'super_admin';
     logout();
     setActiveTab('menu');
-    if (detectRootHomeRoute()) {
+    if (wasSuper) {
       setShowHomePage(true);
+      pushCanonicalUrl({
+        isHomePage: true,
+        isSuperAdminLogin: false,
+        isRestroLogin: false,
+        tab: 'menu',
+        replace: true,
+      });
+    } else {
+      pushCanonicalUrl({
+        isHomePage: false,
+        isSuperAdminLogin: false,
+        isRestroLogin: false,
+        restaurantSlug: getRestaurantRouteSlug(activeRestaurant),
+        tab: 'menu',
+        replace: true,
+      });
     }
   };
 
@@ -788,7 +1020,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           <button
             type="button"
-            onClick={() => setActiveTab('menu')}
+            onClick={() => handleNavigateTab('menu')}
             className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate max-w-[58vw] sm:max-w-none cursor-pointer text-left"
           >
             {activeTab === 'super_admin' ? 'Swad Platform' : activeRestaurant.name}
@@ -804,7 +1036,7 @@ export default function App() {
                 <button
                   key={nav.id}
                   type="button"
-                  onClick={() => setActiveTab(nav.id)}
+                  onClick={() => handleNavigateTab(nav.id)}
                   className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                     isActive
                       ? isDarkHeader
@@ -871,7 +1103,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setSelectedTrackedOrderId(incomingPingBanner.orderId);
-                setActiveTab('track');
+                handleNavigateTab('track');
                 setIncomingPingBanner(null);
               }}
               className="flex items-center gap-2.5 text-left text-xs sm:text-sm font-medium cursor-pointer"
@@ -909,7 +1141,7 @@ export default function App() {
             onQuickAddItem={handleQuickAddItem}
             onQuickDecrementItem={handleQuickDecrementItem}
             onOpenCart={() => setIsCheckoutOpen(true)}
-            onOpenTracker={() => setActiveTab('track')}
+            onOpenTracker={() => handleNavigateTab('track')}
           />
         )}
 
@@ -923,7 +1155,7 @@ export default function App() {
             acceptingOrders={isAcceptingOrders}
             serverClockOffsetMs={serverClockOffsetMs}
             onSelectOrder={setSelectedTrackedOrderId}
-            onOrderMore={() => setActiveTab('menu')}
+            onOrderMore={() => handleNavigateTab('menu')}
             onLookupHistoryByPhone={lookupOrdersByPhone}
             onReorder={handleReorder}
             onCancelOrder={cancelOrder}
@@ -937,12 +1169,14 @@ export default function App() {
             activeRestaurant={isRestroAdmin ? adminManagedRestaurant : activeRestaurant}
             settings={activeVenueSettings}
             serverClockOffsetMs={serverClockOffsetMs}
+            activeSubTab={kitchenSubTab}
+            onSubTabChange={handleKitchenSubTabChange}
             soundEnabled={kitchenSoundEnabled}
             canManageActiveOutlet={canManageActiveKitchen}
             canSwitchOutlets={isSuperAdmin}
             onSelectRestaurant={handleSelectRestaurant}
             onToggleSound={() => setKitchenSoundEnabled((v) => !v)}
-            onOpenMenu={() => setActiveTab('menu')}
+            onOpenMenu={() => handleNavigateTab('menu')}
             onSelectItem={setCustomizingItem}
             onQuickAddItem={handleQuickAddItem}
             onOrderCombo={handleOrderCombo}
@@ -968,6 +1202,8 @@ export default function App() {
             adminEmailGrants={adminEmailGrants}
             currentUserEmail={authSession?.email}
             canSwitchOutlets={isSuperAdmin}
+            activeSubTab={restroAdminSubTab}
+            onSubTabChange={handleRestroAdminSubTabChange}
             onSelectRestaurant={handleSelectRestaurant}
             onUpdateRestaurant={updateRestaurant}
             onUploadDishImage={uploadDishImage}
@@ -992,6 +1228,8 @@ export default function App() {
             orders={orders}
             serverClockOffsetMs={serverClockOffsetMs}
             adminEmailGrants={adminEmailGrants}
+            activeSubTab={superAdminSubTab}
+            onSubTabChange={handleSuperAdminSubTabChange}
             onCreateRestaurant={createRestaurant}
             onUpdateRestaurant={updateRestaurant}
             onAddAdminEmailGrant={addAdminEmailGrant}
@@ -1002,16 +1240,13 @@ export default function App() {
             onUpdateOrderStatus={updateOrderStatus}
             onPingCustomer={pingCustomer}
             onOpenRestaurantMenu={(id) => {
-              handleSelectRestaurant(id);
-              setActiveTab('menu');
+              handleNavigateTab('menu', id);
             }}
             onOpenRestaurantKitchen={(id) => {
-              handleSelectRestaurant(id);
-              setActiveTab('kitchen');
+              handleNavigateTab('kitchen', id);
             }}
             onOpenRestaurantAdmin={(id) => {
-              handleSelectRestaurant(id);
-              setActiveTab('restro_admin');
+              handleNavigateTab('restro_admin', id);
             }}
           />
         )}
@@ -1049,7 +1284,7 @@ export default function App() {
       >
         <button
           type="button"
-          onClick={() => setActiveTab('menu')}
+          onClick={() => handleNavigateTab('menu')}
           className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
             activeTab === 'menu' ? (isDarkHeader ? 'text-[#86EFAC]' : 'text-[#166534]') : ''
           }`}
@@ -1060,7 +1295,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('track')}
+          onClick={() => handleNavigateTab('track')}
           className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors relative ${
             activeTab === 'track' ? (isDarkHeader ? 'text-[#86EFAC]' : 'text-[#166534]') : ''
           }`}
@@ -1073,7 +1308,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('kitchen')}
+          onClick={() => handleNavigateTab('kitchen')}
           className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
             activeTab === 'kitchen' ? (isDarkHeader ? 'text-[#86EFAC]' : 'text-[#166534]') : ''
           }`}
@@ -1085,7 +1320,7 @@ export default function App() {
         {isAdminAuthenticated && (
           <button
             type="button"
-            onClick={() => setActiveTab('restro_admin')}
+            onClick={() => handleNavigateTab('restro_admin')}
             className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
               activeTab === 'restro_admin'
                 ? isDarkHeader
@@ -1102,7 +1337,7 @@ export default function App() {
         {isSuperAdmin && (
           <button
             type="button"
-            onClick={() => setActiveTab('super_admin')}
+            onClick={() => handleNavigateTab('super_admin')}
             className={`min-h-[58px] py-1.5 flex flex-col items-center justify-center gap-1 transition-colors ${
               activeTab === 'super_admin'
                 ? isDarkHeader

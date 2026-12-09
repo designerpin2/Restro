@@ -45,7 +45,9 @@ export function isBootstrappedSuperAdmin(email?: string | null): boolean {
 
 export const RESERVED_USERNAMES = new Set([
   'super-admin-login',
+  'super-admin',
   'restro-login',
+  'restaurant',
   'admin',
   'login',
   'api',
@@ -93,25 +95,31 @@ export function getRestaurantPublicUrl(
   username?: string
 ): string {
   const safeUsername = sanitizeUsername(username);
+  const slug = safeUsername || restaurantId;
   const safeCustom = sanitizeHttpUrl(customUrl);
   if (safeCustom) {
-    if (safeUsername) {
-      try {
-        const parsed = new URL(safeCustom);
-        // If customUrl already ends with /<username> or has a custom path, keep it; otherwise append /<username>
-        if (parsed.pathname === '/' || parsed.pathname === '') {
-          return `${parsed.origin}/${encodeURIComponent(safeUsername)}`;
-        }
-      } catch {
-        // Fall through
+    try {
+      const parsed = new URL(safeCustom);
+      const cleanPath = parsed.pathname.replace(/\/+$/, '');
+      if (cleanPath === '' || cleanPath === '/') {
+        return `${parsed.origin}/restaurant/${encodeURIComponent(slug)}/menu`;
       }
+      if (/^\/restaurant\/[^/]+$/i.test(cleanPath)) {
+        return `${parsed.origin}${cleanPath}/menu`;
+      }
+      if (/^\/restaurant\/[^/]+\/menu$/i.test(cleanPath)) {
+        return `${parsed.origin}${cleanPath}`;
+      }
+      // Legacy customUrl ending with /<username> -> upgrade cleanly to /restaurant/<username>/menu
+      if (safeUsername && cleanPath.toLowerCase() === `/${safeUsername}`) {
+        return `${parsed.origin}/restaurant/${encodeURIComponent(safeUsername)}/menu`;
+      }
+      return safeCustom;
+    } catch {
+      return safeCustom;
     }
-    return safeCustom;
   }
-  if (safeUsername) {
-    return `${LIVE_APP_URL}/${encodeURIComponent(safeUsername)}`;
-  }
-  return `${LIVE_APP_URL}/?restaurant=${encodeURIComponent(restaurantId)}`;
+  return `${LIVE_APP_URL}/restaurant/${encodeURIComponent(slug)}/menu`;
 }
 
 export function getRestaurantLoginUrl(
@@ -121,18 +129,16 @@ export function getRestaurantLoginUrl(
 ): string {
   const safeUsername = sanitizeUsername(username);
   const slug = safeUsername || restaurantId;
-  const base = getRestaurantPublicUrl(customUrl, restaurantId, username);
-  try {
-    const parsed = new URL(base);
-    const cleanPath = parsed.pathname.replace(/\/+$/, '');
-    if (cleanPath && cleanPath !== '/') {
-      const basePath = cleanPath.endsWith('/login') ? cleanPath : `${cleanPath}/login`;
-      return `${parsed.origin}${basePath}`;
+  const safeCustom = sanitizeHttpUrl(customUrl);
+  if (safeCustom) {
+    try {
+      const parsed = new URL(safeCustom);
+      return `${parsed.origin}/restaurant/${encodeURIComponent(slug)}/login`;
+    } catch {
+      // Fall through
     }
-    return `${parsed.origin}/${encodeURIComponent(slug)}/login`;
-  } catch {
-    return `${LIVE_APP_URL}/${encodeURIComponent(slug)}/login`;
   }
+  return `${LIVE_APP_URL}/restaurant/${encodeURIComponent(slug)}/login`;
 }
 
 export enum OperationType {

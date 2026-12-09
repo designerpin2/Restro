@@ -47,7 +47,9 @@ import { MenuCategoriesManager } from './MenuCategoriesManager';
 import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { PublicKitchenShowcase } from './PublicKitchenShowcase';
 
-type KitchenSubView = 'tickets' | 'menu' | 'profile';
+import type { KitchenSubTab } from '../utils/routes';
+
+type KitchenSubView = KitchenSubTab;
 type KitchenColumn = 'placed' | 'preparing' | 'ready' | 'completed';
 
 interface KitchenDisplayViewProps {
@@ -56,6 +58,8 @@ interface KitchenDisplayViewProps {
   activeRestaurant: Restaurant;
   settings: VenueSettings;
   serverClockOffsetMs?: number;
+  activeSubTab?: KitchenSubTab;
+  onSubTabChange?: (tab: KitchenSubTab) => void;
   soundEnabled: boolean;
   canManageActiveOutlet: boolean;
   canSwitchOutlets: boolean;
@@ -180,6 +184,8 @@ export function KitchenDisplayView({
   activeRestaurant,
   settings,
   serverClockOffsetMs = 0,
+  activeSubTab,
+  onSubTabChange,
   soundEnabled,
   canManageActiveOutlet,
   canSwitchOutlets,
@@ -202,7 +208,12 @@ export function KitchenDisplayView({
   onDeleteCategory,
 }: KitchenDisplayViewProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [kitchenTab, setKitchenTab] = useState<KitchenSubView>('tickets');
+  const [internalKitchenTab, setInternalKitchenTab] = useState<KitchenSubView>('tickets');
+  const kitchenTab: KitchenSubView = activeSubTab ?? internalKitchenTab;
+  const setKitchenTab = (next: KitchenSubView) => {
+    setInternalKitchenTab(next);
+    onSubTabChange?.(next);
+  };
   const [previewPublicPage, setPreviewPublicPage] = useState(false);
   const [mobileColumn, setMobileColumn] = useState<KitchenColumn>('placed');
   const [showAllOutlets, setShowAllOutlets] = useState(false);
@@ -300,7 +311,7 @@ export function KitchenDisplayView({
 
   useEffect(() => {
     if (!canManageActiveOutlet && kitchenTab !== 'tickets') {
-      setKitchenTab('tickets');
+      setInternalKitchenTab('tickets');
     }
   }, [canManageActiveOutlet, kitchenTab]);
 
