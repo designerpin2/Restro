@@ -102,24 +102,25 @@ export function getRestaurantPublicUrl(
       const parsed = new URL(safeCustom);
       const cleanPath = parsed.pathname.replace(/\/+$/, '');
       if (cleanPath === '' || cleanPath === '/') {
-        return `${parsed.origin}/restaurant/${encodeURIComponent(slug)}/menu`;
+        return `${parsed.origin}/${encodeURIComponent(slug)}/menu`;
       }
-      if (/^\/restaurant\/[^/]+$/i.test(cleanPath)) {
-        return `${parsed.origin}${cleanPath}/menu`;
+      // Upgrade legacy /restaurant/<slug> or /restaurant/<slug>/menu to /<slug>/menu
+      const legacyRestroMatch = cleanPath.match(/^\/restaurant\/([^/]+)(?:\/menu)?$/i);
+      if (legacyRestroMatch) {
+        return `${parsed.origin}/${encodeURIComponent(slug)}/menu`;
       }
-      if (/^\/restaurant\/[^/]+\/menu$/i.test(cleanPath)) {
-        return `${parsed.origin}${cleanPath}`;
-      }
-      // Legacy customUrl ending with /<username> -> upgrade cleanly to /restaurant/<username>/menu
       if (safeUsername && cleanPath.toLowerCase() === `/${safeUsername}`) {
-        return `${parsed.origin}/restaurant/${encodeURIComponent(safeUsername)}/menu`;
+        return `${parsed.origin}/${encodeURIComponent(safeUsername)}/menu`;
+      }
+      if (safeUsername && cleanPath.toLowerCase() === `/${safeUsername}/menu`) {
+        return `${parsed.origin}/${encodeURIComponent(safeUsername)}/menu`;
       }
       return safeCustom;
     } catch {
       return safeCustom;
     }
   }
-  return `${LIVE_APP_URL}/restaurant/${encodeURIComponent(slug)}/menu`;
+  return `${LIVE_APP_URL}/${encodeURIComponent(slug)}/menu`;
 }
 
 export function getRestaurantLoginUrl(
@@ -133,12 +134,12 @@ export function getRestaurantLoginUrl(
   if (safeCustom) {
     try {
       const parsed = new URL(safeCustom);
-      return `${parsed.origin}/restaurant/${encodeURIComponent(slug)}/login`;
+      return `${parsed.origin}/${encodeURIComponent(slug)}/login`;
     } catch {
       // Fall through
     }
   }
-  return `${LIVE_APP_URL}/restaurant/${encodeURIComponent(slug)}/login`;
+  return `${LIVE_APP_URL}/${encodeURIComponent(slug)}/login`;
 }
 
 export enum OperationType {

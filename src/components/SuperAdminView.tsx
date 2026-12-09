@@ -21,6 +21,11 @@ import {
   Save,
   X,
   AtSign,
+  Search,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  PanelLeft,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_SUPER_ADMIN_EMAILS,
@@ -32,11 +37,13 @@ import {
 } from '../firebase';
 import { formatMoney } from '../utils/format';
 import { getKitchenAcceptLockSeconds } from '../utils/orderTiming';
+import { getRestaurantRouteSlug, type SuperAdminSubTab } from '../utils/routes';
 import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
 import { MenuPamphletScanner } from './MenuPamphletScanner';
 import { SalesReportPanel } from './SalesReportPanel';
+import { SuperAdminRestaurantDrawer } from './SuperAdminRestaurantDrawer';
 import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
 import {
   ORDER_CANCEL_WINDOW_SECONDS,
@@ -49,8 +56,6 @@ import {
   type StaffTitle,
   type VenueMode,
 } from '../types/order';
-
-import type { SuperAdminSubTab } from '../utils/routes';
 
 type SuperSubTab = SuperAdminSubTab;
 
@@ -80,6 +85,7 @@ interface SuperAdminViewProps {
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
   onPingCustomer: (orderId: string) => Promise<unknown>;
   onOpenRestaurantMenu: (restaurantId: string) => void;
+  onOpenRestaurantTrack?: (restaurantId: string) => void;
   onOpenRestaurantKitchen: (restaurantId: string) => void;
   onOpenRestaurantAdmin: (restaurantId: string) => void;
 }
@@ -101,6 +107,7 @@ export function SuperAdminView({
   onUpdateOrderStatus,
   onPingCustomer,
   onOpenRestaurantMenu,
+  onOpenRestaurantTrack,
   onOpenRestaurantKitchen,
   onOpenRestaurantAdmin,
 }: SuperAdminViewProps) {
@@ -109,7 +116,15 @@ export function SuperAdminView({
   const setSubTab = (next: SuperSubTab) => {
     setInternalSubTab(next);
     onSubTabChange?.(next);
+    setMobileSidebarOpen(false);
   };
+
+  // Sidebar, Table filter & 80% Restaurant Detail Overlay state
+  const [detailRestroId, setDetailRestroId] = useState<string | null>(null);
+  const [tableSearch, setTableSearch] = useState('');
+  const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [expandedSidebarRestroId, setExpandedSidebarRestroId] = useState<string | null>(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Add / Edit Restaurant state
   const [showAddRestro, setShowAddRestro] = useState(false);
@@ -446,120 +461,394 @@ export function SuperAdminView({
   const selectedTargetRestaurant =
     restaurants.find((r) => r.id === targetRestroId) ?? restaurants[0];
 
-  return (
-    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6 pb-28 lg:pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E5E5E0]">
-        <div>
-          <p className="text-xs font-medium text-[#575752]">
-            Super Admin · Multi-Restaurant Operations &amp; Live Kitchen Monitor
-          </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
-            Platform Command Center
-          </h1>
-        </div>
+  const selectedDetailRestaurant = useMemo(
+    () => (detailRestroId ? restaurants.find((r) => r.id === detailRestroId) ?? null : null),
+    [detailRestroId, restaurants]
+  );
 
+  const filteredRestaurants = useMemo(() => {
+    const query = tableSearch.trim().toLowerCase();
+    return restaurants.filter((restro) => {
+      if (tableStatusFilter === 'active' && restro.isActive === false) return false;
+      if (tableStatusFilter === 'paused' && restro.isActive !== false) return false;
+      if (!query) return true;
+      const slug = getRestaurantRouteSlug(restro).toLowerCase();
+      return (
+        restro.name.toLowerCase().includes(query) ||
+        slug.includes(query) ||
+        (restro.address ?? '').toLowerCase().includes(query) ||
+        (restro.adminEmail ?? '').toLowerCase().includes(query) ||
+        (restro.restaurantEmail ?? '').toLowerCase().includes(query)
+      );
+    });
+  }, [restaurants, tableSearch, tableStatusFilter]);
+
+  const navItems: ReadonlyArray<{
+    id: SuperSubTab;
+    label: string;
+    pathHint: string;
+    count?: number;
+    icon: typeof Building2;
+  }> = [
+    {
+      id: 'restaurants',
+      label: 'All Restaurants',
+      pathHint: '/super-admin/outlets',
+      count: restaurants.length,
+      icon: Building2,
+    },
+    {
+      id: 'access',
+      label: 'Admin Emails & URLs',
+      pathHint: '/super-admin/access',
+      count: adminEmailGrants.length + BOOTSTRAPPED_SUPER_ADMIN_EMAILS.length,
+      icon: Mail,
+    },
+    {
+      id: 'reports',
+      label: 'Sales Reports',
+      pathHint: '/super-admin/sales-report',
+      icon: BarChart3,
+    },
+    {
+      id: 'live_ops',
+      label: 'Live Orders & Kitchen',
+      pathHint: '/super-admin/live-ops',
+      count: metrics.activeKitchenCount,
+      icon: Activity,
+    },
+    {
+      id: 'dish_publisher',
+      label: 'Add Dishes to Outlet',
+      pathHint: '/super-admin/dish-publisher',
+      icon: UtensilsCrossed,
+    },
+  ];
+
+  const activeNavItem = navItems.find((item) => item.id === subTab) ?? navItems[0];
+
+  const handleTriggerAddRestaurant = () => {
+    setSubTab('restaurants');
+    setDetailRestroId(null);
+    if (showAddRestro && !editingRestroId) {
+      setShowAddRestro(false);
+    } else {
+      resetRestaurantForm();
+      setShowAddRestro(true);
+    }
+  };
+
+  return (
+    <div className="min-h-[calc(100dvh-4rem)] flex flex-col lg:flex-row bg-[#FAF9F7]">
+      {/* Mobile Sidebar Toggle Bar */}
+      <div className="lg:hidden bg-white border-b border-[#E5E5E0] px-4 py-3 flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={() => {
-            setSubTab('restaurants');
-            if (showAddRestro && !editingRestroId) {
-              setShowAddRestro(false);
-            } else {
-              resetRestaurantForm();
-              setShowAddRestro(true);
-            }
-          }}
-          className="min-h-[44px] w-full sm:w-auto px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+          onClick={() => setMobileSidebarOpen((v) => !v)}
+          className="min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] inline-flex items-center gap-2 cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
+          <PanelLeft className="w-4 h-4 text-[#166534]" />
+          {mobileSidebarOpen ? 'Hide Super Admin Menu' : `Menu · ${activeNavItem.label}`}
+        </button>
+        <button
+          type="button"
+          onClick={handleTriggerAddRestaurant}
+          className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
           Add Restaurant
         </button>
       </div>
 
-      {/* Platform KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#6B6B65]">Restaurants Onboarded</p>
-          <p className="mt-1.5 font-mono tabular-nums text-lg sm:text-3xl font-semibold text-[#141413]">
-            {restaurants.length}
-          </p>
-          <p className="mt-1 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums">
-            {metrics.totalDishes} total dishes live
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#6B6B65]">Platform Sales Today</p>
-          <p className="mt-1.5 font-mono tabular-nums text-lg sm:text-3xl font-semibold text-[#141413] truncate">
-            {formatMoney(metrics.totalRevenue, '₹')}
-          </p>
-          <p className="mt-1 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums">
-            {orders.length} total orders
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#6B6B65]">Combined Net Profit</p>
-          <p
-            className={`mt-1.5 font-mono tabular-nums text-lg sm:text-3xl font-semibold truncate ${
-              metrics.netProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
-            }`}
-          >
-            {formatMoney(metrics.netProfit, '₹')}
-          </p>
-          <p className="mt-1 text-[11px] sm:text-xs text-[#575752]">After food COGS &amp; ops</p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-3.5 sm:p-5">
-          <p className="text-[11px] sm:text-xs text-[#6B6B65]">Live Kitchen Load</p>
-          <p className="mt-1.5 font-mono tabular-nums text-lg sm:text-3xl font-semibold text-[#B45309]">
-            {metrics.activeKitchenCount}
-          </p>
-          <p className="mt-1 text-[11px] sm:text-xs text-[#575752] font-mono tabular-nums truncate">
-            {metrics.preparingCount} prep · {metrics.readyCount} ready
-          </p>
-        </div>
-      </div>
-
-      {/* Super Admin Sub-Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-xl bg-[#ECECE7] w-full sm:w-fit max-w-full">
-        {(
-          [
-            { id: 'restaurants', label: `All Restaurants (${restaurants.length})`, icon: Building2 },
-            { id: 'access', label: `Admin Emails & URLs (${adminEmailGrants.length + 1})`, icon: Mail },
-            { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
-            {
-              id: 'live_ops',
-              label: `Live Orders & Kitchen (${metrics.activeKitchenCount})`,
-              icon: Activity,
-            },
-            { id: 'dish_publisher', label: 'Add Dishes to Any Outlet', icon: UtensilsCrossed },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = subTab === tab.id;
-          return (
+      {/* Left-Hand Side Menu Bar (Super Admin URLs + Direct Outlet URLs) */}
+      <aside
+        aria-label="Super Admin navigation"
+        className={`${
+          mobileSidebarOpen ? 'block' : 'hidden'
+        } lg:block lg:w-[272px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-[#E5E5E0] lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:overflow-y-auto`}
+      >
+        <div className="p-4 space-y-5">
+          {/* Sidebar Brand & Primary Action */}
+          <div className="space-y-3 pb-4 border-b border-[#ECECE7]">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                Super Admin Console
+              </p>
+              <p className="mt-0.5 text-xs text-[#575752] font-mono">/super-admin</p>
+            </div>
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setSubTab(tab.id)}
-              className={`min-h-[40px] px-3.5 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'
+              onClick={handleTriggerAddRestaurant}
+              className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add New Restaurant
+            </button>
+          </div>
+
+          {/* Super Admin Sections */}
+          <nav className="space-y-1">
+            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+              Platform Sections
+            </p>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = subTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSubTab(item.id)}
+                  className={`w-full min-h-[42px] px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#166534]/10 text-[#166534] font-semibold'
+                      : 'text-[#3F3F3B] hover:bg-[#FAF9F7] hover:text-[#141413] font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${active ? 'text-[#166534]' : 'text-[#6B6B65]'}`}
+                    />
+                    <span className="truncate text-xs">{item.label}</span>
+                  </span>
+                  {typeof item.count === 'number' && (
+                    <span
+                      className={`font-mono tabular-nums text-[11px] shrink-0 ${
+                        active ? 'text-[#166534]' : 'text-[#6B6B65]'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Direct Outlet URL Directory */}
+          <div className="pt-4 border-t border-[#ECECE7] space-y-1.5">
+            <div className="px-2.5 pb-1 flex items-center justify-between">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                Outlet Direct URLs
+              </p>
+              <span className="font-mono tabular-nums text-[10px] text-[#6B6B65]">
+                {restaurants.length}
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              {restaurants.map((restro) => {
+                const slug = getRestaurantRouteSlug(restro);
+                const isExpanded = expandedSidebarRestroId === restro.id;
+                const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id, restro.username);
+                const copyKey = `side-login-${restro.id}`;
+
+                return (
+                  <div
+                    key={restro.id}
+                    className="rounded-xl border border-transparent hover:border-[#ECECE7] transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedSidebarRestroId((prev) => (prev === restro.id ? null : restro.id))
+                      }
+                      className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between gap-2 hover:bg-[#FAF9F7] cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-[#141413] truncate">{restro.name}</p>
+                        <p className="font-mono text-[10px] text-[#6B6B65] truncate">/{slug}</p>
+                      </div>
+                      {isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
+                      )}
+                    </button>
+
+                    {isExpanded && (
+                      <div className="px-2.5 pb-2.5 pt-1 space-y-1 border-t border-[#F0F0EC]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailRestroId(restro.id);
+                            setMobileSidebarOpen(false);
+                          }}
+                          className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#166534] hover:bg-[#166534]/10 flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Eye className="w-3.5 h-3.5" />
+                            View Outlet Details
+                          </span>
+                          <span className="font-mono text-[10px]">80%</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenRestaurantMenu(restro.id)}
+                          className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#3F3F3B] hover:bg-[#FAF9F7] hover:text-[#141413] flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Store className="w-3.5 h-3.5 text-[#6B6B65]" />
+                            Customer Menu
+                          </span>
+                          <span className="font-mono text-[10px] text-[#6B6B65]">/menu</span>
+                        </button>
+                        {onOpenRestaurantTrack && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRestaurantTrack(restro.id)}
+                            className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#3F3F3B] hover:bg-[#FAF9F7] hover:text-[#141413] flex items-center justify-between cursor-pointer"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5 text-[#6B6B65]" />
+                              Order Tracking
+                            </span>
+                            <span className="font-mono text-[10px] text-[#6B6B65]">/track</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenRestaurantKitchen(restro.id)}
+                          className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#3F3F3B] hover:bg-[#FAF9F7] hover:text-[#141413] flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <ChefHat className="w-3.5 h-3.5 text-[#6B6B65]" />
+                            Kitchen Screen
+                          </span>
+                          <span className="font-mono text-[10px] text-[#6B6B65]">/kitchen</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenRestaurantAdmin(restro.id)}
+                          className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#3F3F3B] hover:bg-[#FAF9F7] hover:text-[#141413] flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <BarChart3 className="w-3.5 h-3.5 text-[#6B6B65]" />
+                            P&amp;L &amp; Menu Admin
+                          </span>
+                          <span className="font-mono text-[10px] text-[#6B6B65]">/admin</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(copyKey, loginUrl)}
+                          className="w-full min-h-[32px] px-2 rounded-lg text-[11px] font-medium text-[#575752] hover:bg-[#FAF9F7] hover:text-[#166534] flex items-center justify-between cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {copiedKey === copyKey ? (
+                              <Check className="w-3.5 h-3.5 text-[#166534]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 text-[#6B6B65]" />
+                            )}
+                            {copiedKey === copyKey ? 'Copied Login URL' : 'Copy Admin Login'}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#6B6B65]">/login</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Super Admin Login URL Quick Copy */}
+          <div className="pt-4 border-t border-[#ECECE7]">
+            <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+              Super Admin Login URL
+            </p>
+            <button
+              type="button"
+              onClick={() => handleCopyText('sidebar-super-login', `${LIVE_APP_URL}/super-admin-login`)}
+              className="mt-1.5 w-full min-h-[36px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-[11px] font-mono text-[#141413] flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <span className="truncate">/super-admin-login</span>
+              {copiedKey === 'sidebar-super-login' ? (
+                <Check className="w-3.5 h-3.5 text-[#166534] shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
+              )}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Fluid Content Workspace */}
+      <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6 pb-28 lg:pb-12">
+        {/* Contextual Breadcrumb Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E5E5E0]">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#575752]">
+              Super Admin <span aria-hidden="true">/</span>{' '}
+              <span className="text-[#141413]">{activeNavItem.label}</span>{' '}
+              <span className="font-mono text-[11px] text-[#6B6B65] ml-1">
+                ({activeNavItem.pathHint})
+              </span>
+            </p>
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
+              {activeNavItem.label}
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleTriggerAddRestaurant}
+            className="hidden lg:inline-flex min-h-[42px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Restaurant
+          </button>
+        </div>
+
+        {/* Platform KPI Strip */}
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Restaurants Onboarded</p>
+            <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413]">
+              {restaurants.length}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums">
+              {metrics.totalDishes} total dishes live
+            </p>
+          </div>
+
+          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Platform Sales Today</p>
+            <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413] truncate">
+              {formatMoney(metrics.totalRevenue, '₹')}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums">
+              {orders.length} total orders
+            </p>
+          </div>
+
+          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Combined Net Profit</p>
+            <p
+              className={`mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold truncate ${
+                metrics.netProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+              {formatMoney(metrics.netProfit, '₹')}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#575752]">After food COGS &amp; ops</p>
+          </div>
 
-      {rNotice && (
-        <div className="p-4 rounded-xl bg-[#166534]/10 border border-[#166534]/25 text-xs font-medium text-[#14532D]">
-          {rNotice}
+          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Live Kitchen Load</p>
+            <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#B45309]">
+              {metrics.activeKitchenCount}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums truncate">
+              {metrics.preparingCount} prep · {metrics.readyCount} ready
+            </p>
+          </div>
         </div>
-      )}
+
+        {rNotice && (
+          <div className="p-4 rounded-xl bg-[#166534]/10 border border-[#166534]/25 text-xs font-medium text-[#14532D]">
+            {rNotice}
+          </div>
+        )}
 
       {/* ── SUB-TAB 1: ALL RESTAURANTS & FULL SUPER ADMIN EDITOR ────────── */}
       {subTab === 'restaurants' && (
@@ -627,8 +916,8 @@ export function SuperAdminView({
                       />
                     </div>
                     <p className="mt-1 text-[11px] text-[#6B6B65]">
-                      Menu <span className="font-mono">/restaurant/{previewCleanUsername || 'username'}/menu</span> · Admin login{' '}
-                      <span className="font-mono text-[#166534]">/restaurant/{previewCleanUsername || 'username'}/login</span>
+                      Menu <span className="font-mono">/{previewCleanUsername || 'username'}/menu</span> · Admin login{' '}
+                      <span className="font-mono text-[#166534]">/{previewCleanUsername || 'username'}/login</span>
                     </p>
                   </div>
                   <div>
@@ -860,188 +1149,279 @@ export function SuperAdminView({
             </form>
           )}
 
-          {/* Restaurant Portfolio Cards */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {restaurants.map((restro) => {
-              const rOrders = orders.filter((o) => o.restaurantId === restro.id);
-              const rBillableOrders = rOrders.filter((o) => o.status !== 'cancelled');
-              const rRevenue = rBillableOrders.reduce((s, o) => s + o.total, 0);
-              const rFoodCost = rBillableOrders.reduce(
-                (s, o) => s + (o.estimatedCost || Math.round(o.total * 0.4)),
-                0
-              );
-              const rOpsCost = restro.expenses.reduce((s, e) => s + e.amount, 0);
-              const rProfit = rRevenue - rFoodCost - rOpsCost;
-              const activeKitchen = rOrders.filter(
-                (o) => o.status !== 'completed' && o.status !== 'cancelled'
-              ).length;
-              const publicUrl = getRestaurantPublicUrl(restro.customUrl, restro.id, restro.username);
-              const loginUrl = getRestaurantLoginUrl(restro.customUrl, restro.id, restro.username);
-              const teamCount = adminEmailGrants.filter(
-                (g) => g.role === 'restro_admin' && g.restaurantId === restro.id
-              ).length;
+          {/* High-Density Restaurant Directory Table */}
+          <div className="bg-white rounded-xl border border-[#E5E5E0] overflow-hidden">
+            {/* Table Filter & Search Toolbar */}
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#ECECE7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search restaurant name, username, city, or email..."
+                  className="w-full min-h-[38px] pl-9 pr-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413] placeholder:text-[#6B6B65]"
+                />
+              </div>
 
-              return (
-                <article
-                  key={restro.id}
-                  className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-5"
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `All (${restaurants.length})` },
+                    {
+                      id: 'active',
+                      label: `Active (${restaurants.filter((r) => r.isActive !== false).length})`,
+                    },
+                    {
+                      id: 'paused',
+                      label: `Paused (${restaurants.filter((r) => r.isActive === false).length})`,
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTableStatusFilter(opt.id)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                      tableStatusFilter === opt.id
+                        ? 'bg-[#141413] text-white'
+                        : 'border border-[#E5E5E0] bg-[#FAF9F7] text-[#575752] hover:text-[#141413]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredRestaurants.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-2">
+                <p className="text-sm font-medium text-[#141413]">No matching restaurants found</p>
+                <p className="text-xs text-[#6B6B65]">
+                  Adjust your search query or status filter to view outlets.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTableSearch('');
+                    setTableStatusFilter('all');
+                  }}
+                  className="mt-2 min-h-[36px] px-3.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] cursor-pointer"
                 >
-                  <div className="space-y-2.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-xs text-[#6B6B65]">
-                          {restro.venueMode === 'street_counter'
-                            ? 'Street Counter · Queue Only'
-                            : 'Dine-In Tables + Takeaway'}
-                          <span aria-hidden="true"> · </span>
-                          {restro.menu.length} dishes
-                          {teamCount > 0 && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              {teamCount} staff {teamCount === 1 ? 'login' : 'logins'}
-                            </>
-                          )}
-                          {!restro.isActive && (
-                            <span className="ml-2 text-[#B91C1C] font-semibold">· Paused</span>
-                          )}
-                        </p>
-                        <div className="mt-1 flex items-center gap-2 flex-wrap">
-                          <h3 className="font-display text-xl sm:text-2xl font-semibold text-[#141413]">
-                            {restro.name}
-                          </h3>
-                          {restro.username && (
-                            <span className="px-2 py-0.5 rounded-md bg-[#166534]/10 text-[#166534] font-mono text-[11px] font-semibold">
-                              /{restro.username}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono tabular-nums text-xs font-semibold text-[#B45309]">
-                          {activeKitchen} active
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openEditRestaurant(restro)}
-                          className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          Edit
-                        </button>
-                      </div>
-                    </div>
-                    <p className="text-xs text-[#575752]">{restro.address}</p>
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[1040px]">
+                  <thead>
+                    <tr className="border-b border-[#ECECE7] bg-[#FAF9F7] text-[11px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      <th scope="col" className="py-3 pl-5 pr-3">
+                        Restaurant
+                      </th>
+                      <th scope="col" className="py-3 px-3">
+                        Status
+                      </th>
+                      <th scope="col" className="py-3 px-3">
+                        Public URL
+                      </th>
+                      <th scope="col" className="py-3 px-3">
+                        Admin Login URL
+                      </th>
+                      <th scope="col" className="py-3 px-3 text-right">
+                        Sales
+                      </th>
+                      <th scope="col" className="py-3 px-3 text-right">
+                        Orders &amp; Net Profit
+                      </th>
+                      <th scope="col" className="py-3 pl-3 pr-5 text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECECE7] text-xs">
+                    {filteredRestaurants.map((restro) => {
+                      const slug = getRestaurantRouteSlug(restro);
+                      const rOrders = orders.filter((o) => o.restaurantId === restro.id);
+                      const rBillableOrders = rOrders.filter((o) => o.status !== 'cancelled');
+                      const rRevenue = rBillableOrders.reduce((s, o) => s + o.total, 0);
+                      const rFoodCost = rBillableOrders.reduce(
+                        (s, o) => s + (o.estimatedCost || Math.round(o.total * 0.4)),
+                        0
+                      );
+                      const rOpsCost = restro.expenses.reduce((s, e) => s + e.amount, 0);
+                      const rProfit = rRevenue - rFoodCost - rOpsCost;
+                      const activeKitchen = rOrders.filter(
+                        (o) => o.status !== 'completed' && o.status !== 'cancelled'
+                      ).length;
+                      const publicUrl = getRestaurantPublicUrl(
+                        restro.customUrl,
+                        restro.id,
+                        restro.username
+                      );
+                      const loginUrl = getRestaurantLoginUrl(
+                        restro.customUrl,
+                        restro.id,
+                        restro.username
+                      );
+                      const pubCopyKey = `tbl-pub-${restro.id}`;
+                      const loginCopyKey = `tbl-login-${restro.id}`;
 
-                    {/* Emails & Portal URL Summary */}
-                    <div className="p-3 rounded-xl bg-[#FAF9F7] border border-[#ECECE7] space-y-2 text-[11px]">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
-                        <span className="text-[#6B6B65]">Restaurant Email</span>
-                        <span className="font-mono text-[#141413] break-all sm:truncate">
-                          {restro.restaurantEmail || 'Not set'}
-                        </span>
-                      </div>
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2">
-                        <span className="text-[#6B6B65]">Admin Login Email</span>
-                        <span className="font-mono font-semibold text-[#166534] break-all sm:truncate">
-                          {restro.adminEmail || 'Not assigned yet'}
-                        </span>
-                      </div>
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pt-2 border-t border-[#ECECE7]">
-                        <span className="text-[#6B6B65] inline-flex items-center gap-1 shrink-0">
-                          <Link2 className="w-3 h-3" />
-                          Public Menu URL
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(`pub-${restro.id}`, publicUrl)}
-                          className="font-mono text-[#141413] hover:text-[#166534] inline-flex items-center gap-1.5 text-left sm:text-right cursor-pointer min-w-0"
-                          title={publicUrl}
+                      return (
+                        <tr
+                          key={restro.id}
+                          className="hover:bg-[#FAF9F7]/85 transition-colors align-middle"
                         >
-                          <span className="break-all sm:truncate sm:max-w-[230px]">{publicUrl}</span>
-                          {copiedKey === `pub-${restro.id}` ? (
-                            <Check className="w-3.5 h-3.5 text-[#166534] shrink-0" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                        </button>
-                      </div>
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pt-1.5 border-t border-[#ECECE7]">
-                        <span className="text-[#6B6B65] shrink-0 font-medium">
-                          Admin Login URL
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyText(`login-${restro.id}`, loginUrl)}
-                          className="font-mono font-semibold text-[#166534] hover:underline inline-flex items-center gap-1.5 text-left sm:text-right cursor-pointer min-w-0"
-                          title={loginUrl}
-                        >
-                          <span className="break-all sm:truncate sm:max-w-[230px]">
-                            {copiedKey === `login-${restro.id}` ? 'Copied Login URL!' : loginUrl}
-                          </span>
-                          {copiedKey === `login-${restro.id}` ? (
-                            <Check className="w-3.5 h-3.5 shrink-0" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5 shrink-0" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                          {/* 1. Restaurant Name (click opens 80% overlay screen) */}
+                          <td className="py-3.5 pl-5 pr-3">
+                            <button
+                              type="button"
+                              onClick={() => setDetailRestroId(restro.id)}
+                              className="group text-left block max-w-[240px] cursor-pointer"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-sm text-[#141413] group-hover:text-[#166534] group-hover:underline truncate">
+                                  {restro.name}
+                                </span>
+                                <Eye className="w-3.5 h-3.5 text-[#8E8E87] group-hover:text-[#166534] shrink-0" />
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-[#6B6B65] truncate">
+                                <span className="font-mono text-[#575752]">/{slug}</span>
+                                <span aria-hidden="true"> · </span>
+                                {restro.menu.length} dishes
+                                <span aria-hidden="true"> · </span>
+                                {restro.venueMode === 'street_counter' ? 'Counter' : 'Dine-In'}
+                              </p>
+                            </button>
+                          </td>
 
-                  <div className="grid grid-cols-3 gap-2 sm:gap-3 py-3.5 sm:py-4 border-y border-[#ECECE7]">
-                    <div>
-                      <p className="text-[11px] text-[#6B6B65]">Today Sales</p>
-                      <p className="mt-0.5 font-mono tabular-nums text-sm sm:text-base font-semibold text-[#141413] truncate">
-                        {formatMoney(rRevenue, restro.currencySymbol)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#6B6B65]">Orders</p>
-                      <p className="mt-0.5 font-mono tabular-nums text-sm sm:text-base font-semibold text-[#141413]">
-                        {rOrders.length}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] text-[#6B6B65]">Net Profit</p>
-                      <p
-                        className={`mt-0.5 font-mono tabular-nums text-sm sm:text-base font-semibold truncate ${
-                          rProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
-                        }`}
-                      >
-                        {formatMoney(rProfit, restro.currencySymbol)}
-                      </p>
-                    </div>
-                  </div>
+                          {/* 2. Status (explicit text labels, never color-only) */}
+                          <td className="py-3.5 px-3 whitespace-nowrap">
+                            <p
+                              className={`font-semibold ${
+                                restro.isActive === false ? 'text-[#B91C1C]' : 'text-[#166534]'
+                              }`}
+                            >
+                              {restro.isActive === false ? 'Paused' : 'Active'}
+                            </p>
+                            <p
+                              className={`mt-0.5 text-[11px] ${
+                                restro.acceptingOrders === false
+                                  ? 'text-[#B45309] font-medium'
+                                  : 'text-[#6B6B65]'
+                              }`}
+                            >
+                              {restro.acceptingOrders === false ? 'Orders Paused' : 'Orders Open'}
+                            </p>
+                          </td>
 
-                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenRestaurantMenu(restro.id)}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Store className="w-3.5 h-3.5" />
-                      Customer Menu
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenRestaurantKitchen(restro.id)}
-                      className="min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] hover:bg-[#F7F7F5] text-[#141413] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <ChefHat className="w-3.5 h-3.5" />
-                      Kitchen Screen
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenRestaurantAdmin(restro.id)}
-                      className="min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] hover:bg-[#F7F7F5] text-[#141413] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      P&amp;L &amp; Menu Admin
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                          {/* 3. Public URL (1-click copy) */}
+                          <td className="py-3.5 px-3">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(pubCopyKey, publicUrl)}
+                              title={`Copy ${publicUrl}`}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-[#141413] inline-flex items-center gap-1.5 max-w-[200px] cursor-pointer"
+                            >
+                              <Link2 className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
+                              <span className="font-mono text-[11px] truncate">
+                                {copiedKey === pubCopyKey ? 'Copied!' : `/${slug}/menu`}
+                              </span>
+                              {copiedKey === pubCopyKey ? (
+                                <Check className="w-3.5 h-3.5 text-[#166534] shrink-0" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5 text-[#6B6B65] shrink-0" />
+                              )}
+                            </button>
+                          </td>
+
+                          {/* 4. Admin Login URL (1-click copy) */}
+                          <td className="py-3.5 px-3">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(loginCopyKey, loginUrl)}
+                              title={`Copy ${loginUrl}`}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-[#166534]/25 bg-[#166534]/5 hover:bg-[#166534]/12 text-[#166534] inline-flex items-center gap-1.5 max-w-[200px] cursor-pointer"
+                            >
+                              <span className="font-mono text-[11px] font-semibold truncate">
+                                {copiedKey === loginCopyKey ? 'Copied!' : `/${slug}/login`}
+                              </span>
+                              {copiedKey === loginCopyKey ? (
+                                <Check className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                            </button>
+                          </td>
+
+                          {/* 5. Sales */}
+                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                            <p className="font-mono tabular-nums text-sm font-semibold text-[#141413]">
+                              {formatMoney(rRevenue, restro.currencySymbol)}
+                            </p>
+                            <p className="mt-0.5 font-mono tabular-nums text-[11px] text-[#6B6B65]">
+                              {activeKitchen} in kitchen
+                            </p>
+                          </td>
+
+                          {/* 6. Orders & Net Profit */}
+                          <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                            <p
+                              className={`font-mono tabular-nums text-sm font-semibold ${
+                                rProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
+                              }`}
+                            >
+                              {formatMoney(rProfit, restro.currencySymbol)}
+                            </p>
+                            <p className="mt-0.5 font-mono tabular-nums text-[11px] text-[#6B6B65]">
+                              {rOrders.length} {rOrders.length === 1 ? 'order' : 'orders'}
+                            </p>
+                          </td>
+
+                          {/* 7. Four Action Items */}
+                          <td className="py-3.5 pl-3 pr-5">
+                            <div className="flex items-center justify-end gap-1.5 flex-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openEditRestaurant(restro)}
+                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenRestaurantMenu(restro.id)}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-[#141413] hover:bg-[#2C2C2A] text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Store className="w-3 h-3" />
+                                Customer Menu
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenRestaurantKitchen(restro.id)}
+                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <ChefHat className="w-3 h-3" />
+                                Kitchen Screen
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenRestaurantAdmin(restro.id)}
+                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:bg-[#FAF9F7] text-[#141413] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                P&amp;L &amp; Menu Admin
+                                <ArrowUpRight className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1193,7 +1573,7 @@ export function SuperAdminView({
 
               <div className="space-y-1.5">
                 <p className="font-semibold text-[#141413]">
-                  Restaurant Admin Login URLs (/restaurant/username/login)
+                  Restaurant Admin Login URLs (/{'{username}'}/login)
                 </p>
                 <div className="space-y-2">
                   {restaurants.map((restro) => {
@@ -1921,6 +2301,22 @@ export function SuperAdminView({
           </div>
         </div>
       )}
+      </div>
+
+      {/* 80% Overlaid Restaurant Details Drawer */}
+      <SuperAdminRestaurantDrawer
+        restaurant={selectedDetailRestaurant}
+        orders={orders}
+        adminEmailGrants={adminEmailGrants}
+        copiedKey={copiedKey}
+        onCopyText={handleCopyText}
+        onClose={() => setDetailRestroId(null)}
+        onEdit={(restro) => openEditRestaurant(restro)}
+        onOpenMenu={onOpenRestaurantMenu}
+        onOpenTrack={onOpenRestaurantTrack}
+        onOpenKitchen={onOpenRestaurantKitchen}
+        onOpenAdmin={onOpenRestaurantAdmin}
+      />
     </div>
   );
 }

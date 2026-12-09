@@ -1384,7 +1384,7 @@ export function useLiveOrders(options?: {
       : undefined;
     const slug = targetRestro?.username || restaurantId;
     if (slug) {
-      return `${baseOrigin}/restaurant/${encodeURIComponent(slug)}/login`;
+      return `${baseOrigin}/${encodeURIComponent(slug)}/login`;
     }
     const url = new URL(baseOrigin);
     url.searchParams.set('portal', 'restro-admin');

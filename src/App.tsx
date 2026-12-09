@@ -1242,6 +1242,9 @@ export default function App() {
             onOpenRestaurantMenu={(id) => {
               handleNavigateTab('menu', id);
             }}
+            onOpenRestaurantTrack={(id) => {
+              handleNavigateTab('track', id);
+            }}
             onOpenRestaurantKitchen={(id) => {
               handleNavigateTab('kitchen', id);
             }}

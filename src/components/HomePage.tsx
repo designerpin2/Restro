@@ -359,7 +359,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Can multiple chefs, managers, and cashiers log in at the same time?',
-    a: 'Yes. Inside your Restaurant Admin panel, you can add individual emails for your Head Chef, Kitchen Chefs, Managers, and Cashiers. Everyone logs in through your private outlet link (/restaurant/yourcafe/login) and sees the exact same live queue.',
+    a: 'Yes. Inside your Restaurant Admin panel, you can add individual emails for your Head Chef, Kitchen Chefs, Managers, and Cashiers. Everyone logs in through your private outlet link (/yourcafe/login) and sees the exact same live queue.',
   },
   {
     q: 'Can I edit prices, manage categories, or pause out-of-stock dishes myself?',
@@ -1256,9 +1256,9 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     </h3>
                     <p className="text-sm text-[#4A423B] leading-relaxed">
                       Every outlet gets a clean public link (
-                      <span className="font-mono text-xs text-[#181512]">/restaurant/yourcafe/menu</span>) and a
+                      <span className="font-mono text-xs text-[#181512]">/yourcafe/menu</span>) and a
                       private staff login (
-                      <span className="font-mono text-xs text-[#181512]">/restaurant/yourcafe/login</span>).
+                      <span className="font-mono text-xs text-[#181512]">/yourcafe/login</span>).
                       Log daily expenses like groceries, wages, gas, and packaging to see your real
                       daily Profit &amp; Loss (P&amp;L) alongside a tamper-proof read-only Order
                       History.
@@ -1471,7 +1471,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                   outlet.id,
                   outlet.username
                 );
-                const slugPath = `/restaurant/${outlet.username || outlet.id}/menu`;
+                const slugPath = `/${outlet.username || outlet.id}/menu`;
                 const availableCount = outlet.menu.filter((m) => m.isAvailable).length;
                 const accent = partnerAccentRings[idx % partnerAccentRings.length];
 

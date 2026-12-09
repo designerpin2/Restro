@@ -369,22 +369,22 @@ export function buildAppUrl({
   const safeSlug = encodeURIComponent(restaurantSlug || 'swad41nangloi');
 
   if (isRestroLogin) {
-    return `/restaurant/${safeSlug}/login`;
+    return `/${safeSlug}/login`;
   }
 
   if (tab === 'super_admin') {
     return `/super-admin/${SUPER_ADMIN_SUBTAB_SLUGS[superAdminSubTab]}`;
   }
 
-  let nextPath = `/restaurant/${safeSlug}/menu`;
+  let nextPath = `/${safeSlug}/menu`;
   if (tab === 'track') {
-    nextPath = `/restaurant/${safeSlug}/track`;
+    nextPath = `/${safeSlug}/track`;
   } else if (tab === 'kitchen') {
     nextPath = canManageKitchen
-      ? `/restaurant/${safeSlug}/kitchen/${KITCHEN_SUBTAB_SLUGS[kitchenSubTab]}`
-      : `/restaurant/${safeSlug}/kitchen`;
+      ? `/${safeSlug}/kitchen/${KITCHEN_SUBTAB_SLUGS[kitchenSubTab]}`
+      : `/${safeSlug}/kitchen`;
   } else if (tab === 'restro_admin') {
-    nextPath = `/restaurant/${safeSlug}/admin/${RESTRO_ADMIN_SUBTAB_SLUGS[restroAdminSubTab]}`;
+    nextPath = `/${safeSlug}/admin/${RESTRO_ADMIN_SUBTAB_SLUGS[restroAdminSubTab]}`;
   }
 
   // Only keep table / mode query parameters on the menu route (strip legacy restaurant/view/portal params)

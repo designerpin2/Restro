@@ -324,7 +324,7 @@ export function RestroAdminLoginView({
               <span>
                 {notFoundSlug
                   ? 'Partner Portal'
-                  : `${restaurantName} · /restaurant/${restaurantSlug}/login`}
+                  : `${restaurantName} · /${restaurantSlug}/login`}
               </span>
             </p>
             <h1 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
@@ -346,7 +346,7 @@ export function RestroAdminLoginView({
                 <span>
                   No restaurant matches the username <strong>{notFoundSlug}</strong>. Check the
                   outlet username with your Super Admin and open{' '}
-                  <span className="font-mono">/restaurant/&lt;username&gt;/login</span>.
+                  <span className="font-mono">/&lt;username&gt;/login</span>.
                 </span>
               </div>
               <button
