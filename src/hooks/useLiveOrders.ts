@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getIndianPhoneError, normalizeIndianPhoneInput } from '../utils/validation';
 import {
   createUserWithEmailAndPassword,
   isSignInWithEmailLink,
@@ -1942,12 +1943,13 @@ export function useLiveOrders(options?: {
     }
 
     const customerName = input.customerName.trim().slice(0, 80);
-    const customerPhone = input.customerPhone.trim().slice(0, 24);
-    if (!customerName) {
-      throw new Error('Please enter your name.');
+    const customerPhone = normalizeIndianPhoneInput(input.customerPhone).slice(0, 10);
+    if (customerName.length < 2) {
+      throw new Error('Please enter your name (at least 2 characters).');
     }
-    if (customerPhone.replace(/\D/g, '').length < 7) {
-      throw new Error('Please enter a valid mobile number so the kitchen can ping you.');
+    const phoneErr = getIndianPhoneError(customerPhone);
+    if (phoneErr) {
+      throw new Error(phoneErr);
     }
     if (!Array.isArray(input.items) || input.items.length === 0) {
       throw new Error('Add at least one dish to place your order.');
@@ -1964,6 +1966,14 @@ export function useLiveOrders(options?: {
           ? item.unitCost
           : roundMoney(baseCost + modifiersExtra * 0.45);
       const prepMinutes = Math.max(1, Math.min(45, Math.floor(Number(item.prepMinutes) || 8)));
+      const cleanPromoTag =
+        typeof item.promoTag === 'string' && item.promoTag.trim()
+          ? item.promoTag.trim().slice(0, 24)
+          : undefined;
+      const cleanPromoBannerId =
+        typeof item.promoBannerId === 'string' && item.promoBannerId.trim()
+          ? item.promoBannerId.trim().slice(0, 128)
+          : undefined;
 
       return {
         cartItemId: String(item.cartItemId || `item-${Date.now()}-${idx}`),
@@ -1977,6 +1987,8 @@ export function useLiveOrders(options?: {
         quantity: qty,
         selectedModifiers: Array.isArray(item.selectedModifiers) ? item.selectedModifiers : [],
         specialInstructions: String(item.specialInstructions ?? '').trim().slice(0, 200),
+        ...(cleanPromoTag ? { promoTag: cleanPromoTag } : {}),
+        ...(cleanPromoBannerId ? { promoBannerId: cleanPromoBannerId } : {}),
       };
     });
 

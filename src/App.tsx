@@ -644,6 +644,14 @@ export default function App() {
     setCart((prev) => [...prev, cartItem]);
   };
 
+  const handleAddOfferToCart = (cartItem: CartItem, openCheckout: boolean) => {
+    if (activeRestaurant.acceptingOrders === false) return;
+    setCart((prev) => [...prev, cartItem]);
+    if (openCheckout) {
+      setIsCheckoutOpen(true);
+    }
+  };
+
   const handleQuickAddItem = (item: MenuItem) => {
     if (activeRestaurant.acceptingOrders === false) return;
     const plateSizeGroup = item.modifiers.find((g) => g.id === 'plate-size');
@@ -1262,6 +1270,7 @@ export default function App() {
             onSelectItem={setCustomizingItem}
             onQuickAddItem={handleQuickAddItem}
             onQuickDecrementItem={handleQuickDecrementItem}
+            onAddOfferToCart={handleAddOfferToCart}
             onOpenCart={() => setIsCheckoutOpen(true)}
             onOpenTracker={() => handleNavigateTab('track')}
           />

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { buildSalesReport } from '../utils/salesReport';
 import { formatMoney } from '../utils/format';
+import { OrderItemListInline } from './OrderItemListInline';
 import type { DailyExpense, Order, ReportPeriod } from '../types/order';
 
 interface SalesReportPanelProps {
@@ -407,9 +408,7 @@ export function SalesReportPanel({
                           </span>
                         ) : null}
                       </p>
-                      <p className="text-xs text-[#575752] leading-relaxed">
-                        {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
-                      </p>
+                      <OrderItemListInline items={ord.items} className="text-xs text-[#575752]" />
                     </div>
                   );
                 })
@@ -472,7 +471,7 @@ export function SalesReportPanel({
                             </p>
                           </td>
                           <td className="py-3 px-3 max-w-xs text-[#141413]">
-                            {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                            <OrderItemListInline items={ord.items} />
                           </td>
                           <td className="py-3 px-3 capitalize font-medium text-[#575752]">
                             {ord.status}

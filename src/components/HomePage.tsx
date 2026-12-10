@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { getRestaurantPublicUrl } from '../firebase';
 import { KasaQrLogo } from './KasaQrLogo';
+import { getIndianPhoneError, normalizeIndianPhoneInput } from '../utils/validation';
 import indianTableQrImg from '../assets/images/indian_hero_table_qr_1796670372737.jpg';
 import indianKitchenKdsImg from '../assets/images/indian_kitchen_chef_kds_1796670372997.jpg';
 import indianCounterPickupImg from '../assets/images/indian_counter_pickup_1796670373180.jpg';
@@ -545,24 +546,36 @@ export function HomePage({
     setFormError(null);
 
     const cleanOutlet = outletName.trim();
+    const cleanCity = cityArea.trim();
     const cleanOwner = ownerName.trim();
-    const cleanPhone = ownerPhone.trim();
+    const cleanPhone = normalizeIndianPhoneInput(ownerPhone);
     const cleanEmail = ownerEmail.trim().toLowerCase();
-    const digitsOnly = cleanPhone.replace(/\D/g, '');
 
-    if (!cleanOutlet) {
-      setFormError('Please enter your restaurant or cafe name.');
+    if (cleanOutlet.length < 2) {
+      setFormError('Please enter your restaurant or cafe name (at least 2 characters).');
       return;
     }
-    if (!cleanOwner) {
-      setFormError('Please enter the owner or manager name.');
+    if (cleanCity && cleanCity.length < 2) {
+      setFormError('Please enter a valid city or area name.');
       return;
     }
-    if (digitsOnly.length < 10) {
-      setFormError('Please enter a valid 10-digit phone or WhatsApp number.');
+    if (serviceType === 'hybrid') {
+      const parsedTables = Number(tableCount);
+      if (!Number.isInteger(parsedTables) || parsedTables < 1 || parsedTables > 500) {
+        setFormError('Please enter a valid number of tables between 1 and 500.');
+        return;
+      }
+    }
+    if (cleanOwner.length < 2 || !/[a-zA-Z]/.test(cleanOwner)) {
+      setFormError('Please enter a valid owner or manager name.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    const phoneValidationError = getIndianPhoneError(cleanPhone);
+    if (phoneValidationError) {
+      setFormError(phoneValidationError);
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       setFormError('Please enter a valid email address for your outlet login setup.');
       return;
     }
@@ -1766,12 +1779,23 @@ export function HomePage({
                       <input
                         id="setup-phone"
                         type="tel"
+                        inputMode="numeric"
+                        autoComplete="tel-national"
+                        maxLength={10}
+                        pattern="[6-9][0-9]{9}"
+                        title="Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9"
                         required
                         value={ownerPhone}
-                        onChange={(e) => setOwnerPhone(e.target.value)}
-                        placeholder="10-digit mobile number"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
+                        onChange={(e) => {
+                          setOwnerPhone(normalizeIndianPhoneInput(e.target.value));
+                          if (formError) setFormError(null);
+                        }}
+                        placeholder="10-digit mobile (starts with 6–9)"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white font-mono text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                       />
+                      <p className="mt-1 text-[11px] text-[#6B5F55]">
+                        Must be 10 digits starting with 6, 7, 8, or 9.
+                      </p>
                     </div>
                   </div>
 

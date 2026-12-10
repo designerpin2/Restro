@@ -768,12 +768,17 @@ export function KitchenDisplayView({
             );
             return (
               <li key={item.cartItemId} className="space-y-0.5">
-                <div className="flex items-center gap-2 text-xs sm:text-sm">
+                <div className="flex items-center gap-2 flex-wrap text-xs sm:text-sm">
                   <DietIcon isVeg={item.isVeg} />
                   <span className="font-mono tabular-nums font-semibold text-[#FBBF24] shrink-0">
                     {item.quantity}x
                   </span>
                   <span className="font-semibold text-white leading-snug">{item.name}</span>
+                  {item.promoTag && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#EA580C]/25 border border-[#FB923C]/50 text-[#FDBA74] text-[10px] font-bold uppercase tracking-wide leading-none">
+                      {item.promoTag}
+                    </span>
+                  )}
                 </div>
                 {item.selectedModifiers.length > 0 && (
                   <p

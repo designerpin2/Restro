@@ -20,6 +20,7 @@ import { HERO_IMAGE } from '../data/menu';
 import { useDailySpecials } from '../hooks/useDailySpecials';
 import { estimateOrderPrepMinutes, formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
+import { OfferReviewModal } from './OfferReviewModal';
 import type {
   CartItem,
   DailySpecialBanner,
@@ -43,6 +44,7 @@ interface CustomerMenuViewProps {
   onSelectItem: (item: MenuItem) => void;
   onQuickAddItem: (item: MenuItem) => void;
   onQuickDecrementItem: (menuItemId: string) => void;
+  onAddOfferToCart: (cartItem: CartItem, openCheckout: boolean) => void;
   onOpenCart: () => void;
   onOpenTracker: () => void;
 }
@@ -86,6 +88,7 @@ export function CustomerMenuView({
   onSelectItem,
   onQuickAddItem,
   onQuickDecrementItem,
+  onAddOfferToCart,
   onOpenCart,
   onOpenTracker,
 }: CustomerMenuViewProps) {
@@ -95,6 +98,7 @@ export function CustomerMenuView({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [specialIdx, setSpecialIdx] = useState(0);
   const [specialPaused, setSpecialPaused] = useState(false);
+  const [reviewingSpecial, setReviewingSpecial] = useState<DailySpecialBanner | null>(null);
 
   const { specials: activeSpecials } = useDailySpecials(restaurant.id, {
     includeInactive: false,
@@ -449,18 +453,7 @@ export function CustomerMenuView({
                     <button
                       type="button"
                       disabled={!isAcceptingOrders}
-                      onClick={() => {
-                        const linked = currentSpecial.linkedDishId
-                          ? availableMenu.find((m) => m.id === currentSpecial.linkedDishId)
-                          : null;
-                        if (linked) {
-                          onSelectItem(linked);
-                        } else {
-                          document
-                            .getElementById('customer-menu-catalog')
-                            ?.scrollIntoView({ behavior: 'smooth' });
-                        }
-                      }}
+                      onClick={() => setReviewingSpecial(currentSpecial)}
                       className="min-h-[38px] px-3.5 rounded-lg bg-white hover:bg-[#FFF7ED] text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
                     >
                       <span>{currentSpecial.ctaLabel || 'Order Special'}</span>
@@ -884,6 +877,15 @@ export function CustomerMenuView({
           </button>
         </div>
       )}
+
+      {/* Daily Special / Promo Offer Review Pop-up */}
+      <OfferReviewModal
+        banner={reviewingSpecial}
+        restaurant={restaurant}
+        isAcceptingOrders={isAcceptingOrders}
+        onAddOfferToCart={onAddOfferToCart}
+        onClose={() => setReviewingSpecial(null)}
+      />
     </div>
   );
 }

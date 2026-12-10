@@ -284,7 +284,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'restaurantId', 'type', 'badge', 'title', 'subtitle',
-          'price', 'originalPrice', 'ctaLabel', 'linkedDishId',
+          'price', 'originalPrice', 'ctaLabel', 'promoTag', 'linkedDishId', 'linkedDishIds',
           'image', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'
         ]) &&
         data.id == specialId &&
@@ -297,7 +297,13 @@ service cloud.firestore {
         (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 100000)) &&
         (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 100000)) &&
         (!('ctaLabel' in data) || (data.ctaLabel is string && data.ctaLabel.size() <= 36)) &&
+        (!('promoTag' in data) || (data.promoTag is string && data.promoTag.size() <= 24)) &&
         (!('linkedDishId' in data) || (data.linkedDishId is string && data.linkedDishId.size() <= 128)) &&
+        (!('linkedDishIds' in data) || (
+          data.linkedDishIds is list &&
+          data.linkedDishIds.size() <= 12 &&
+          (data.linkedDishIds.size() == 0 || (data.linkedDishIds[0] is string && data.linkedDishIds[0].size() <= 128))
+        )) &&
         data.image is string && data.image.size() <= 500 &&
         data.isActive is bool &&
         data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
@@ -602,7 +608,8 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'type', 'badge', 'title', 'subtitle', 'price', 'originalPrice',
-            'ctaLabel', 'linkedDishId', 'image', 'isActive', 'sortOrder', 'updatedAt'
+            'ctaLabel', 'promoTag', 'linkedDishId', 'linkedDishIds',
+            'image', 'isActive', 'sortOrder', 'updatedAt'
           ]) &&
           isRestroAdminFor(restaurantId) &&
           exists(/databases/$(database)/documents/restaurants/$(restaurantId));

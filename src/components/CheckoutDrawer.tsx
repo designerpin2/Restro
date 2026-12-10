@@ -20,6 +20,7 @@ import type {
   VenueSettings,
 } from '../types/order';
 import { estimateOrderPrepMinutes, formatMoney } from '../utils/format';
+import { getIndianPhoneError, normalizeIndianPhoneInput } from '../utils/validation';
 
 interface CheckoutDrawerProps {
   isOpen: boolean;
@@ -88,12 +89,13 @@ export function CheckoutDrawer({
       setError('Add at least one item before placing your order.');
       return;
     }
-    if (!customerName.trim()) {
-      setError('Please enter your name so the kitchen can call your order.');
+    if (customerName.trim().length < 2) {
+      setError('Please enter your name (at least 2 characters) so the kitchen can call your order.');
       return;
     }
-    if (customerPhone.replace(/\D/g, '').length < 7) {
-      setError('Please enter a valid 10-digit mobile number for your ready ping.');
+    const phoneValidationError = getIndianPhoneError(customerPhone);
+    if (phoneValidationError) {
+      setError(phoneValidationError);
       return;
     }
     if (effectiveFulfillment === 'dine_in' && !tableNumber.trim()) {
@@ -186,7 +188,14 @@ export function CheckoutDrawer({
                   <div key={item.cartItemId} className="py-3.5 first:pt-0">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#141413]">{item.name}</p>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="text-sm font-semibold text-[#141413]">{item.name}</p>
+                          {item.promoTag && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#FFF7ED] border border-[#FDBA74] text-[#C2410C] text-[10px] font-bold uppercase tracking-wide leading-none">
+                              {item.promoTag}
+                            </span>
+                          )}
+                        </div>
                         {item.selectedModifiers.length > 0 && (
                           <p className="text-xs text-[#6B6B65] mt-0.5 leading-relaxed">
                             {item.selectedModifiers.map((m) => m.optionLabel).join(' · ')}
@@ -349,12 +358,20 @@ export function CheckoutDrawer({
                     <input
                       id="customer-phone"
                       type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      maxLength={10}
+                      pattern="[6-9][0-9]{9}"
+                      title="Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9"
                       required
                       value={customerPhone}
-                      onChange={(e) => onCustomerPhoneChange(e.target.value)}
-                      placeholder="e.g. +91 98110 45231"
+                      onChange={(e) => onCustomerPhoneChange(normalizeIndianPhoneInput(e.target.value))}
+                      placeholder="10-digit mobile (e.g. 9811045231)"
                       className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm font-mono text-[#141413] focus:bg-white focus:border-[#166534] focus:outline-none"
                     />
+                    <p className="mt-1 text-[11px] text-[#6B6B65]">
+                      10-digit Indian mobile number starting with 6, 7, 8, or 9.
+                    </p>
                   </div>
                 </div>
               </div>

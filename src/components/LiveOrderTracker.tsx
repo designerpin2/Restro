@@ -21,6 +21,7 @@ import {
   getCancelWindowRemainingSeconds,
   getElapsedOrderMinutes,
 } from '../utils/orderTiming';
+import { OrderItemListInline } from './OrderItemListInline';
 
 interface LiveOrderTrackerProps {
   orders: Order[];
@@ -264,9 +265,7 @@ export function LiveOrderTracker({
                       {ord.status === 'cancelled' ? 'Cancelled' : ord.status}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-[#575752] truncate">
-                    {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
-                  </p>
+                  <OrderItemListInline items={ord.items} className="mt-1 text-xs text-[#575752]" />
                 </button>
 
                 <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">

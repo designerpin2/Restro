@@ -25,7 +25,9 @@ export interface SaveSpecialBannerInput {
   price?: number | null;
   originalPrice?: number | null;
   ctaLabel?: string;
+  promoTag?: string;
   linkedDishId?: string;
+  linkedDishIds?: string[];
   image: string;
   isActive: boolean;
   sortOrder?: number;
@@ -63,6 +65,20 @@ function sanitizeBannerImageRef(raw: unknown): string {
   return '';
 }
 
+function sanitizeLinkedDishIds(rawIds: unknown, legacySingle?: unknown): string[] {
+  const unique = new Set<string>();
+  if (Array.isArray(rawIds)) {
+    rawIds.forEach((id) => {
+      const cleaned = String(id ?? '').trim().slice(0, 128);
+      if (cleaned) unique.add(cleaned);
+    });
+  }
+  if (unique.size === 0 && typeof legacySingle === 'string' && legacySingle.trim()) {
+    unique.add(legacySingle.trim().slice(0, 128));
+  }
+  return Array.from(unique).slice(0, 12);
+}
+
 function normalizeBannerDoc(
   docId: string,
   restaurantId: string,
@@ -75,6 +91,8 @@ function normalizeBannerDoc(
     rawType === 'seasonal'
       ? rawType
       : 'daily_special';
+
+  const linkedDishIds = sanitizeLinkedDishIds(raw.linkedDishIds, raw.linkedDishId);
 
   return {
     id: String(raw.id ?? docId),
@@ -89,10 +107,12 @@ function normalizeBannerDoc(
         ? raw.originalPrice
         : undefined,
     ctaLabel: typeof raw.ctaLabel === 'string' && raw.ctaLabel.trim() ? raw.ctaLabel.trim() : undefined,
-    linkedDishId:
-      typeof raw.linkedDishId === 'string' && raw.linkedDishId.trim()
-        ? raw.linkedDishId.trim()
+    promoTag:
+      typeof raw.promoTag === 'string' && raw.promoTag.trim()
+        ? raw.promoTag.trim().slice(0, 24)
         : undefined,
+    linkedDishId: linkedDishIds[0],
+    linkedDishIds,
     image: sanitizeBannerImageRef(raw.image),
     isActive: raw.isActive !== false,
     sortOrder: typeof raw.sortOrder === 'number' ? raw.sortOrder : 0,
@@ -295,8 +315,13 @@ export function useDailySpecials(
       if (input.ctaLabel?.trim()) {
         payload.ctaLabel = input.ctaLabel.trim().slice(0, 36);
       }
-      if (input.linkedDishId?.trim()) {
-        payload.linkedDishId = input.linkedDishId.trim().slice(0, 128);
+      if (input.promoTag?.trim()) {
+        payload.promoTag = input.promoTag.trim().slice(0, 24);
+      }
+      const cleanLinkedIds = sanitizeLinkedDishIds(input.linkedDishIds, input.linkedDishId);
+      if (cleanLinkedIds.length > 0) {
+        payload.linkedDishIds = cleanLinkedIds;
+        payload.linkedDishId = cleanLinkedIds[0];
       }
 
       try {
@@ -351,10 +376,20 @@ export function useDailySpecials(
           ? input.ctaLabel.trim().slice(0, 36)
           : deleteField();
       }
-      if (input.linkedDishId !== undefined) {
-        patch.linkedDishId = input.linkedDishId.trim()
-          ? input.linkedDishId.trim().slice(0, 128)
+      if (input.promoTag !== undefined) {
+        patch.promoTag = input.promoTag.trim()
+          ? input.promoTag.trim().slice(0, 24)
           : deleteField();
+      }
+      if (input.linkedDishIds !== undefined || input.linkedDishId !== undefined) {
+        const cleanLinkedIds = sanitizeLinkedDishIds(input.linkedDishIds, input.linkedDishId);
+        if (cleanLinkedIds.length > 0) {
+          patch.linkedDishIds = cleanLinkedIds;
+          patch.linkedDishId = cleanLinkedIds[0];
+        } else {
+          patch.linkedDishIds = deleteField();
+          patch.linkedDishId = deleteField();
+        }
       }
 
       try {

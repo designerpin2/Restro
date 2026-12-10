@@ -503,9 +503,17 @@
           "type": "string",
           "maxLength": 36
         },
+        "promoTag": {
+          "type": "string",
+          "maxLength": 24
+        },
         "linkedDishId": {
           "type": "string",
           "maxLength": 128
+        },
+        "linkedDishIds": {
+          "type": "array",
+          "items": { "type": "string" }
         },
         "image": {
           "type": "string",

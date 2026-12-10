@@ -81,6 +81,8 @@ export interface CartItem {
   quantity: number;
   selectedModifiers: SelectedModifier[];
   specialInstructions: string;
+  promoTag?: string;
+  promoBannerId?: string;
 }
 
 export interface CustomerPing {
@@ -213,7 +215,9 @@ export interface DailySpecialBanner {
   price?: number;
   originalPrice?: number;
   ctaLabel?: string;
+  promoTag?: string;
   linkedDishId?: string;
+  linkedDishIds?: string[];
   image: string;
   isActive: boolean;
   sortOrder: number;

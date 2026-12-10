@@ -26,6 +26,7 @@ import { getRestaurantLoginUrl } from '../firebase';
 import { formatMoney } from '../utils/format';
 import { CategorySelectField } from './CategorySelectField';
 import { DailySpecialsManager } from './DailySpecialsManager';
+import { OrderItemListInline } from './OrderItemListInline';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
 import { MenuCategoriesManager } from './MenuCategoriesManager';
@@ -1635,9 +1636,7 @@ export function RestroAdminView({
                           </span>
                         ) : null}
                       </p>
-                      <p className="text-[#575752] mt-0.5 leading-relaxed">
-                        {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
-                      </p>
+                      <OrderItemListInline items={ord.items} className="text-[#575752] mt-0.5" />
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pt-1 text-xs">
@@ -1719,7 +1718,7 @@ export function RestroAdminView({
                           </p>
                         </td>
                         <td className="py-3 px-3 max-w-xs text-[#141413]">
-                          {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                          <OrderItemListInline items={ord.items} />
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <span
