@@ -951,7 +951,7 @@ export function SuperAdminView({
                       type="text"
                       value={rCustomUrl}
                       onChange={(e) => setRCustomUrl(e.target.value)}
-                      placeholder="https://kasaqr.vercel.app"
+                      placeholder="https://kasaqr.in"
                       className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
                     />
                     <p className="mt-1 text-[11px] text-[#166534] font-mono break-all">

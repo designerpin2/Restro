@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { FIREBASE_PROJECT_ID } from '../firebase';
+import { KasaQrLogo } from './KasaQrLogo';
 import type { EmailPasswordAuthResult, PendingEmailLinkInfo } from '../hooks/useLiveOrders';
 import type { AuthSession } from '../types/order';
 
@@ -318,22 +319,25 @@ export function RestroAdminLoginView({
         </button>
 
         <div className="rounded-2xl bg-white border border-[#E5E5E0] p-5 sm:p-8 shadow-xs space-y-5">
-          <div>
-            <p className="text-xs font-medium text-[#166534] flex items-center gap-1.5 break-all">
-              <Store className="w-4 h-4 shrink-0" />
-              <span>
-                {notFoundSlug
-                  ? 'Partner Portal'
-                  : `${restaurantName} · /${restaurantSlug}/login`}
-              </span>
-            </p>
-            <h1 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
-              Restaurant Admin &amp; Chef Login
-            </h1>
-            <p className="mt-1.5 text-xs text-[#575752] leading-relaxed">
-              Dedicated partner login for authorized owners, managers, and kitchen chefs. Customers
-              do not need to log in to browse or order.
-            </p>
+          <div className="space-y-3">
+            <KasaQrLogo tone="light" size="md" />
+            <div>
+              <p className="text-xs font-medium text-[#166534] flex items-center gap-1.5 break-all">
+                <Store className="w-4 h-4 shrink-0" />
+                <span>
+                  {notFoundSlug
+                    ? 'Partner Portal'
+                    : `${restaurantName} · /${restaurantSlug}/login`}
+                </span>
+              </p>
+              <h1 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
+                Restaurant Admin &amp; Chef Login
+              </h1>
+              <p className="mt-1.5 text-xs text-[#575752] leading-relaxed">
+                Dedicated partner login for authorized owners, managers, and kitchen chefs. Customers
+                do not need to log in to browse or order.
+              </p>
+            </div>
           </div>
 
           {notFoundSlug ? (

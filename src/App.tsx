@@ -1041,6 +1041,17 @@ export default function App() {
           >
             {activeTab === 'super_admin' ? (
               <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
+            ) : activeTab === 'restro_admin' ? (
+              <span className="inline-flex items-center gap-2.5 min-w-0">
+                <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:inline-block h-4 w-px bg-[#E5E5E0] shrink-0"
+                />
+                <span className="hidden sm:inline truncate text-sm sm:text-base font-semibold text-[#575752]">
+                  {activeRestaurant.name}
+                </span>
+              </span>
             ) : (
               activeRestaurant.name
             )}

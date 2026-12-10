@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /super-admin
+Disallow: /super-admin-login
+
+Sitemap: https://kasaqr.in/sitemap.xml

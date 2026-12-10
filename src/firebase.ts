@@ -36,8 +36,9 @@ export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
   'mahishika.digital@gmail.com',
 ] as const;
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAIL = BOOTSTRAPPED_SUPER_ADMIN_EMAILS[0];
-export const LIVE_APP_URL = 'https://kasaqr.vercel.app';
+export const LIVE_APP_URL = 'https://kasaqr.in';
 const LEGACY_APP_HOSTS = new Set([
+  'kasaqr.vercel.app',
   'restro-pink-chi.vercel.app',
   'resto-public-chi.vercel.app',
 ]);

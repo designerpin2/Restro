@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { getRestaurantPublicUrl } from '../firebase';
+import { KasaQrLogo } from './KasaQrLogo';
 import indianTableQrImg from '../assets/images/indian_hero_table_qr_1796670372737.jpg';
 import indianKitchenKdsImg from '../assets/images/indian_kitchen_chef_kds_1796670372997.jpg';
 import indianCounterPickupImg from '../assets/images/indian_counter_pickup_1796670373180.jpg';
@@ -49,24 +50,24 @@ const HERO_SLIDES: HeroSlide[] = [
   {
     id: 'table-qr',
     index: '01',
-    label: 'Tabletop QR Code',
-    title: 'Scan at the Table, Order in Seconds',
+    label: 'QR Table Ordering',
+    title: 'Digital Menu QR Code at Every Table',
     caption:
-      'Diners scan a crisp standee on the table and open your live photo menu right in their phone browser—zero app downloads.',
+      'Diners scan a tabletop Quick Response (QR) code standee to open your digital menu for restaurants right in their phone browser—zero app downloads.',
     accentHex: '#EA580C',
     image: indianTableQrImg,
-    alt: 'Smiling Indian friends at a sunlit cafe table scanning a matte white QR code standee with a smartphone beside dosa and masala chai',
+    alt: 'Smiling Indian friends at a sunlit cafe table scanning a matte white QR menu standee with a smartphone beside dosa and masala chai',
   },
   {
     id: 'upi-track',
     index: '02',
-    label: 'Menu & UPI Pay',
-    title: 'Customize Plates, Pay & Track Live',
+    label: 'Self Ordering & UPI',
+    title: 'Contactless Ordering System with Online Pay',
     caption:
-      'Guests pick Full, Half, or Quarter plates, choose spice levels, and pay via Unified Payments Interface (UPI), card, or cash at the counter.',
+      'Our self ordering system for restaurants lets guests pick Full, Half, or Quarter plates, set spice levels, and pay via Unified Payments Interface (UPI), card, or cash.',
     accentHex: '#D97706',
     image: indianUpiTrackImg,
-    alt: 'Indian cafe guest holding a smartphone viewing a clean mobile digital menu beside South Indian filter coffee and medu vada',
+    alt: 'Indian cafe guest holding a smartphone viewing a digital menu QR code ordering screen beside South Indian filter coffee and medu vada',
   },
   {
     id: 'kitchen-kds',
@@ -74,21 +75,21 @@ const HERO_SLIDES: HeroSlide[] = [
     label: 'Kitchen Display',
     title: '4-Stage Live Kitchen Display System (KDS)',
     caption:
-      'Chefs see every new ticket instantly on any tablet or phone—moving orders smoothly from Incoming Queue to Ready to Pick.',
+      'Chefs run fast restaurant order taking software on any tablet or phone—moving tickets smoothly from Incoming Queue to Ready to Pick.',
     accentHex: '#0F5132',
     image: indianKitchenKdsImg,
-    alt: 'Indian head chef in a bright modern open kitchen glancing at a mounted tablet kitchen order screen while plating curry and kulcha',
+    alt: 'Indian head chef in a bright modern open kitchen glancing at a mounted tablet kitchen display system while plating curry and kulcha',
   },
   {
     id: 'counter-pickup',
     index: '04',
     label: 'Counter Pickup',
-    title: 'Zero Shouting at Busy Pickup Counters',
+    title: 'Calm Cafe & Takeaway Counter Ordering',
     caption:
-      'Automatic token numbers and instant phone ready chimes clear evening street-counter and takeaway rushes calmly.',
+      'Built for busy cafe ordering in India—automatic token numbers and instant phone ready chimes clear evening street-counter and takeaway rushes calmly.',
     accentHex: '#0F766E',
     image: indianCounterPickupImg,
-    alt: 'Smiling Indian customer holding a phone while collecting a kraft takeaway bag at a sunlit Indian cafe pickup counter with a white QR standee',
+    alt: 'Smiling Indian customer holding a phone while collecting a kraft takeaway bag at a sunlit Indian cafe pickup counter with a white QR code ordering standee',
   },
 ];
 
@@ -122,18 +123,18 @@ const JOURNEY_STEPS: JourneyStep[] = [
       buttonBg: 'bg-[#EA580C] hover:bg-[#C2410C]',
       kickerColor: 'text-[#C2410C]',
     },
-    title: 'Put a printed Quick Response (QR) standee on every table or counter',
+    title: 'Generate & print table Quick Response (QR) code standees in 15 minutes',
     summary:
-      'Type how many tables you have—10, 20, or up to 100—and print clean Table Stickers, Street Queue posters, or Takeaway Desk standees directly from your admin panel.',
+      'Our table QR code ordering software lets you enter your table count—10, 20, or up to 100—and print clean Table Stickers, Street Queue posters, or Takeaway Desk standees directly from your admin panel.',
     details: [
-      'Each table sticker knows its exact table number, so your kitchen never guesses where to serve.',
-      'Street counters and takeaway desks get one express walk-up QR poster for fast queues.',
+      'Each table sticker knows its exact table number, powering a true restaurant table ordering system where your kitchen never guesses where to serve.',
+      'Street counters, dhabas, and takeaway desks get one express walk-up digital menu QR code poster for fast queues.',
       'Prints cleanly on regular A4 paper in a crisp 2-column layout with your cafe name and tagline.',
     ],
-    outcome: 'Live on your tables in under 15 minutes—no special machines or wiring required.',
+    outcome: 'Live on your tables in under 15 minutes—no special Point of Sale (POS) machines or wiring required.',
     image: indianTableQrImg,
-    imageAlt: 'Indian cafe diners scanning a clean tabletop QR code standee with a smartphone',
-    imageCaption: 'Branded tabletop QR standee at an Indian cafe',
+    imageAlt: 'Indian cafe diners scanning a clean tabletop QR code menu standee with a smartphone',
+    imageCaption: 'Branded tabletop QR code ordering standee at an Indian cafe',
   },
   {
     index: '02',
@@ -145,18 +146,18 @@ const JOURNEY_STEPS: JourneyStep[] = [
       buttonBg: 'bg-[#D97706] hover:bg-[#B45309]',
       kickerColor: 'text-[#B45309]',
     },
-    title: 'Guests scan with their phone camera and order with zero app install',
+    title: 'Guests scan your QR menu with online ordering—zero app install',
     summary:
-      'No app store download and no sign-up password. Your colourful live menu opens immediately in Chrome or Safari on any smartphone.',
+      'No app store download and no sign-up password. Your colourful digital menu for restaurants opens immediately in Chrome or Safari on any smartphone for effortless contactless self-ordering.',
     details: [
-      'Diners filter Veg / Non-Veg dishes, select Full, Half, or Quarter plates, and pick spice levels or extra ghee.',
-      'Checkout supports Unified Payments Interface (UPI — GPay, PhonePe, Paytm), Card, or Pay at Counter.',
-      'Every placed order gets an automatic sequential token number (#108, #109) across all devices.',
+      'Diners filter Veg / Non-Veg dishes, select Full, Half, or Quarter plates, and customize spice levels or extra ghee.',
+      'Commission-free online ordering supports Unified Payments Interface (UPI — GPay, PhonePe, Paytm), Card, or Pay at Counter.',
+      'Every placed order gets an automatic sequential token number (#108, #109) synced across all devices.',
     ],
-    outcome: 'Faster table turnover and bigger bills as guests happily add drinks and sides themselves.',
+    outcome: 'Faster table turnover and bigger bills with QR code menu ordering guests love using.',
     image: indianUpiTrackImg,
-    imageAlt: 'Indian guest viewing a mobile digital menu and order confirmation screen at a cafe table',
-    imageCaption: 'Instant mobile browser menu with Unified Payments Interface (UPI) and cash checkout',
+    imageAlt: 'Indian guest viewing a mobile QR menu with online ordering confirmation at a cafe table',
+    imageCaption: 'Instant mobile QR menu with Unified Payments Interface (UPI) and cash checkout',
   },
   {
     index: '03',
@@ -168,11 +169,11 @@ const JOURNEY_STEPS: JourneyStep[] = [
       buttonBg: 'bg-[#0F5132] hover:bg-[#14532D]',
       kickerColor: 'text-[#0F5132]',
     },
-    title: 'Your kitchen receives live tickets and alerts guests with a single tap',
+    title: 'Live Kitchen Display System (KDS) & restaurant order taking software',
     summary:
-      'Orders land immediately on any tablet, phone, or laptop open to your Kitchen Display System (KDS)—complete with an optional new-order bell chime.',
+      'Orders land immediately on any tablet, phone, or laptop open to your Kitchen Display System (KDS)—complete with an instant new-order bell chime and zero paper chaos.',
     details: [
-      'Multiple chefs, managers, and cashiers can sign in together under one restaurant account.',
+      'Multiple chefs, managers, and cashiers can sign in together under one restaurant ordering system.',
       'Tap orders smoothly across Incoming Queue, Preparing, Ready to Pick, and Order Complete.',
       'Marking an order Ready rings the guest phone screen and offers 1-tap WhatsApp or Text Message (SMS) alerts.',
     ],
@@ -191,7 +192,7 @@ const JOURNEY_STEPS: JourneyStep[] = [
       buttonBg: 'bg-[#0F766E] hover:bg-[#115E59]',
       kickerColor: 'text-[#0F766E]',
     },
-    title: 'Guests watch live cooking progress and pick up piping-hot food on time',
+    title: 'Guests track live food ordering status and pick up hot meals on time',
     summary:
       'Diners relax at their table or near the counter while watching real-time kitchen status on their phone until the pickup chime plays.',
     details: [
@@ -239,7 +240,7 @@ const PROBLEM_GROUPS: ProblemGroup[] = [
         problem:
           'During peak lunch and evening rushes, staff cannot hand out menus, take orders, and handle add-ons like extra chai or bread fast enough—so hungry guests walk out.',
         solution:
-          'Every table gets a scannable Quick Response (QR) menu. Diners browse dish photos, customize spice or plate size, and send orders directly to your kitchen in seconds.',
+          'Turn every table into a self ordering system for restaurants with a scannable Quick Response (QR) menu. Diners browse dish photos, customize spice or plate size, and send orders directly to your kitchen in seconds.',
       },
       {
         num: '02',
@@ -247,7 +248,7 @@ const PROBLEM_GROUPS: ProblemGroup[] = [
         problem:
           'Walk-up customers bunch around the cash counter waving paper slips and asking "how much longer?" while parcels get handed to the wrong person.',
         solution:
-          'Automatic digital token numbers stay synced with your Kitchen Display System (KDS). One tap plays a ready chime on the guest phone and opens a ready-to-send WhatsApp or Text Message (SMS) alert.',
+          'Our contactless ordering system syncs automatic digital token numbers with your Kitchen Display System (KDS). One tap plays a ready chime on the guest phone and opens a WhatsApp or Text Message (SMS) alert.',
       },
     ],
   },
@@ -267,15 +268,15 @@ const PROBLEM_GROUPS: ProblemGroup[] = [
         problem:
           'Every time ingredient rates rise or a bestseller runs out at 8 PM, staff either cross out laminated menus with a marker or apologize after taking the order.',
         solution:
-          'Pause any sold-out dish in 1 tap, edit prices live, organize categories, upload crisp dish photos (up to 500 KB), or snap a photo of your printed pamphlet to load dishes automatically.',
+          'Use built-in online menu management for restaurants to pause any sold-out dish in 1 tap, edit prices live, organize categories, upload photos (up to 500 KB), or scan your printed menu pamphlet automatically.',
       },
       {
         num: '04',
-        title: '18%–30% app commissions & clunky Point of Sale (POS) rentals',
+        title: '18%–30% app commissions & clunky Restaurant Point of Sale (POS) rentals',
         problem:
-          'Third-party dining apps take a huge cut from every bill, while traditional Point of Sale (POS) software locks small cafes into bulky terminals and costly yearly renewals.',
+          'Third-party dining apps take a huge cut from every bill, while legacy restaurant Point of Sale (POS) software locks small cafes into bulky terminals and costly yearly renewals.',
         solution:
-          'Kasa runs in any browser on phones or tablets you already own, charges 0% commission per order, and gives your outlet its own branded Website Link (URL).',
+          'KasaQR gives you QR code ordering without commission—lightweight restaurant software for small businesses that runs in any browser on phones or tablets you already own with your own branded Website Link (URL).',
       },
     ],
   },
@@ -350,24 +351,28 @@ const COMPARISON_ROWS: ComparisonRow[] = [
 
 const FAQ_ITEMS = [
   {
-    q: 'Do my customers need to download an app or create an account?',
-    a: 'No. Guests simply point their standard phone camera at the table or counter Quick Response (QR) code. Your live digital menu opens straight inside Chrome or Safari so they can order and track their food without creating a password.',
+    q: 'Do my customers need to download an app to use this QR menu ordering system?',
+    a: 'No. Guests simply point their phone camera at your table or counter digital menu QR code. Your live QR menu with online ordering opens straight inside Chrome or Safari so diners can order and track their food with zero app download or sign-up password.',
   },
   {
-    q: 'Do I need to buy special billing machines for my kitchen or counter?',
-    a: 'No extra hardware is required. Any smartphone, tablet, or laptop you already own works immediately as your Kitchen Display System (KDS) and Restaurant Admin panel, with live sound chimes for new orders.',
+    q: 'Do I need to buy special Restaurant Point of Sale (POS) machines for my kitchen?',
+    a: 'No extra hardware is required. KasaQR works as lightweight cafe ordering software and restaurant order taking software on any smartphone, tablet, or laptop you already own—complete with a live Kitchen Display System (KDS) and new-order chimes.',
+  },
+  {
+    q: 'Does KasaQR charge any commission on table or counter orders?',
+    a: 'Never. KasaQR is built for QR code ordering without commission—you keep 100% of your dine-in, takeaway, and counter revenue instead of paying 18%–30% to third-party aggregator apps.',
+  },
+  {
+    q: 'Can I manage my digital menu, edit prices, and pause out-of-stock dishes myself?',
+    a: 'Yes. Built-in restaurant menu management software gives owners and managers full control to add dishes, upload photos up to 500 KB, update prices live, organize categories, and pause sold-out items in 1 tap—or scan a printed menu pamphlet.',
   },
   {
     q: 'Can multiple chefs, managers, and cashiers log in at the same time?',
-    a: 'Yes. Inside your Restaurant Admin panel, you can add individual emails for your Head Chef, Kitchen Chefs, Managers, and Cashiers. Everyone logs in through your private outlet link (/yourcafe/login) and sees the exact same live queue.',
+    a: 'Yes. Inside your Restaurant Admin panel, you can add individual emails for your Head Chef, Kitchen Chefs, Managers, and Cashiers. Everyone logs in through your private outlet link (kasaqr.in/yourcafe/login) and sees the exact same live kitchen queue.',
   },
   {
-    q: 'Can I edit prices, manage categories, or pause out-of-stock dishes myself?',
-    a: 'Yes. Restaurant owners and managers have full independent control to add dishes, upload photos up to 500 KB, edit prices, manage menu categories, and pause out-of-stock items in 1 tap—without waiting on anyone else.',
-  },
-  {
-    q: 'Does Kasa work for street food counters and takeaway kiosks without tables?',
-    a: 'Yes. Switch your outlet layout to Street Counter Only or Hybrid mode in the Quick Response (QR) Sticker Studio. Print one Street Queue or Takeaway Desk poster so walk-up guests scan, pay, and get notified when their parcel is ready.',
+    q: 'Does KasaQR work for Indian cafes, dhabas, street food counters, and small businesses?',
+    a: 'Yes. Switch your outlet layout between Dine-In Tables, Street Counter Queue, or Takeaway Desk in our Printable QR Sticker Studio. Whether you run a 50-table restaurant, a specialty cafe, or a fast street counter, KasaQR adapts in minutes.',
   },
 ];
 
@@ -671,9 +676,10 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               setActiveNavId('');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="font-display text-2xl font-bold tracking-tight text-[#181512] whitespace-nowrap shrink-0"
+            className="inline-flex items-center whitespace-nowrap shrink-0"
+            aria-label="KasaQR Home"
           >
-            Kasa
+            <KasaQrLogo tone="light" size="md" />
           </a>
 
           <nav
@@ -746,19 +752,19 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               {/* Left Column: Catchy, Plain-Language Value Proposition */}
               <div className="lg:col-span-5 flex flex-col justify-center space-y-6">
                 <p className="text-xs sm:text-sm font-semibold text-[#C2410C]">
-                  Kasa Cafe &amp; Counter Ordering · Built for Indian Restaurants, Cafes &amp; Counters
+                  KasaQR · Commission-Free QR Ordering &amp; Digital Menu for Indian Restaurants &amp; Cafes
                 </p>
 
-                <h1 className="font-display text-[clamp(2.35rem,4.1vw,3.65rem)] font-bold leading-[1.06] tracking-tight text-[#181512] max-w-xl">
-                  Faster tables, calmer counters, and{' '}
-                  <span className="text-[#0F5132]">zero commission</span> on every order.
+                <h1 className="font-display text-[clamp(2.3rem,4vw,3.55rem)] font-bold leading-[1.06] tracking-tight text-[#181512] max-w-xl">
+                  QR menu ordering for restaurants &amp; cafes, with{' '}
+                  <span className="text-[#0F5132]">0% commission</span>.
                 </h1>
 
                 <p className="text-base text-[#4A423B] leading-relaxed max-w-xl">
-                  Place a printed Quick Response (QR) code standee on every table or billing desk.
-                  Guests scan with their phone camera, browse your live menu, pay via Unified
-                  Payments Interface (UPI), card, or cash, and get an alert the second your kitchen
-                  marks their food ready.
+                  Launch a contactless Quick Response (QR) code ordering system and digital menu for
+                  your restaurant, cafe, dhaba, or counter in 15 minutes. Guests scan at the table,
+                  order online, pay via Unified Payments Interface (UPI), card, or cash, while your
+                  live Kitchen Display System (KDS) keeps every ticket moving smoothly.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -767,7 +773,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     onClick={() => scrollToSection('setup-form')}
                     className="min-h-[48px] px-6 py-3 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Launch Your Outlet
+                    Launch Your Outlet Free
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
@@ -784,7 +790,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#5C534A]">
                   <span>
                     Dedicated outlet link:{' '}
-                    <strong className="font-mono text-[#181512]">yourdomain.com/yourcafe</strong>
+                    <strong className="font-mono text-[#181512]">kasaqr.in/yourcafe</strong>
                   </span>
                   <span aria-hidden="true">·</span>
                   <button
@@ -794,7 +800,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     }
                     className="inline-flex items-center gap-1 font-semibold text-[#0F5132] hover:underline cursor-pointer"
                   >
-                    Preview a live menu
+                    Preview a live QR menu
                     <ExternalLink className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -806,7 +812,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 onMouseEnter={() => setSliderPaused(true)}
                 onMouseLeave={() => setSliderPaused(false)}
                 aria-roledescription="carousel"
-                aria-label="Kasa Quick Response (QR) ordering feature highlights"
+                aria-label="KasaQR Quick Response (QR) menu and contactless ordering highlights"
               >
                 <div className="relative flex-1 rounded-3xl overflow-hidden border border-[#EBDCCB] bg-[#181512] min-h-[290px] sm:min-h-[390px] lg:min-h-[450px]">
                   <ResilientEditorialImage
@@ -935,14 +941,15 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div className="max-w-2xl space-y-3">
                 <p className="text-xs sm:text-sm font-bold text-[#C2410C]">
-                  The Real-World Problem &amp; How Kasa Fixes It
+                  The Real-World Problem &amp; How KasaQR Fixes It
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
-                  Why busy Indian cafes lose money every evening rush
+                  Why Indian cafes &amp; restaurants lose margin without a QR ordering system
                 </h2>
                 <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
-                  Your food brings crowds in—slow paper ordering pushes them away. Compare the four
-                  everyday floor headaches below with how Kasa clears each one cleanly.
+                  Your food brings crowds in—slow paper ordering and high commission apps eat your
+                  profits. See how KasaQR&apos;s food ordering system for restaurants clears all
+                  four everyday floor headaches.
                 </p>
               </div>
 
@@ -1000,7 +1007,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         </div>
 
                         <div className="rounded-2xl bg-[#ECFDF5] border border-[#BBF7D0] p-4 space-y-1">
-                          <p className="text-xs font-bold text-[#0F5132]">The Kasa Fix</p>
+                          <p className="text-xs font-bold text-[#0F5132]">The KasaQR Fix</p>
                           <p className="text-sm text-[#181512] leading-relaxed">{item.solution}</p>
                         </div>
                       </article>
@@ -1137,15 +1144,15 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
             <div className="max-w-2xl space-y-3">
               <p className="text-xs sm:text-sm font-bold text-[#0F5132]">
-                Everything Included Out of the Box
+                All-in-One Cafe &amp; Restaurant Ordering Software
               </p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
-                Built for daily Indian cafe speed—from first scan to closing accounts
+                Everything small restaurants &amp; Indian cafes need—from digital menu maker to daily accounts
               </h2>
               <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
-                No hidden add-ons. Every restaurant gets a live Kitchen Display System (KDS), fast
-                menu editor, printable sticker generator, and daily Profit &amp; Loss (P&amp;L)
-                tracking.
+                No hidden add-ons. Every outlet gets QR ordering software for cafes, a live Kitchen
+                Display System (KDS), online menu management, printable table QR packs, and daily
+                Profit &amp; Loss (P&amp;L) tracking.
               </p>
             </div>
 
@@ -1185,16 +1192,16 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               <article className="lg:col-span-5 bg-[#FFFBEB] rounded-3xl border border-[#FDE68A] p-6 sm:p-8 flex flex-col justify-between space-y-6">
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-[#B45309]">
-                    02 · Menu Editor &amp; Pamphlet Scanner
+                    02 · Digital Menu Maker &amp; Online Menu Management
                   </p>
                   <h3 className="font-display text-2xl font-bold text-[#181512] leading-snug">
-                    Snap your printed menu to upload every dish in minutes
+                    Scan your printed menu pamphlet into a live digital menu in minutes
                   </h3>
                   <p className="text-sm text-[#4A423B] leading-relaxed">
-                    Take one photo of your existing menu card to extract dish names, categories,
-                    prices, and Veg / Non-Veg markers automatically. Restaurant admins can edit
-                    prices, manage categories, upload photos (up to 500 KB), and pause sold-out
-                    items anytime.
+                    Use our digital menu maker for cafes and restaurants to snap one photo of your
+                    printed card and extract dish names, categories, prices, and Veg / Non-Veg
+                    markers automatically. Edit prices, upload photos (up to 500 KB), and pause
+                    sold-out items anytime.
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#FDE68A]">
@@ -1217,15 +1224,15 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
               <article className="lg:col-span-5 bg-[#FFF7ED] rounded-3xl border border-[#FED7AA] p-6 sm:p-8 flex flex-col justify-between space-y-6">
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-[#C2410C]">
-                    03 · Printable Quick Response (QR) Sticker Studio
+                    03 · Table QR Code Ordering Software &amp; Printable Packs
                   </p>
                   <h3 className="font-display text-2xl font-bold text-[#181512] leading-snug">
-                    Generate 10, 20, or 100 table stickers in one click
+                    Generate 10, 20, or 100 table QR stickers in one click
                   </h3>
                   <p className="text-sm text-[#4A423B] leading-relaxed">
-                    Enter your restaurant name, short description, and exact table count. Kasa
-                    generates crisp, ink-friendly light-mode Table Stickers, Street Queue standees,
-                    and Takeaway Desk posters ready for A4 printing.
+                    Enter your restaurant name, short description, and exact table count. KasaQR
+                    generates crisp, ink-friendly Table QR Stickers, Street Queue standees, and
+                    Takeaway Desk posters ready for A4 printing in minutes.
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#FED7AA]">
@@ -1287,12 +1294,13 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
             <div className="max-w-2xl space-y-3">
               <p className="text-xs sm:text-sm font-bold text-[#C2410C]">Side-by-Side Comparison</p>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181512]">
-                How Kasa compares to traditional Point of Sale (POS) systems, delivery apps, and
-                static menus
+                How KasaQR compares to traditional Restaurant Point of Sale (POS) systems, delivery
+                apps, and static QR menus
               </h2>
               <p className="text-sm sm:text-base text-[#4A423B] leading-relaxed">
-                See why independent cafes, dhabas, and takeaway counters switch to Kasa instead of
-                paying heavy commissions or buying bulky machines.
+                See why Indian cafes, dhabas, small restaurants, and takeaway counters choose KasaQR
+                for commission-free online ordering instead of paying heavy commissions or buying
+                bulky machines.
               </p>
             </div>
 
@@ -1308,10 +1316,10 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                         scope="col"
                         className="py-4 px-5 w-[21%] bg-[#0F5132] text-white border-x border-[#0F5132]"
                       >
-                        Kasa Quick Response (QR) Platform
+                        KasaQR Ordering Platform
                       </th>
                       <th scope="col" className="py-4 px-5 w-[18%]">
-                        Traditional Point of Sale (POS)
+                        Traditional Restaurant Point of Sale (POS)
                       </th>
                       <th scope="col" className="py-4 px-5 w-[17%]">
                         Dining &amp; Delivery Apps
@@ -1372,8 +1380,8 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     See how much commission stays in your pocket every month
                   </h3>
                   <p className="text-sm text-[#D6CFC7] leading-relaxed">
-                    Slide your daily orders and average bill value to compare 0% Kasa direct
-                    ordering against a typical 20% third-party app commission.
+                    Slide your daily orders and average bill value to compare 0% KasaQR
+                    commission-free ordering against a typical 20% third-party app commission.
                   </p>
                 </div>
 
@@ -1846,10 +1854,11 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
       {/* Rich Espresso Footer */}
       <footer className="bg-[#181512] text-[#D6CFC7] py-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div className="space-y-1.5">
-            <p className="font-display text-xl font-bold text-white">Kasa</p>
+          <div className="space-y-2.5">
+            <KasaQrLogo tone="dark" size="sm" />
             <p className="text-xs text-[#C9C0B6]">
-              Quick Response (QR) Cafe &amp; Counter Ordering · Design and maintained by{' '}
+              Commission-Free Quick Response (QR) Menu Ordering for Indian Restaurants &amp; Cafes ·
+              Design and maintained by{' '}
               <a
                 href="https://mahishika.com"
                 target="_blank"
