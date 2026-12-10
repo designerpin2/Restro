@@ -13,6 +13,12 @@ import {
   verifyFirebaseIdToken,
 } from './server/scanMenuHandler.ts';
 import {
+  generateSeoStoryBrief,
+  generateSpecialPromoCreative,
+  PromoGenError,
+  type PromoPaletteKey,
+} from './server/generatePromoHandler.ts';
+import {
   checkInquiryRateLimit,
   dispatchSuperAdminInquiry,
   validateInquiryPayload,
@@ -329,6 +335,60 @@ async function startServer() {
       }
       const message =
         err instanceof Error ? err.message : 'Failed to scan menu pamphlet. Please try again.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // AI promotional banner creative & SEO story brief generator (free gemini-2.5-flash)
+  app.post('/api/generate-promo', express.json({ limit: '1mb' }), async (req, res) => {
+    try {
+      const verifiedUser = await verifyFirebaseIdToken(req.headers.authorization);
+      if (!verifiedUser) {
+        res.status(401).json({
+          error: 'Please sign in as a verified Restaurant Admin or Super Admin to generate AI promos.',
+        });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const mode = String(body.mode ?? 'special').toLowerCase();
+
+      if (mode === 'story') {
+        const story = await generateSeoStoryBrief({
+          topic: String(body.topic ?? ''),
+          category: typeof body.category === 'string' ? body.category : undefined,
+          keywordsHint: typeof body.keywordsHint === 'string' ? body.keywordsHint : undefined,
+        });
+        res.status(200).json({ story });
+        return;
+      }
+
+      const promo = await generateSpecialPromoCreative({
+        restaurantName: String(body.restaurantName ?? ''),
+        prompt: String(body.prompt ?? ''),
+        dishName: typeof body.dishName === 'string' ? body.dishName : undefined,
+        price: typeof body.price === 'number' ? body.price : undefined,
+        originalPrice: typeof body.originalPrice === 'number' ? body.originalPrice : undefined,
+        bannerType:
+          body.bannerType === 'chef_recommendation' ||
+          body.bannerType === 'combo_offer' ||
+          body.bannerType === 'seasonal'
+            ? body.bannerType
+            : 'daily_special',
+        preferredPalette:
+          typeof body.preferredPalette === 'string'
+            ? (body.preferredPalette as PromoPaletteKey)
+            : undefined,
+      });
+
+      res.status(200).json({ promo });
+    } catch (err) {
+      if (err instanceof PromoGenError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : 'Failed to generate AI promo. Please try again.';
       res.status(500).json({ error: message });
     }
   });

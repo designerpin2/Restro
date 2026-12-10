@@ -20,10 +20,12 @@ import {
   Copy,
   Check,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { getRestaurantLoginUrl } from '../firebase';
 import { formatMoney } from '../utils/format';
 import { CategorySelectField } from './CategorySelectField';
+import { DailySpecialsManager } from './DailySpecialsManager';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
 import { MenuCategoriesManager } from './MenuCategoriesManager';
@@ -737,6 +739,7 @@ export function RestroAdminView({
             { id: 'pnl', label: 'Daily P&L', icon: IndianRupee },
             { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
             { id: 'menu', label: `Menu (${activeRestaurant.menu.length})`, icon: UtensilsCrossed },
+            { id: 'specials', label: 'Daily Specials', icon: Sparkles },
             { id: 'orders', label: `Order History (${restaurantOrders.length})`, icon: Receipt },
             { id: 'team', label: `Team & Chefs (${outletTeamGrants.length})`, icon: Users },
             { id: 'qr', label: 'QR Stickers', icon: QrCode },
@@ -1975,6 +1978,10 @@ export function RestroAdminView({
             onSimulateScan(activeRestaurant.id, fulfillment, table)
           }
         />
+      )}
+      {/* ── SUB-TAB 6: DAILY SPECIALS & CHEF RECOMMENDATIONS ───────────── */}
+      {subTab === 'specials' && (
+        <DailySpecialsManager restaurant={activeRestaurant} />
       )}
     </div>
   );

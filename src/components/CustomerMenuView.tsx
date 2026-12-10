@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Minus,
@@ -11,12 +11,18 @@ import {
   Search,
   SlidersHorizontal,
   BellOff,
+  ChefHat,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
 } from 'lucide-react';
 import { HERO_IMAGE } from '../data/menu';
+import { useDailySpecials } from '../hooks/useDailySpecials';
 import { estimateOrderPrepMinutes, formatMoney } from '../utils/format';
 import { DietIcon } from './DietIcon';
 import type {
   CartItem,
+  DailySpecialBanner,
   FulfillmentType,
   MenuItem,
   Restaurant,
@@ -87,6 +93,27 @@ export function CustomerMenuView({
   const [dietFilter, setDietFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [specialIdx, setSpecialIdx] = useState(0);
+  const [specialPaused, setSpecialPaused] = useState(false);
+
+  const { specials: activeSpecials } = useDailySpecials(restaurant.id, {
+    includeInactive: false,
+  });
+
+  useEffect(() => {
+    setSpecialIdx(0);
+  }, [restaurant.id, activeSpecials.length]);
+
+  useEffect(() => {
+    if (activeSpecials.length <= 1 || specialPaused) return;
+    const id = window.setInterval(() => {
+      setSpecialIdx((prev) => (prev + 1) % activeSpecials.length);
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [activeSpecials.length, specialPaused]);
+
+  const currentSpecial: DailySpecialBanner | null =
+    activeSpecials.length > 0 ? activeSpecials[specialIdx % activeSpecials.length] : null;
 
   const availableMenu = useMemo(
     () => restaurant.menu.filter((m) => m.isAvailable !== false && m.price > 0),
@@ -301,46 +328,190 @@ export function CustomerMenuView({
           </div>
         </div>
 
-        {/* Hero Food Photography */}
-        <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-[#E5E5E0] h-40 sm:h-auto sm:min-h-[250px] bg-[#1D1C1A]">
-          {!failedImages.hero ? (
-            <img
-              src={HERO_IMAGE}
-              alt={`${restaurant.name} freshly prepared platter`}
-              referrerPolicy="no-referrer"
-              onError={() => setFailedImages((prev) => ({ ...prev, hero: true }))}
-              className="w-full h-full object-cover"
-            />
+        {/* Top-Right Hero Area: Prominent Daily Specials & Chef Recommendations Banner */}
+        <div
+          className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-[#E5E5E0] min-h-[240px] sm:min-h-[290px] bg-[#1D1C1A] flex flex-col justify-between"
+          onMouseEnter={() => setSpecialPaused(true)}
+          onMouseLeave={() => setSpecialPaused(false)}
+        >
+          {currentSpecial ? (
+            <>
+              {currentSpecial.image &&
+              !currentSpecial.image.startsWith('dishMedia:') &&
+              !failedImages[`special-${currentSpecial.id}`] ? (
+                <img
+                  src={currentSpecial.image}
+                  alt={currentSpecial.title}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((prev) => ({
+                      ...prev,
+                      [`special-${currentSpecial.id}`]: true,
+                    }))
+                  }
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              ) : (
+                <div className="absolute inset-0 bg-gradient-to-br from-[#2A1107] via-[#7C2D12] to-[#C2410C]" />
+              )}
+
+              <div className="absolute inset-0 bg-gradient-to-t from-[#141413]/92 via-[#141413]/38 to-[#141413]/45" />
+
+              {/* Top Banner Ribbon + Carousel Controls */}
+              <div className="relative z-10 p-4 flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EA580C] text-white text-[11px] font-bold uppercase tracking-wide shadow-sm">
+                  {currentSpecial.type === 'chef_recommendation' ? (
+                    <ChefHat className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{currentSpecial.badge}</span>
+                </div>
+
+                {activeSpecials.length > 1 && (
+                  <div className="inline-flex items-center gap-1 bg-[#141413]/70 backdrop-blur-xs rounded-lg p-1 border border-white/15">
+                    <button
+                      type="button"
+                      aria-label="Previous daily special"
+                      onClick={() =>
+                        setSpecialIdx(
+                          (prev) => (prev - 1 + activeSpecials.length) % activeSpecials.length
+                        )
+                      }
+                      className="w-7 h-7 rounded-md text-white hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <span className="font-mono text-[11px] text-white/90 px-1">
+                      {(specialIdx % activeSpecials.length) + 1}/{activeSpecials.length}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Next daily special"
+                      onClick={() => setSpecialIdx((prev) => (prev + 1) % activeSpecials.length)}
+                      className="w-7 h-7 rounded-md text-white hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Bottom Content, Offer Price & 1-Tap Action */}
+              <div className="relative z-10 p-4 sm:p-5 space-y-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FDE68A]">
+                    {currentSpecial.type === 'chef_recommendation'
+                      ? "Chef's Recommendation"
+                      : currentSpecial.type === 'combo_offer'
+                        ? 'Exclusive Combo Offer'
+                        : currentSpecial.type === 'seasonal'
+                          ? 'Seasonal Highlight'
+                          : 'Daily Special'}
+                  </p>
+                  <h2 className="mt-0.5 font-display text-xl sm:text-2xl font-semibold text-white leading-snug">
+                    {currentSpecial.title}
+                  </h2>
+                  {currentSpecial.subtitle && (
+                    <p className="mt-1 text-xs sm:text-sm text-white/85 line-clamp-2">
+                      {currentSpecial.subtitle}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <div className="flex items-baseline gap-2">
+                    {typeof currentSpecial.price === 'number' && currentSpecial.price > 0 && (
+                      <span className="font-mono text-lg sm:text-xl font-bold text-[#FDE68A]">
+                        {formatMoney(currentSpecial.price, restaurant.currencySymbol)}
+                      </span>
+                    )}
+                    {typeof currentSpecial.originalPrice === 'number' &&
+                      typeof currentSpecial.price === 'number' &&
+                      currentSpecial.originalPrice > currentSpecial.price && (
+                        <span className="font-mono text-xs text-white/65 line-through">
+                          {formatMoney(currentSpecial.originalPrice, restaurant.currencySymbol)}
+                        </span>
+                      )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {activeOrderCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={onOpenTracker}
+                        className="min-h-[38px] px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Track
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={!isAcceptingOrders}
+                      onClick={() => {
+                        const linked = currentSpecial.linkedDishId
+                          ? availableMenu.find((m) => m.id === currentSpecial.linkedDishId)
+                          : null;
+                        if (linked) {
+                          onSelectItem(linked);
+                        } else {
+                          document
+                            .getElementById('customer-menu-catalog')
+                            ?.scrollIntoView({ behavior: 'smooth' });
+                        }
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-white hover:bg-[#FFF7ED] text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{currentSpecial.ctaLabel || 'Order Special'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
           ) : (
-            <div className="w-full h-full flex items-center justify-center p-8 text-center">
-              <p className="font-display text-2xl text-white">{restaurant.name}</p>
-            </div>
+            <>
+              {!failedImages.hero ? (
+                <img
+                  src={HERO_IMAGE}
+                  alt={`${restaurant.name} freshly prepared platter`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedImages((prev) => ({ ...prev, hero: true }))}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center p-8 text-center">
+                  <p className="font-display text-2xl text-white">{restaurant.name}</p>
+                </div>
+              )}
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#141413]/85 via-[#141413]/40 to-transparent p-5 flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-[#FDE68A]">शुद्ध भोजन · स्वस्थ जीवन</p>
+                  <p className="text-sm text-white font-semibold mt-0.5">
+                    {isSwad41
+                      ? 'Cooked fresh on tawa · Pure Desi Ghee +₹20'
+                      : 'Prepared fresh to order · Live status updates'}
+                  </p>
+                </div>
+                {activeOrderCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenTracker}
+                    className="min-h-[40px] px-3.5 rounded-lg bg-white text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#F7F7F5] transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                  >
+                    Track Order
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </>
           )}
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#141413]/85 via-[#141413]/40 to-transparent p-5 flex items-end justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium text-[#FDE68A]">शुद्ध भोजन · स्वस्थ जीवन</p>
-              <p className="text-sm text-white font-semibold mt-0.5">
-                {isSwad41
-                  ? 'Cooked fresh on tawa · Pure Desi Ghee +₹20'
-                  : 'Prepared fresh to order · Live status updates'}
-              </p>
-            </div>
-            {activeOrderCount > 0 && (
-              <button
-                type="button"
-                onClick={onOpenTracker}
-                className="min-h-[40px] px-3.5 rounded-lg bg-white text-[#141413] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#F7F7F5] transition-colors shrink-0 whitespace-nowrap cursor-pointer"
-              >
-                Track Order
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
         </div>
       </section>
 
       {/* Search + Veg / Non-Veg Filter + Category Tabs */}
-      <section className="space-y-4">
+      <section id="customer-menu-catalog" className="space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
             <div className="relative flex-1 max-w-md">

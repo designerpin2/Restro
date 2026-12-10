@@ -33,6 +33,7 @@ interface HomePageProps {
     fulfillment?: FulfillmentType,
     tableNumber?: string
   ) => void;
+  onOpenStories: () => void;
 }
 
 interface HeroSlide {
@@ -422,7 +423,11 @@ const NAV_LINKS = [
   { id: 'demo', label: 'Live Stores' },
 ];
 
-export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
+export function HomePage({
+  restaurants,
+  onOpenRestaurantDemo,
+  onOpenStories,
+}: HomePageProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeNavId, setActiveNavId] = useState<string>('');
 
@@ -562,15 +567,28 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
       return;
     }
 
+    if (honeypotWebsite.trim()) {
+      return;
+    }
+
+    const serviceLayoutLabel =
+      serviceType === 'hybrid'
+        ? 'Dine-In Tables + Counter'
+        : serviceType === 'street_counter'
+          ? 'Street Counter Queue Only'
+          : 'Takeaway Desk & Pickup';
+
+    const tablesValue = serviceType === 'hybrid' ? tableCount || '12' : 'N/A';
+
     const modeLabel =
       serviceType === 'hybrid'
-        ? `Dine-In Tables (${tableCount || '10'} tables) + Counter`
+        ? `Dine-In Tables (${tableCount || '12'} tables) + Counter`
         : serviceType === 'street_counter'
           ? 'Street Counter Queue Only'
           : 'Takeaway Desk & Pickup';
 
     const summary = [
-      `Kasa Quick Response (QR) Outlet Setup Request`,
+      `KasaQR Outlet Setup Request`,
       `Restaurant: ${cleanOutlet}`,
       `City / Area: ${cityArea.trim() || 'Not specified'}`,
       `Service Layout: ${modeLabel}`,
@@ -579,61 +597,49 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
       `Email: ${cleanEmail}`,
     ].join('\n');
 
+    const webhookPayload = {
+      restaurantName: cleanOutlet,
+      city: cityArea.trim(),
+      serviceLayout: serviceLayoutLabel,
+      tables: tablesValue,
+      ownerName: cleanOwner,
+      phone: cleanPhone,
+      email: cleanEmail,
+    };
+
     setSubmittingForm(true);
     try {
-      const response = await fetch('/api/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          outletName: cleanOutlet,
-          cityArea: cityArea.trim(),
-          serviceType,
-          tableCount,
-          ownerName: cleanOwner,
-          ownerPhone: cleanPhone,
-          ownerEmail: cleanEmail,
-          website: honeypotWebsite,
-        }),
-      });
-
-      const data = (await response.json().catch(() => ({}))) as {
-        ok?: boolean;
-        delivered?: boolean;
-        recipients?: string[];
-        message?: string;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        setFormError(data.error || 'Could not submit your setup request. Please try again.');
-        return;
-      }
-
-      const recipients =
-        Array.isArray(data.recipients) && data.recipients.length > 0
-          ? data.recipients
-          : ['mahishika.digital@gmail.com', 'designerpin2@gmail.com'];
+      await fetch(
+        'https://script.google.com/macros/s/AKfycbxIhfiTvKaCudB8aJoGNnG833fl7I6V692QsMpe-G8aF7t-Whot0u7Y7ZjzXGbUwVOp/exec',
+        {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: {
+            'Content-Type': 'text/plain',
+          },
+          body: JSON.stringify(webhookPayload),
+        }
+      );
 
       setSubmittedInquiry({
         summary,
         outletName: cleanOutlet,
         ownerEmail: cleanEmail,
-        delivered: Boolean(data.delivered),
-        recipients,
-        statusMessage:
-          data.message || `Inquiry routed to Super Admin (${recipients.join(', ')}).`,
+        delivered: true,
+        recipients: ['mahishika.digital@gmail.com', 'designerpin2@gmail.com'],
+        statusMessage: `Thank you! Your free onboarding request for ${cleanOutlet} has been submitted. Our team will reach out shortly on ${cleanPhone} or ${cleanEmail} to set up your outlet link and printable QR pack.`,
       });
+
+      setOutletName('');
+      setCityArea('');
+      setTableCount('12');
+      setOwnerName('');
+      setOwnerPhone('');
+      setOwnerEmail('');
     } catch {
-      const defaultRecipients = ['mahishika.digital@gmail.com', 'designerpin2@gmail.com'];
-      setSubmittedInquiry({
-        summary,
-        outletName: cleanOutlet,
-        ownerEmail: cleanEmail,
-        delivered: false,
-        recipients: defaultRecipients,
-        statusMessage:
-          'We saved your details below — click "Open Email App" to email the Super Admin team directly.',
-      });
+      setFormError(
+        'Could not send your onboarding request due to a network error. Please check your connection and try again.'
+      );
     } finally {
       setSubmittingForm(false);
     }
@@ -703,6 +709,16 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 </button>
               );
             })}
+            <a
+              href="/stories"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenStories();
+              }}
+              className="py-1 border-b-2 border-transparent hover:text-[#181512] hover:border-[#EA580C] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Stories
+            </a>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -740,6 +756,17 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 {link.label}
               </button>
             ))}
+            <a
+              href="/stories"
+              onClick={(e) => {
+                e.preventDefault();
+                setMobileMenuOpen(false);
+                onOpenStories();
+              }}
+              className="flex items-center w-full text-left min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#EA580C] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
+            >
+              Stories
+            </a>
           </nav>
         )}
       </header>
@@ -1566,14 +1593,10 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 >
                   <div className="space-y-1.5">
                     <p className="text-xs font-bold text-[#0F5132]">
-                      {submittedInquiry.delivered
-                        ? 'Email Delivered to Super Admin'
-                        : 'Setup Request Ready to Send'}
+                      Onboarding Request Confirmed
                     </p>
                     <h3 className="font-display text-2xl font-bold text-[#181512]">
-                      {submittedInquiry.delivered
-                        ? `Request sent for ${submittedInquiry.outletName}`
-                        : `Ready to onboard ${submittedInquiry.outletName}`}
+                      Request submitted for {submittedInquiry.outletName}
                     </h3>
                     <p className="text-sm text-[#4A423B] leading-relaxed">
                       {submittedInquiry.statusMessage}
@@ -1779,7 +1802,7 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                     </p>
                   )}
 
-                  <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+                  <div className="pt-1 flex flex-wrap items-center gap-3">
                     <button
                       type="submit"
                       disabled={submittingForm}
@@ -1788,18 +1811,15 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                       {submittingForm ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          Sending to Super Admin...
+                          Submitting Request...
                         </>
                       ) : (
                         <>
-                          Request Free Onboarding
+                          Request onboarding
                           <ArrowRight className="w-4 h-4" />
                         </>
                       )}
                     </button>
-                    <p className="text-xs font-medium text-[#6B5F55]">
-                      Delivered directly to our Super Admin inbox.
-                    </p>
                   </div>
                 </form>
               )}
@@ -1881,6 +1901,16 @@ export function HomePage({ restaurants, onOpenRestaurantDemo }: HomePageProps) {
                 {link.label}
               </button>
             ))}
+            <a
+              href="/stories"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenStories();
+              }}
+              className="hover:text-[#FCD34D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Stories
+            </a>
             <button
               type="button"
               onClick={() => scrollToSection('setup-form')}

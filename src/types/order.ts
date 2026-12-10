@@ -197,6 +197,51 @@ export interface LiveAppState {
   nextTokenNumber: number;
 }
 
+export type SpecialBannerType =
+  | 'daily_special'
+  | 'chef_recommendation'
+  | 'combo_offer'
+  | 'seasonal';
+
+export interface DailySpecialBanner {
+  id: string;
+  restaurantId: string;
+  type: SpecialBannerType;
+  badge: string;
+  title: string;
+  subtitle: string;
+  price?: number;
+  originalPrice?: number;
+  ctaLabel?: string;
+  linkedDishId?: string;
+  image: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StoryStatus = 'draft' | 'published';
+
+export interface StoryArticle {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  content: string;
+  category: string;
+  authorName: string;
+  coverImage: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  seoKeywords?: string[];
+  readTimeMinutes: number;
+  status: StoryStatus;
+  publishedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ServerWsEvent =
   | { type: 'state:init'; payload: LiveAppState }
   | { type: 'order:created'; payload: Order }

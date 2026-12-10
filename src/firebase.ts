@@ -62,8 +62,25 @@ export const RESERVED_USERNAMES = new Set([
   'menu',
   'kitchen',
   'track',
+  'stories',
+  'story',
+  'blog',
   'favicon.ico',
 ]);
+
+export function sanitizeStorySlug(raw?: string): string {
+  return (raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 96);
+}
+
+export function getStoryPublicUrl(slug: string): string {
+  const safeSlug = sanitizeStorySlug(slug);
+  return safeSlug ? `${LIVE_APP_URL}/stories/${encodeURIComponent(safeSlug)}` : `${LIVE_APP_URL}/stories`;
+}
 
 export function sanitizeUsername(raw?: string): string {
   const cleaned = (raw ?? '')

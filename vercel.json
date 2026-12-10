@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|src/).*)",
+      "source": "/((?!api/|assets/|src/|BingSiteAuth\\.xml|robots\\.txt|sitemap\\.xml|favicon\\.ico|favicon\\.png|og-image\\.png).*)",
       "destination": "/index.html"
     }
   ]

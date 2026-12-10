@@ -277,6 +277,78 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidSpecial(data, restaurantId, specialId) {
+      return data.keys().hasAll([
+          'id', 'restaurantId', 'type', 'badge', 'title', 'subtitle',
+          'image', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'restaurantId', 'type', 'badge', 'title', 'subtitle',
+          'price', 'originalPrice', 'ctaLabel', 'linkedDishId',
+          'image', 'isActive', 'sortOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == specialId &&
+        isValidId(data.id) &&
+        data.restaurantId == restaurantId &&
+        data.type in ['daily_special', 'chef_recommendation', 'combo_offer', 'seasonal'] &&
+        data.badge is string && data.badge.size() >= 1 && data.badge.size() <= 40 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 90 &&
+        data.subtitle is string && data.subtitle.size() <= 180 &&
+        (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 100000)) &&
+        (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 100000)) &&
+        (!('ctaLabel' in data) || (data.ctaLabel is string && data.ctaLabel.size() <= 36)) &&
+        (!('linkedDishId' in data) || (data.linkedDishId is string && data.linkedDishId.size() <= 128)) &&
+        data.image is string && data.image.size() <= 500 &&
+        data.isActive is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStory(data, storyId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'title', 'excerpt', 'content', 'category',
+          'authorName', 'coverImage', 'readTimeMinutes', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'title', 'excerpt', 'content', 'category',
+          'authorName', 'coverImage', 'seoTitle', 'seoDescription',
+          'seoKeywords', 'readTimeMinutes', 'status', 'publishedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == storyId &&
+        isValidId(data.id) &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 100 &&
+        data.slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$') &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.excerpt is string && data.excerpt.size() >= 5 && data.excerpt.size() <= 400 &&
+        data.content is string && data.content.size() >= 10 && data.content.size() <= 25000 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+        data.coverImage is string && data.coverImage.size() <= 500 &&
+        (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160)) &&
+        (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320)) &&
+        (!('seoKeywords' in data) || (data.seoKeywords is list && data.seoKeywords.size() <= 30)) &&
+        data.readTimeMinutes is number && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 120 &&
+        data.status in ['draft', 'published'] &&
+        (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStoryMedia(data, mediaId) {
+      return data.keys().hasAll(['id', 'dataUrl', 'mimeType', 'sizeBytes', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'dataUrl', 'mimeType', 'sizeBytes', 'createdAt']) &&
+        data.id == mediaId &&
+        isValidId(data.id) &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] &&
+        data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 512000 &&
+        data.dataUrl is string && data.dataUrl.size() >= 22 && data.dataUrl.size() <= 720000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$') &&
+        data.createdAt is timestamp;
+    }
+
     function isValidOrder(data, orderId) {
       return data.keys().hasAll([
           'id', 'restaurantId', 'restaurantName', 'tokenNumber', 'status',
@@ -497,7 +569,7 @@ service cloud.firestore {
           isRestroAdminFor(restaurantId);
       }
 
-      // Uploaded Dish Photos (up to 500 KB each, isolated from main menu doc)
+      // Uploaded Dish & Promo Banner Photos (up to 500 KB each, isolated from main menu doc)
       match /dishMedia/{mediaId} {
         allow get: if isValidId(restaurantId) && isValidId(mediaId);
         allow list: if resource.data.restaurantId == restaurantId;
@@ -507,6 +579,34 @@ service cloud.firestore {
           isRestroAdminFor(restaurantId) &&
           exists(/databases/$(database)/documents/restaurants/$(restaurantId));
         allow delete: if isVerifiedUser() && isValidId(restaurantId) && isValidId(mediaId) &&
+          isRestroAdminFor(restaurantId);
+      }
+
+      // Daily Specials & Chef Recommendations Hero Banners
+      match /specials/{specialId} {
+        allow get: if isValidId(restaurantId) && isValidId(specialId) &&
+          (existing().isActive == true || isRestroAdminFor(restaurantId));
+        allow list: if resource.data.restaurantId == restaurantId &&
+          (resource.data.isActive == true || isRestroAdminFor(restaurantId));
+        allow create: if isVerifiedUser() && isValidId(restaurantId) && isValidId(specialId) &&
+          isValidSpecial(incoming(), restaurantId, specialId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isRestroAdminFor(restaurantId) &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow update: if isVerifiedUser() && isValidId(restaurantId) && isValidId(specialId) &&
+          isValidSpecial(incoming(), restaurantId, specialId) &&
+          incoming().id == existing().id &&
+          incoming().restaurantId == existing().restaurantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'badge', 'title', 'subtitle', 'price', 'originalPrice',
+            'ctaLabel', 'linkedDishId', 'image', 'isActive', 'sortOrder', 'updatedAt'
+          ]) &&
+          isRestroAdminFor(restaurantId) &&
+          exists(/databases/$(database)/documents/restaurants/$(restaurantId));
+        allow delete: if isVerifiedUser() && isValidId(restaurantId) && isValidId(specialId) &&
           isRestroAdminFor(restaurantId);
       }
     }
@@ -602,6 +702,41 @@ service cloud.firestore {
         incoming().nextToken == existing().nextToken + 1 &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['nextToken', 'updatedAt']);
+    }
+
+    // ── 6. KasaQR Stories / SEO Blog CMS (/stories/{storyId}) ─────────────
+    match /stories/{storyId} {
+      allow get: if isValidId(storyId) &&
+        (existing().status == 'published' || isSuperAdmin());
+      allow list: if resource.data.status == 'published' || isSuperAdmin();
+      allow create: if isVerifiedUser() && isValidId(storyId) &&
+        isValidStory(incoming(), storyId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isSuperAdmin();
+      allow update: if isVerifiedUser() && isValidId(storyId) &&
+        isValidStory(incoming(), storyId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'slug', 'title', 'excerpt', 'content', 'category', 'authorName',
+          'coverImage', 'seoTitle', 'seoDescription', 'seoKeywords',
+          'readTimeMinutes', 'status', 'publishedAt', 'updatedAt'
+        ]) &&
+        isSuperAdmin();
+      allow delete: if isVerifiedUser() && isValidId(storyId) && isSuperAdmin();
+    }
+
+    // ── 7. Story Cover Media (/storyMedia/{mediaId}) ──────────────────────
+    match /storyMedia/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isSuperAdmin();
+      allow create: if isVerifiedUser() && isValidId(mediaId) &&
+        isValidStoryMedia(incoming(), mediaId) &&
+        incoming().createdAt == request.time &&
+        isSuperAdmin();
+      allow delete: if isVerifiedUser() && isValidId(mediaId) && isSuperAdmin();
     }
   }
 }

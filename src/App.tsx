@@ -31,6 +31,8 @@ import { KasaQrLogo } from './components/KasaQrLogo';
 import { RestroAdminLoginView } from './components/RestroAdminLoginView';
 import { SuperAdminLoginView } from './components/SuperAdminLoginView';
 import { HomePage } from './components/HomePage';
+import { StoriesIndexView } from './components/StoriesIndexView';
+import { StoryDetailView } from './components/StoryDetailView';
 import { playCustomerReadyChime, playKitchenNewOrderBell } from './utils/sound';
 import type {
   AuthSession,
@@ -68,6 +70,8 @@ export default function App() {
     slug: initialRoute.restroLoginSlug,
   });
   const [showHomePage, setShowHomePage] = useState<boolean>(initialRoute.isHomePage);
+  const [isStoriesIndex, setIsStoriesIndex] = useState<boolean>(initialRoute.isStoriesIndex);
+  const [activeStorySlug, setActiveStorySlug] = useState<string | null>(initialRoute.storySlug);
   const [activeTab, setActiveTab] = useState<AppTab>(initialRoute.tab);
   const [kitchenSubTab, setKitchenSubTab] = useState<KitchenSubTab>(initialRoute.kitchenSubTab);
   const [restroAdminSubTab, setRestroAdminSubTab] = useState<RestroAdminSubTab>(
@@ -147,6 +151,8 @@ export default function App() {
         slug: parsed.restroLoginSlug,
       });
       setShowHomePage(parsed.isHomePage);
+      setIsStoriesIndex(parsed.isStoriesIndex);
+      setActiveStorySlug(parsed.storySlug);
       setActiveTab(parsed.tab);
       setKitchenSubTab(parsed.kitchenSubTab);
       setRestroAdminSubTab(parsed.restroAdminSubTab);
@@ -336,6 +342,8 @@ export default function App() {
   const pushCanonicalUrl = useCallback(
     (overrides?: {
       isHomePage?: boolean;
+      isStoriesIndex?: boolean;
+      storySlug?: string | null;
       isSuperAdminLogin?: boolean;
       isRestroLogin?: boolean;
       restaurantSlug?: string;
@@ -350,6 +358,9 @@ export default function App() {
       if (typeof window === 'undefined' || hasEmailAuthQueryParams()) return;
       const nextUrl = buildAppUrl({
         isHomePage: overrides?.isHomePage ?? showHomePage,
+        isStoriesIndex: overrides?.isStoriesIndex ?? isStoriesIndex,
+        storySlug:
+          overrides && 'storySlug' in overrides ? overrides.storySlug : activeStorySlug,
         isSuperAdminLogin: overrides?.isSuperAdminLogin ?? isSuperAdminRoute,
         isRestroLogin: overrides?.isRestroLogin ?? restroLoginRoute.isRestroLogin,
         restaurantSlug: overrides?.restaurantSlug ?? getRestaurantRouteSlug(activeRestaurant),
@@ -374,6 +385,8 @@ export default function App() {
     },
     [
       showHomePage,
+      isStoriesIndex,
+      activeStorySlug,
       isSuperAdminRoute,
       restroLoginRoute.isRestroLogin,
       activeRestaurant,
@@ -978,12 +991,90 @@ export default function App() {
     );
   }
 
+  const handleOpenStoriesIndex = () => {
+    setShowHomePage(false);
+    setIsStoriesIndex(true);
+    setActiveStorySlug(null);
+    setIsSuperAdminRoute(false);
+    setRestroLoginRoute({ isRestroLogin: false, slug: null });
+    pushCanonicalUrl({
+      isHomePage: false,
+      isStoriesIndex: true,
+      storySlug: null,
+      isSuperAdminLogin: false,
+      isRestroLogin: false,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenStoryDetail = (slug: string) => {
+    setShowHomePage(false);
+    setIsStoriesIndex(false);
+    setActiveStorySlug(slug);
+    setIsSuperAdminRoute(false);
+    setRestroLoginRoute({ isRestroLogin: false, slug: null });
+    pushCanonicalUrl({
+      isHomePage: false,
+      isStoriesIndex: false,
+      storySlug: slug,
+      isSuperAdminLogin: false,
+      isRestroLogin: false,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleReturnHomeFromStories = () => {
+    setIsStoriesIndex(false);
+    setActiveStorySlug(null);
+    if (isSuperAdmin) {
+      setShowHomePage(false);
+      setActiveTab('super_admin');
+      pushCanonicalUrl({
+        isHomePage: false,
+        isStoriesIndex: false,
+        storySlug: null,
+        tab: 'super_admin',
+      });
+    } else {
+      setShowHomePage(true);
+      pushCanonicalUrl({
+        isHomePage: true,
+        isStoriesIndex: false,
+        storySlug: null,
+      });
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Public Story Article View (/stories/<slug>)
+  if (activeStorySlug) {
+    return (
+      <StoryDetailView
+        slug={activeStorySlug}
+        onGoHome={handleReturnHomeFromStories}
+        onBackToStories={handleOpenStoriesIndex}
+        onOpenStory={handleOpenStoryDetail}
+      />
+    );
+  }
+
+  // Public Stories Index View (/stories)
+  if (isStoriesIndex) {
+    return (
+      <StoriesIndexView
+        onGoHome={handleReturnHomeFromStories}
+        onOpenStory={handleOpenStoryDetail}
+      />
+    );
+  }
+
   // Brand Marketing Homepage at root URL (/) when not viewing a specific restaurant or admin session
   if (showHomePage && !isAdminAuthenticated) {
     return (
       <HomePage
         restaurants={liveRestaurants}
         onOpenRestaurantDemo={handleOpenRestaurantFromHome}
+        onOpenStories={handleOpenStoriesIndex}
       />
     );
   }
@@ -1285,6 +1376,8 @@ export default function App() {
             onOpenRestaurantAdmin={(id) => {
               handleNavigateTab('restro_admin', id);
             }}
+            onOpenStoriesIndex={handleOpenStoriesIndex}
+            onOpenStoryPublic={handleOpenStoryDetail}
           />
         )}
       </main>

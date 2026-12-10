@@ -459,6 +459,206 @@
         }
       },
       "required": ["nextToken", "updatedAt"]
+    },
+    "DailySpecialBanner": {
+      "title": "DailySpecialBanner",
+      "description": "Promotional Daily Specials and Chef Recommendations hero banner managed by Restaurant Admin and Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["daily_special", "chef_recommendation", "combo_offer", "seasonal"]
+        },
+        "badge": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 90
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "price": {
+          "type": "number"
+        },
+        "originalPrice": {
+          "type": "number"
+        },
+        "ctaLabel": {
+          "type": "string",
+          "maxLength": 36
+        },
+        "linkedDishId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "restaurantId",
+        "type",
+        "badge",
+        "title",
+        "subtitle",
+        "image",
+        "isActive",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoryArticle": {
+      "title": "StoryArticle",
+      "description": "SEO blog story published under kasaqr.in/stories/{slug} and managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "excerpt": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "content": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 25000
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "seoTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "seoDescription": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "seoKeywords": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "readTimeMinutes": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published"]
+        },
+        "publishedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "excerpt",
+        "content",
+        "category",
+        "authorName",
+        "coverImage",
+        "readTimeMinutes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoryMedia": {
+      "title": "StoryMedia",
+      "description": "Uploaded or AI-generated blog story cover image (max 500 KB) isolated from story documents.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 720000
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "image/gif"]
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "dataUrl", "mimeType", "sizeBytes", "createdAt"]
     }
   },
   "firestore": {
@@ -484,7 +684,19 @@
     },
     "/restaurants/{restaurantId}/dishMedia/{mediaId}": {
       "schema": { "$ref": "#/entities/DishMedia" },
-      "description": "Uploaded dish photos (up to 500 KB) readable on the public menu and writable only by outlet admins."
+      "description": "Uploaded dish and promo banner photos (up to 500 KB) readable on the public menu and writable only by outlet admins."
+    },
+    "/restaurants/{restaurantId}/specials/{specialId}": {
+      "schema": { "$ref": "#/entities/DailySpecialBanner" },
+      "description": "Daily Specials and Chef Recommendations banners displayed in the hero top-right corner of the customer menu."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/StoryArticle" },
+      "description": "SEO blog stories for kasaqr.in/stories managed by Super Admin."
+    },
+    "/storyMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/StoryMedia" },
+      "description": "Uploaded or generated cover images (up to 500 KB) for Stories articles."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

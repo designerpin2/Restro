@@ -3,13 +3,15 @@ import type { FulfillmentType, Restaurant } from '../types/order';
 
 export type AppTab = 'menu' | 'track' | 'kitchen' | 'restro_admin' | 'super_admin';
 export type KitchenSubTab = 'tickets' | 'menu' | 'profile';
-export type RestroAdminSubTab = 'pnl' | 'reports' | 'menu' | 'orders' | 'team' | 'qr';
+export type RestroAdminSubTab = 'pnl' | 'reports' | 'menu' | 'specials' | 'orders' | 'team' | 'qr';
 export type SuperAdminSubTab =
   | 'restaurants'
   | 'access'
   | 'reports'
   | 'live_ops'
-  | 'dish_publisher';
+  | 'dish_publisher'
+  | 'specials'
+  | 'stories';
 
 export const KITCHEN_SUBTAB_SLUGS: Record<KitchenSubTab, string> = {
   tickets: 'live-orders',
@@ -21,6 +23,7 @@ export const RESTRO_ADMIN_SUBTAB_SLUGS: Record<RestroAdminSubTab, string> = {
   pnl: 'daily-pnl',
   reports: 'sales-report',
   menu: 'menu',
+  specials: 'daily-specials',
   orders: 'order-history',
   team: 'team-chefs',
   qr: 'qr-stickers',
@@ -32,10 +35,14 @@ export const SUPER_ADMIN_SUBTAB_SLUGS: Record<SuperAdminSubTab, string> = {
   reports: 'sales-report',
   live_ops: 'live-ops',
   dish_publisher: 'dish-publisher',
+  specials: 'daily-specials',
+  stories: 'stories',
 };
 
 export interface ParsedAppRoute {
   isHomePage: boolean;
+  isStoriesIndex: boolean;
+  storySlug: string | null;
   isSuperAdminLogin: boolean;
   isRestroLogin: boolean;
   restroLoginSlug: string | null;
@@ -81,6 +88,10 @@ function parseRestroAdminSubSlug(raw?: string): RestroAdminSubTab | null {
       return 'reports';
     case 'menu':
       return 'menu';
+    case 'daily-specials':
+    case 'specials':
+    case 'promos':
+      return 'specials';
     case 'order-history':
     case 'orders':
       return 'orders';
@@ -112,6 +123,13 @@ function parseSuperAdminSubSlug(raw?: string): SuperAdminSubTab | null {
     case 'dish-publisher':
     case 'dish_publisher':
       return 'dish_publisher';
+    case 'daily-specials':
+    case 'specials':
+    case 'promos':
+      return 'specials';
+    case 'stories':
+    case 'blog':
+      return 'stories';
     default:
       return null;
   }
@@ -162,6 +180,8 @@ export function parseLocationRoute(
 
   const base: ParsedAppRoute = {
     isHomePage: false,
+    isStoriesIndex: false,
+    storySlug: null,
     isSuperAdminLogin: false,
     isRestroLogin: false,
     restroLoginSlug: null,
@@ -175,6 +195,20 @@ export function parseLocationRoute(
     table,
     explicitProtectedRoute: false,
   };
+
+  // 0. Public Stories / SEO Blog routes (/stories and /stories/<slug>)
+  if (segments[0]?.toLowerCase() === 'stories') {
+    if (segments[1]) {
+      return {
+        ...base,
+        storySlug: segments[1].toLowerCase(),
+      };
+    }
+    return {
+      ...base,
+      isStoriesIndex: true,
+    };
+  }
 
   // 1. Super Admin Login (/super-admin-login or ?portal=super-admin)
   if (pathname === '/super-admin-login' || portalParam === 'super-admin') {
@@ -340,6 +374,8 @@ export function parseLocationRoute(
 
 export interface BuildAppUrlInput {
   isHomePage?: boolean;
+  isStoriesIndex?: boolean;
+  storySlug?: string | null;
   isSuperAdminLogin?: boolean;
   isRestroLogin?: boolean;
   restaurantSlug: string;
@@ -353,6 +389,8 @@ export interface BuildAppUrlInput {
 
 export function buildAppUrl({
   isHomePage = false,
+  isStoriesIndex = false,
+  storySlug = null,
   isSuperAdminLogin = false,
   isRestroLogin = false,
   restaurantSlug,
@@ -364,6 +402,8 @@ export function buildAppUrl({
   preserveSearch,
 }: BuildAppUrlInput): string {
   if (isSuperAdminLogin) return '/super-admin-login';
+  if (storySlug) return `/stories/${encodeURIComponent(storySlug)}`;
+  if (isStoriesIndex) return '/stories';
   if (isHomePage) return '/';
 
   const safeSlug = encodeURIComponent(restaurantSlug || 'swad41nangloi');

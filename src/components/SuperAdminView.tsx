@@ -23,6 +23,8 @@ import {
   Eye,
   PanelLeft,
   RotateCcw,
+  Sparkles,
+  BookOpen,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_SUPER_ADMIN_EMAILS,
@@ -40,9 +42,11 @@ import {
   RESTAURANT_DELETE_GRACE_DAYS,
 } from '../utils/restaurantDeletion';
 import { getRestaurantRouteSlug, type SuperAdminSubTab } from '../utils/routes';
+import { DailySpecialsManager } from './DailySpecialsManager';
 import { SalesReportPanel } from './SalesReportPanel';
 import { SuperAdminDishCatalogPanel } from './SuperAdminDishCatalogPanel';
 import { SuperAdminRestaurantDrawer } from './SuperAdminRestaurantDrawer';
+import { SuperAdminStoriesPanel } from './SuperAdminStoriesPanel';
 import {
   DeleteRestaurantConfirmModal,
   SuperAdminRestaurantViews,
@@ -98,6 +102,8 @@ interface SuperAdminViewProps {
   onOpenRestaurantTrack?: (restaurantId: string) => void;
   onOpenRestaurantKitchen: (restaurantId: string) => void;
   onOpenRestaurantAdmin: (restaurantId: string) => void;
+  onOpenStoriesIndex?: () => void;
+  onOpenStoryPublic?: (slug: string) => void;
 }
 
 export function SuperAdminView({
@@ -123,6 +129,8 @@ export function SuperAdminView({
   onOpenRestaurantTrack,
   onOpenRestaurantKitchen,
   onOpenRestaurantAdmin,
+  onOpenStoriesIndex,
+  onOpenStoryPublic,
 }: SuperAdminViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<SuperSubTab>('restaurants');
   const subTab: SuperSubTab = activeSubTab ?? internalSubTab;
@@ -539,6 +547,18 @@ export function SuperAdminView({
       pathHint: '/super-admin/dish-publisher',
       icon: UtensilsCrossed,
     },
+    {
+      id: 'specials',
+      label: 'Daily Specials & Promos',
+      pathHint: '/super-admin/daily-specials',
+      icon: Sparkles,
+    },
+    {
+      id: 'stories',
+      label: 'Stories (SEO Blog)',
+      pathHint: '/super-admin/stories',
+      icon: BookOpen,
+    },
   ];
 
   const activeNavItem = navItems.find((item) => item.id === subTab) ?? navItems[0];
@@ -821,51 +841,53 @@ export function SuperAdminView({
           </button>
         </div>
 
-        {/* Platform KPI Strip */}
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Restaurants Onboarded</p>
-            <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413]">
-              {activeRestaurants.length}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums truncate">
-              {metrics.totalDishes} dishes live
-              {metrics.softDeletedCount > 0 ? ` · ${metrics.softDeletedCount} deleting` : ''}
-            </p>
-          </div>
+        {/* Platform KPI Strip (hidden on Stories / Blog CMS tab) */}
+        {subTab !== 'stories' && (
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Restaurants Onboarded</p>
+              <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413]">
+                {activeRestaurants.length}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums truncate">
+                {metrics.totalDishes} dishes live
+                {metrics.softDeletedCount > 0 ? ` · ${metrics.softDeletedCount} deleting` : ''}
+              </p>
+            </div>
 
-          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Platform Sales Today</p>
-            <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413] truncate">
-              {formatMoney(metrics.totalRevenue, '₹')}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums">
-              {orders.length} total orders
-            </p>
-          </div>
+            <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Platform Sales Today</p>
+              <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#141413] truncate">
+                {formatMoney(metrics.totalRevenue, '₹')}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums">
+                {orders.length} total orders
+              </p>
+            </div>
 
-          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Combined Net Profit</p>
-            <p
-              className={`mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold truncate ${
-                metrics.netProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
-              }`}
-            >
-              {formatMoney(metrics.netProfit, '₹')}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#575752]">After food COGS &amp; ops</p>
-          </div>
+            <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Combined Net Profit</p>
+              <p
+                className={`mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold truncate ${
+                  metrics.netProfit >= 0 ? 'text-[#166534]' : 'text-[#B91C1C]'
+                }`}
+              >
+                {formatMoney(metrics.netProfit, '₹')}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#575752]">After food COGS &amp; ops</p>
+            </div>
 
-          <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs text-[#6B6B65]">Live Kitchen Load</p>
-            <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#B45309]">
-              {metrics.activeKitchenCount}
-            </p>
-            <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums truncate">
-              {metrics.preparingCount} prep · {metrics.readyCount} ready
-            </p>
+            <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-[#6B6B65]">Live Kitchen Load</p>
+              <p className="mt-1 font-mono tabular-nums text-lg sm:text-2xl font-semibold text-[#B45309]">
+                {metrics.activeKitchenCount}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#575752] font-mono tabular-nums truncate">
+                {metrics.preparingCount} prep · {metrics.readyCount} ready
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         {rNotice && (
           <div className="p-4 rounded-xl bg-[#166534]/10 border border-[#166534]/25 text-xs font-medium text-[#14532D]">
@@ -1837,6 +1859,27 @@ export function SuperAdminView({
           onAddDish={onAddDish}
           onAddBulkDishes={onAddBulkDishes}
           onUpdateDish={onUpdateDish}
+        />
+      )}
+
+      {/* ── SUB-TAB 4: DAILY SPECIALS & CHEF RECOMMENDATIONS MANAGER ────── */}
+      {subTab === 'specials' && (() => {
+        const selectedSpecialsRestro =
+          activeRestaurants.find((r) => r.id === targetRestroId) ?? activeRestaurants[0] ?? restaurants[0];
+        return selectedSpecialsRestro ? (
+          <DailySpecialsManager
+            restaurant={selectedSpecialsRestro}
+            restaurants={activeRestaurants}
+            onSelectRestaurant={setTargetRestroId}
+          />
+        ) : null;
+      })()}
+
+      {/* ── SUB-TAB 5: KASAQR STORIES / SEO BLOG CMS ────────────────────── */}
+      {subTab === 'stories' && (
+        <SuperAdminStoriesPanel
+          onOpenStoriesIndex={onOpenStoriesIndex}
+          onOpenStoryPublic={onOpenStoryPublic}
         />
       )}
       </div>
