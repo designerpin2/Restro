@@ -33,6 +33,7 @@ import { SuperAdminLoginView } from './components/SuperAdminLoginView';
 import { HomePage } from './components/HomePage';
 import { StoriesIndexView } from './components/StoriesIndexView';
 import { StoryDetailView } from './components/StoryDetailView';
+import { PublicOnboardingTrackerView } from './components/PublicOnboardingTrackerView';
 import { playCustomerReadyChime, playKitchenNewOrderBell } from './utils/sound';
 import type {
   AuthSession,
@@ -72,6 +73,9 @@ export default function App() {
   const [showHomePage, setShowHomePage] = useState<boolean>(initialRoute.isHomePage);
   const [isStoriesIndex, setIsStoriesIndex] = useState<boolean>(initialRoute.isStoriesIndex);
   const [activeStorySlug, setActiveStorySlug] = useState<string | null>(initialRoute.storySlug);
+  const [onboardingTrackingCode, setOnboardingTrackingCode] = useState<string | null>(
+    initialRoute.onboardingTrackingCode
+  );
   const [activeTab, setActiveTab] = useState<AppTab>(initialRoute.tab);
   const [kitchenSubTab, setKitchenSubTab] = useState<KitchenSubTab>(initialRoute.kitchenSubTab);
   const [restroAdminSubTab, setRestroAdminSubTab] = useState<RestroAdminSubTab>(
@@ -153,6 +157,7 @@ export default function App() {
       setShowHomePage(parsed.isHomePage);
       setIsStoriesIndex(parsed.isStoriesIndex);
       setActiveStorySlug(parsed.storySlug);
+      setOnboardingTrackingCode(parsed.onboardingTrackingCode);
       setActiveTab(parsed.tab);
       setKitchenSubTab(parsed.kitchenSubTab);
       setRestroAdminSubTab(parsed.restroAdminSubTab);
@@ -344,6 +349,7 @@ export default function App() {
       isHomePage?: boolean;
       isStoriesIndex?: boolean;
       storySlug?: string | null;
+      onboardingTrackingCode?: string | null;
       isSuperAdminLogin?: boolean;
       isRestroLogin?: boolean;
       restaurantSlug?: string;
@@ -361,6 +367,10 @@ export default function App() {
         isStoriesIndex: overrides?.isStoriesIndex ?? isStoriesIndex,
         storySlug:
           overrides && 'storySlug' in overrides ? overrides.storySlug : activeStorySlug,
+        onboardingTrackingCode:
+          overrides && 'onboardingTrackingCode' in overrides
+            ? overrides.onboardingTrackingCode
+            : onboardingTrackingCode,
         isSuperAdminLogin: overrides?.isSuperAdminLogin ?? isSuperAdminRoute,
         isRestroLogin: overrides?.isRestroLogin ?? restroLoginRoute.isRestroLogin,
         restaurantSlug: overrides?.restaurantSlug ?? getRestaurantRouteSlug(activeRestaurant),
@@ -1054,6 +1064,79 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenOnboardingTracker = (trackingCode: string) => {
+    const cleanCode = trackingCode.trim().toLowerCase();
+    if (!cleanCode) return;
+    setShowHomePage(false);
+    setIsStoriesIndex(false);
+    setActiveStorySlug(null);
+    setOnboardingTrackingCode(cleanCode);
+    setIsSuperAdminRoute(false);
+    setRestroLoginRoute({ isRestroLogin: false, slug: null });
+    pushCanonicalUrl({
+      isHomePage: false,
+      isStoriesIndex: false,
+      storySlug: null,
+      onboardingTrackingCode: cleanCode,
+      isSuperAdminLogin: false,
+      isRestroLogin: false,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleReturnFromOnboardingTracker = () => {
+    setOnboardingTrackingCode(null);
+    if (isSuperAdmin) {
+      setShowHomePage(false);
+      setActiveTab('super_admin');
+      setSuperAdminSubTab('onboarding');
+      pushCanonicalUrl({
+        isHomePage: false,
+        onboardingTrackingCode: null,
+        tab: 'super_admin',
+        superAdminSubTab: 'onboarding',
+      });
+    } else if (isAdminAuthenticated) {
+      setShowHomePage(false);
+      setActiveTab('restro_admin');
+      pushCanonicalUrl({
+        isHomePage: false,
+        onboardingTrackingCode: null,
+        tab: 'restro_admin',
+      });
+    } else {
+      setShowHomePage(true);
+      pushCanonicalUrl({
+        isHomePage: true,
+        onboardingTrackingCode: null,
+      });
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Public Restaurant Onboarding Progress Tracker (/onboarding/<trackingCode>)
+  if (onboardingTrackingCode) {
+    return (
+      <PublicOnboardingTrackerView
+        trackingCode={onboardingTrackingCode}
+        onGoHome={handleReturnFromOnboardingTracker}
+        onOpenLiveMenu={(idOrSlug) => {
+          const match = restaurants.find(
+            (r) =>
+              r.id === idOrSlug ||
+              (r.username && r.username.toLowerCase() === idOrSlug.toLowerCase())
+          );
+          setOnboardingTrackingCode(null);
+          if (match) {
+            handleOpenRestaurantFromHome(match.id);
+          } else {
+            handleReturnFromOnboardingTracker();
+          }
+        }}
+      />
+    );
+  }
+
   // Public Story Article View (/stories/<slug>)
   if (activeStorySlug) {
     return (
@@ -1083,6 +1166,7 @@ export default function App() {
         restaurants={liveRestaurants}
         onOpenRestaurantDemo={handleOpenRestaurantFromHome}
         onOpenStories={handleOpenStoriesIndex}
+        onOpenOnboardingTracker={handleOpenOnboardingTracker}
       />
     );
   }
@@ -1350,6 +1434,7 @@ export default function App() {
             onAddExpense={addExpense}
             onDeleteExpense={deleteExpense}
             onSimulateScan={handleSimulateScan}
+            onOpenOnboardingTracker={handleOpenOnboardingTracker}
           />
         )}
 
@@ -1387,6 +1472,7 @@ export default function App() {
             }}
             onOpenStoriesIndex={handleOpenStoriesIndex}
             onOpenStoryPublic={handleOpenStoryDetail}
+            onOpenOnboardingTracker={handleOpenOnboardingTracker}
           />
         )}
       </main>

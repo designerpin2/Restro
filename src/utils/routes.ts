@@ -5,6 +5,7 @@ export type AppTab = 'menu' | 'track' | 'kitchen' | 'restro_admin' | 'super_admi
 export type KitchenSubTab = 'tickets' | 'menu' | 'profile';
 export type RestroAdminSubTab = 'pnl' | 'reports' | 'menu' | 'specials' | 'orders' | 'team' | 'qr';
 export type SuperAdminSubTab =
+  | 'onboarding'
   | 'restaurants'
   | 'access'
   | 'reports'
@@ -30,6 +31,7 @@ export const RESTRO_ADMIN_SUBTAB_SLUGS: Record<RestroAdminSubTab, string> = {
 };
 
 export const SUPER_ADMIN_SUBTAB_SLUGS: Record<SuperAdminSubTab, string> = {
+  onboarding: 'onboarding',
   restaurants: 'outlets',
   access: 'access',
   reports: 'sales-report',
@@ -43,6 +45,7 @@ export interface ParsedAppRoute {
   isHomePage: boolean;
   isStoriesIndex: boolean;
   storySlug: string | null;
+  onboardingTrackingCode: string | null;
   isSuperAdminLogin: boolean;
   isRestroLogin: boolean;
   restroLoginSlug: string | null;
@@ -108,6 +111,9 @@ function parseRestroAdminSubSlug(raw?: string): RestroAdminSubTab | null {
 
 function parseSuperAdminSubSlug(raw?: string): SuperAdminSubTab | null {
   switch ((raw ?? '').toLowerCase()) {
+    case 'onboarding':
+    case 'leads':
+      return 'onboarding';
     case 'outlets':
     case 'restaurants':
       return 'restaurants';
@@ -182,6 +188,7 @@ export function parseLocationRoute(
     isHomePage: false,
     isStoriesIndex: false,
     storySlug: null,
+    onboardingTrackingCode: null,
     isSuperAdminLogin: false,
     isRestroLogin: false,
     restroLoginSlug: null,
@@ -196,7 +203,18 @@ export function parseLocationRoute(
     explicitProtectedRoute: false,
   };
 
-  // 0. Public Stories / SEO Blog routes (/stories and /stories/<slug>)
+  // 0. Public Restaurant Onboarding Progress Tracker (/onboarding/<trackingCode>)
+  if (segments[0]?.toLowerCase() === 'onboarding' && segments[1]) {
+    const cleanCode = segments[1].trim().toLowerCase().replace(/[^a-z0-9-]+/g, '');
+    if (cleanCode.length >= 4) {
+      return {
+        ...base,
+        onboardingTrackingCode: cleanCode,
+      };
+    }
+  }
+
+  // 0b. Public Stories / SEO Blog routes (/stories and /stories/<slug>)
   if (segments[0]?.toLowerCase() === 'stories') {
     if (segments[1]) {
       return {
@@ -376,6 +394,7 @@ export interface BuildAppUrlInput {
   isHomePage?: boolean;
   isStoriesIndex?: boolean;
   storySlug?: string | null;
+  onboardingTrackingCode?: string | null;
   isSuperAdminLogin?: boolean;
   isRestroLogin?: boolean;
   restaurantSlug: string;
@@ -391,6 +410,7 @@ export function buildAppUrl({
   isHomePage = false,
   isStoriesIndex = false,
   storySlug = null,
+  onboardingTrackingCode = null,
   isSuperAdminLogin = false,
   isRestroLogin = false,
   restaurantSlug,
@@ -402,6 +422,9 @@ export function buildAppUrl({
   preserveSearch,
 }: BuildAppUrlInput): string {
   if (isSuperAdminLogin) return '/super-admin-login';
+  if (onboardingTrackingCode) {
+    return `/onboarding/${encodeURIComponent(onboardingTrackingCode.toLowerCase())}`;
+  }
   if (storySlug) return `/stories/${encodeURIComponent(storySlug)}`;
   if (isStoriesIndex) return '/stories';
   if (isHomePage) return '/';

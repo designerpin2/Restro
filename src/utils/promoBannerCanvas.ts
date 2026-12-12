@@ -509,9 +509,33 @@ export async function renderStoryCoverDataUrl(
 }
 
 export async function dataUrlToFile(dataUrl: string, filename: string): Promise<File> {
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  return new File([blob], filename, { type: blob.type || 'image/jpeg' });
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Invalid image data URL.');
+  }
+  const header = dataUrl.slice(0, commaIdx);
+  const body = dataUrl.slice(commaIdx + 1);
+  const mimeMatch = header.match(/^data:([^;]+)/i);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const isBase64 = /;base64$/i.test(header);
+
+  let bytes: Uint8Array<ArrayBuffer>;
+  if (isBase64) {
+    const binary = atob(body);
+    bytes = new Uint8Array(new ArrayBuffer(binary.length));
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+  } else {
+    const decoded = decodeURIComponent(body);
+    bytes = new Uint8Array(new ArrayBuffer(decoded.length));
+    for (let i = 0; i < decoded.length; i += 1) {
+      bytes[i] = decoded.charCodeAt(i);
+    }
+  }
+
+  const blob = new Blob([bytes], { type: mime });
+  return new File([blob], filename, { type: mime });
 }
 
 export async function compressImageFileToLimit(

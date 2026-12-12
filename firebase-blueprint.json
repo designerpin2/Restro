@@ -667,6 +667,220 @@
         }
       },
       "required": ["id", "dataUrl", "mimeType", "sizeBytes", "createdAt"]
+    },
+    "OnboardingLead": {
+      "title": "OnboardingLead",
+      "description": "Private Super Admin restaurant onboarding lead and CRM record with telecaller notes, stage pipeline, and 5-step go-live checklist.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackingCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{5,31}$"
+        },
+        "restaurantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "serviceLayout": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "tables": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "pattern": "^[6-9]\\d{9}$",
+          "maxLength": 10
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "source": {
+          "type": "string",
+          "enum": ["homepage_form", "telecaller", "manual"]
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["new_lead", "contacted", "menu_collected", "outlet_configured", "qr_shared", "live", "on_hold", "dropped"]
+        },
+        "assignedTo": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "followUpDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "internalNotes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "publicNote": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "linkedRestaurantId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "linkedRestaurantSlug": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "checklist": {
+          "type": "object"
+        },
+        "welcomeSentAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "wentLiveAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "trackingCode",
+        "restaurantName",
+        "city",
+        "serviceLayout",
+        "tables",
+        "ownerName",
+        "phone",
+        "email",
+        "source",
+        "stage",
+        "assignedTo",
+        "followUpDate",
+        "internalNotes",
+        "publicNote",
+        "linkedRestaurantId",
+        "linkedRestaurantSlug",
+        "checklist",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnboardingTracker": {
+      "title": "OnboardingTracker",
+      "description": "PII-free public restaurant onboarding progress document accessible via https://kasaqr.in/onboarding/{trackingCode}.",
+      "type": "object",
+      "properties": {
+        "trackingCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9][a-z0-9\\-]{5,31}$"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "serviceLayout": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "tables": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["new_lead", "contacted", "menu_collected", "outlet_configured", "qr_shared", "live", "on_hold", "dropped"]
+        },
+        "linkedRestaurantId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "linkedRestaurantSlug": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "liveMenuUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "adminLoginUrl": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "checklist": {
+          "type": "object"
+        },
+        "publicNote": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "wentLiveAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackingCode",
+        "leadId",
+        "restaurantName",
+        "city",
+        "serviceLayout",
+        "tables",
+        "stage",
+        "linkedRestaurantId",
+        "linkedRestaurantSlug",
+        "liveMenuUrl",
+        "adminLoginUrl",
+        "checklist",
+        "publicNote",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -717,6 +931,14 @@
     "/counters/{counterId}": {
       "schema": { "$ref": "#/entities/TokenCounter" },
       "description": "Atomic sequential token counter for QR orders."
+    },
+    "/onboardingLeads/{leadId}": {
+      "schema": { "$ref": "#/entities/OnboardingLead" },
+      "description": "Private Super Admin restaurant onboarding leads and CRM pipeline (phone/email/notes isolated from public trackers)."
+    },
+    "/onboardingTrackers/{trackingCode}": {
+      "schema": { "$ref": "#/entities/OnboardingTracker" },
+      "description": "PII-free live onboarding progress document viewable by restaurant owners at https://kasaqr.in/onboarding/{trackingCode}."
     }
   }
 }

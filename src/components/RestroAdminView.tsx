@@ -21,8 +21,16 @@ import {
   Check,
   ShieldCheck,
   Sparkles,
+  ExternalLink,
+  Rocket,
 } from 'lucide-react';
 import { getRestaurantLoginUrl } from '../firebase';
+import { useRestaurantOnboardingTracker } from '../hooks/useOnboarding';
+import {
+  getChecklistProgress,
+  ONBOARDING_CHECKLIST_STEPS,
+  ONBOARDING_STAGE_MAP,
+} from '../utils/onboarding';
 import { formatMoney } from '../utils/format';
 import { CategorySelectField } from './CategorySelectField';
 import { DailySpecialsManager } from './DailySpecialsManager';
@@ -101,6 +109,7 @@ interface RestroAdminViewProps {
   ) => Promise<Restaurant>;
   onDeleteExpense: (restaurantId: string, expenseId: string) => Promise<Restaurant>;
   onSimulateScan: (restaurantId: string, fulfillment: FulfillmentType, tableNumber?: string) => void;
+  onOpenOnboardingTracker?: (trackingCode: string) => void;
 }
 
 function extractReadableError(err: unknown, fallback: string): string {
@@ -205,6 +214,7 @@ export function RestroAdminView({
   onAddExpense,
   onDeleteExpense,
   onSimulateScan,
+  onOpenOnboardingTracker,
 }: RestroAdminViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<AdminSubTab>('pnl');
   const subTab: AdminSubTab = activeSubTab ?? internalSubTab;
@@ -212,6 +222,8 @@ export function RestroAdminView({
     setInternalSubTab(next);
     onSubTabChange?.(next);
   };
+  const onboardingTracker = useRestaurantOnboardingTracker(activeRestaurant.id, true);
+  const [dismissedLiveOnboardingBanner, setDismissedLiveOnboardingBanner] = useState(false);
 
   // Expense form state
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('Raw Ingredients');
@@ -732,6 +744,102 @@ export function RestroAdminView({
           </button>
         </div>
       </div>
+
+      {/* Live Onboarding Progress Strip (shown to outlet admin while onboarding is in progress) */}
+      {onboardingTracker &&
+        onboardingTracker.stage !== 'dropped' &&
+        !(onboardingTracker.stage === 'live' && dismissedLiveOnboardingBanner) && (() => {
+          const progress = getChecklistProgress(onboardingTracker.checklist);
+          const stageMeta = ONBOARDING_STAGE_MAP[onboardingTracker.stage];
+          const isLive = onboardingTracker.stage === 'live';
+          return (
+            <div
+              className={`no-print rounded-2xl border p-4 sm:p-5 space-y-3 ${
+                isLive
+                  ? 'border-[#86EFAC] bg-[#F0FDF4]'
+                  : 'border-[#FED7AA] bg-[#FFF7ED]'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#141413]">
+                      <Rocket
+                        className={`w-4 h-4 ${isLive ? 'text-[#166534]' : 'text-[#EA580C]'}`}
+                      />
+                      {isLive
+                        ? 'Onboarding Complete — Outlet Live on kasaqr.in!'
+                        : `KasaQR Onboarding Progress · ${progress.percent}%`}
+                    </span>
+                    {stageMeta && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${stageMeta.badgeClass}`}
+                      >
+                        {stageMeta.customerLabel}
+                      </span>
+                    )}
+                  </div>
+                  {onboardingTracker.publicNote && (
+                    <p className="text-xs text-[#4A423B]">{onboardingTracker.publicNote}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {onOpenOnboardingTracker && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenOnboardingTracker(onboardingTracker.trackingCode)}
+                      className="min-h-[36px] px-3 rounded-lg bg-white border border-[#E5E5E0] hover:border-[#166534] text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      View Full Tracker
+                      <ExternalLink className="w-3.5 h-3.5 text-[#166534]" />
+                    </button>
+                  )}
+                  {isLive && (
+                    <button
+                      type="button"
+                      onClick={() => setDismissedLiveOnboardingBanner(true)}
+                      className="w-8 h-8 rounded-lg hover:bg-white/70 flex items-center justify-center text-[#575752] cursor-pointer"
+                      aria-label="Dismiss onboarding notice"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="h-2 rounded-full bg-white/90 overflow-hidden border border-[#E5E5E0]">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    isLive ? 'bg-[#166534]' : 'bg-[#EA580C]'
+                  }`}
+                  style={{ width: `${Math.max(8, progress.percent)}%` }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {ONBOARDING_CHECKLIST_STEPS.map((step) => {
+                  const done = Boolean(onboardingTracker.checklist[step.key]);
+                  return (
+                    <span
+                      key={step.key}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium ${
+                        done
+                          ? 'bg-white border-[#BBF7D0] text-[#166534]'
+                          : 'bg-white/70 border-[#E5E5E0] text-[#6B6B65]'
+                      }`}
+                    >
+                      <CheckCircle2
+                        className={`w-3.5 h-3.5 ${done ? 'text-[#166534]' : 'text-[#C5C5BD]'}`}
+                      />
+                      {step.title}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Sub-navigation Tabs */}
       <div className="no-print flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-xl bg-[#ECECE7] w-full sm:w-fit max-w-full">

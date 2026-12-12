@@ -246,6 +246,70 @@ export interface StoryArticle {
   updatedAt: string;
 }
 
+export type OnboardingStage =
+  | 'new_lead'
+  | 'contacted'
+  | 'menu_collected'
+  | 'outlet_configured'
+  | 'qr_shared'
+  | 'live'
+  | 'on_hold'
+  | 'dropped';
+
+export type OnboardingLeadSource = 'homepage_form' | 'telecaller' | 'manual';
+
+export interface OnboardingChecklist {
+  outletCreated: boolean;
+  menuUploaded: boolean;
+  staffInvited: boolean;
+  testOrderVerified: boolean;
+  qrPackShared: boolean;
+}
+
+export interface OnboardingLead {
+  id: string;
+  trackingCode: string;
+  restaurantName: string;
+  city: string;
+  serviceLayout: string;
+  tables: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  source: OnboardingLeadSource;
+  stage: OnboardingStage;
+  assignedTo: string;
+  followUpDate: string;
+  internalNotes: string;
+  publicNote: string;
+  linkedRestaurantId: string;
+  linkedRestaurantSlug: string;
+  checklist: OnboardingChecklist;
+  welcomeSentAt?: string;
+  wentLiveAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OnboardingTracker {
+  trackingCode: string;
+  leadId: string;
+  restaurantName: string;
+  city: string;
+  serviceLayout: string;
+  tables: string;
+  stage: OnboardingStage;
+  linkedRestaurantId: string;
+  linkedRestaurantSlug: string;
+  liveMenuUrl: string;
+  adminLoginUrl: string;
+  checklist: OnboardingChecklist;
+  publicNote: string;
+  wentLiveAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ServerWsEvent =
   | { type: 'state:init'; payload: LiveAppState }
   | { type: 'order:created'; payload: Order }

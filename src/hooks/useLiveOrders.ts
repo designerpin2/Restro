@@ -370,10 +370,28 @@ export function useLiveOrders(options?: {
   // Sync device clock against server UTC time so 90s cancel/kitchen lock timers ignore local clock skew
   useEffect(() => {
     let active = true;
-    const syncClock = async () => {
+    let inFlight = false;
+    let lastSyncedAt = 0;
+    let activeController: AbortController | null = null;
+    const MIN_RESYNC_INTERVAL_MS = 5 * 60 * 1000;
+
+    const syncClock = async (force = false) => {
+      if (!active || inFlight) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (!force && lastSyncedAt > 0 && Date.now() - lastSyncedAt < MIN_RESYNC_INTERVAL_MS) {
+        return;
+      }
+
+      inFlight = true;
+      const controller = new AbortController();
+      activeController = controller;
+      const timeoutId = window.setTimeout(() => controller.abort(), 5000);
       const t0 = Date.now();
       try {
-        const res = await fetch('/api/time', { cache: 'no-store' });
+        const res = await fetch('/api/time', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const t1 = Date.now();
         if (res.ok) {
           const data = (await res.json().catch(() => null)) as { serverNowMs?: number } | null;
@@ -382,6 +400,7 @@ export function useLiveOrders(options?: {
             const offset = data.serverNowMs - estimatedClientNow;
             serverClockOffsetRef.current = offset;
             setServerClockOffsetMs(offset);
+            lastSyncedAt = Date.now();
             return;
           }
         }
@@ -393,38 +412,32 @@ export function useLiveOrders(options?: {
             const offset = serverMs - estimatedClientNow;
             serverClockOffsetRef.current = offset;
             setServerClockOffsetMs(offset);
+            lastSyncedAt = Date.now();
           }
         }
       } catch {
-        // Fallback: try lightweight same-origin HEAD request for Date header
-        try {
-          const h0 = Date.now();
-          const headRes = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-          const h1 = Date.now();
-          const dateHeader = headRes.headers.get('date');
-          if (active && dateHeader) {
-            const serverMs = new Date(dateHeader).getTime();
-            if (Number.isFinite(serverMs)) {
-              const offset = serverMs - Math.round((h0 + h1) / 2);
-              serverClockOffsetRef.current = offset;
-              setServerClockOffsetMs(offset);
-            }
-          }
-        } catch {
-          // Keep current offset if offline
+        // Keep current local clock offset when server is unreachable or request aborted
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (activeController === controller) {
+          activeController = null;
         }
+        inFlight = false;
       }
     };
 
-    void syncClock();
+    void syncClock(true);
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void syncClock();
+        void syncClock(false);
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       active = false;
+      if (activeController) {
+        activeController.abort();
+      }
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);

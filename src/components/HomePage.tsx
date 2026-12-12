@@ -16,7 +16,8 @@ import {
   QrCode,
   X,
 } from 'lucide-react';
-import { getRestaurantPublicUrl } from '../firebase';
+import { getOnboardingTrackerUrl, getRestaurantPublicUrl } from '../firebase';
+import { submitPublicOnboardingLead } from '../hooks/useOnboarding';
 import { KasaQrLogo } from './KasaQrLogo';
 import { getIndianPhoneError, normalizeIndianPhoneInput } from '../utils/validation';
 import indianTableQrImg from '../assets/images/indian_hero_table_qr_1796670372737.jpg';
@@ -35,6 +36,7 @@ interface HomePageProps {
     tableNumber?: string
   ) => void;
   onOpenStories: () => void;
+  onOpenOnboardingTracker?: (trackingCode: string) => void;
 }
 
 interface HeroSlide {
@@ -428,6 +430,7 @@ export function HomePage({
   restaurants,
   onOpenRestaurantDemo,
   onOpenStories,
+  onOpenOnboardingTracker,
 }: HomePageProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeNavId, setActiveNavId] = useState<string>('');
@@ -462,8 +465,11 @@ export function HomePage({
     delivered: boolean;
     recipients: string[];
     statusMessage: string;
+    trackingCode?: string;
+    trackerUrl?: string;
   } | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copiedTrackerUrl, setCopiedTrackerUrl] = useState(false);
 
   // Auto-advance hero slider while respecting prefers-reduced-motion
   useEffect(() => {
@@ -620,27 +626,53 @@ export function HomePage({
       email: cleanEmail,
     };
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setFormError(
+        'You appear to be offline. Please check your internet connection and try again.'
+      );
+      return;
+    }
+
     setSubmittingForm(true);
     try {
-      await fetch(
-        'https://script.google.com/macros/s/AKfycbxIhfiTvKaCudB8aJoGNnG833fl7I6V692QsMpe-G8aF7t-Whot0u7Y7ZjzXGbUwVOp/exec',
-        {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: {
-            'Content-Type': 'text/plain',
-          },
-          body: JSON.stringify(webhookPayload),
-        }
-      );
+      // Dual lead capture: keep Google Apps Script Sheet webhook + save to Super Admin Firestore pipeline in parallel
+      const [webhookRes, firestoreRes] = await Promise.allSettled([
+        fetch(
+          'https://script.google.com/macros/s/AKfycbxIhfiTvKaCudB8aJoGNnG833fl7I6V692QsMpe-G8aF7t-Whot0u7Y7ZjzXGbUwVOp/exec',
+          {
+            method: 'POST',
+            mode: 'no-cors',
+            redirect: 'follow',
+            headers: {
+              'Content-Type': 'text/plain',
+            },
+            body: JSON.stringify(webhookPayload),
+          }
+        ),
+        submitPublicOnboardingLead(webhookPayload),
+      ]);
+
+      const webhookOk = webhookRes.status === 'fulfilled';
+      const createdLead = firestoreRes.status === 'fulfilled' ? firestoreRes.value : null;
+
+      if (!webhookOk && !createdLead) {
+        throw new Error('Could not send your onboarding request due to a network error.');
+      }
+
+      const trackerUrl = createdLead ? getOnboardingTrackerUrl(createdLead.trackingCode) : undefined;
+      const summaryWithTracker = trackerUrl
+        ? `${summary}\nLive Onboarding Tracker: ${trackerUrl}`
+        : summary;
 
       setSubmittedInquiry({
-        summary,
+        summary: summaryWithTracker,
         outletName: cleanOutlet,
         ownerEmail: cleanEmail,
         delivered: true,
         recipients: ['mahishika.digital@gmail.com', 'designerpin2@gmail.com'],
-        statusMessage: `Thank you! Your free onboarding request for ${cleanOutlet} has been submitted. Our team will reach out shortly on ${cleanPhone} or ${cleanEmail} to set up your outlet link and printable QR pack.`,
+        statusMessage: `Thank you! Your onboarding request for ${cleanOutlet} has been submitted. Our team will reach out shortly on ${cleanPhone} or ${cleanEmail} to set up your outlet link and printable QR pack.`,
+        trackingCode: createdLead?.trackingCode,
+        trackerUrl,
       });
 
       setOutletName('');
@@ -664,6 +696,17 @@ export function HomePage({
       await navigator.clipboard.writeText(submittedInquiry.summary);
       setCopiedSummary(true);
       window.setTimeout(() => setCopiedSummary(false), 2500);
+    } catch {
+      // Clipboard blocked in restricted context
+    }
+  };
+
+  const handleCopyTrackerUrl = async () => {
+    if (!submittedInquiry?.trackerUrl) return;
+    try {
+      await navigator.clipboard.writeText(submittedInquiry.trackerUrl);
+      setCopiedTrackerUrl(true);
+      window.setTimeout(() => setCopiedTrackerUrl(false), 2500);
     } catch {
       // Clipboard blocked in restricted context
     }
@@ -1615,6 +1658,49 @@ export function HomePage({
                       {submittedInquiry.statusMessage}
                     </p>
                   </div>
+
+                  {submittedInquiry.trackerUrl && submittedInquiry.trackingCode && (
+                    <div className="rounded-2xl border border-[#86EFAC] bg-white p-4 space-y-2.5">
+                      <p className="text-xs font-bold text-[#166534]">
+                        Your Live Onboarding Progress Link
+                      </p>
+                      <p className="text-xs text-[#4A423B] leading-relaxed">
+                        Bookmark this link to track your menu setup, QR pack, and go-live status in
+                        real time:
+                      </p>
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                        <code className="flex-1 text-xs font-mono bg-[#FAF9F7] border border-[#E5E5E0] rounded-lg px-3 py-2 text-[#141413] break-all">
+                          {submittedInquiry.trackerUrl}
+                        </code>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={handleCopyTrackerUrl}
+                            className="min-h-[38px] px-3 rounded-lg border border-[#C5E5D4] bg-white hover:bg-[#F0FDF4] text-xs font-semibold text-[#166534] inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedTrackerUrl ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedTrackerUrl ? 'Copied' : 'Copy Link'}
+                          </button>
+                          {onOpenOnboardingTracker && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenOnboardingTracker(submittedInquiry.trackingCode!)
+                              }
+                              className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              Track Progress
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   <pre className="text-xs font-mono bg-white border border-[#CBEAD9] rounded-xl p-4 text-[#181512] whitespace-pre-wrap leading-relaxed">
                     {submittedInquiry.summary}

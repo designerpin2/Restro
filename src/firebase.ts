@@ -65,6 +65,7 @@ export const RESERVED_USERNAMES = new Set([
   'stories',
   'story',
   'blog',
+  'onboarding',
   'favicon.ico',
 ]);
 
@@ -80,6 +81,11 @@ export function sanitizeStorySlug(raw?: string): string {
 export function getStoryPublicUrl(slug: string): string {
   const safeSlug = sanitizeStorySlug(slug);
   return safeSlug ? `${LIVE_APP_URL}/stories/${encodeURIComponent(safeSlug)}` : `${LIVE_APP_URL}/stories`;
+}
+
+export function getOnboardingTrackerUrl(trackingCode: string): string {
+  const safeCode = (trackingCode ?? '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '');
+  return safeCode ? `${LIVE_APP_URL}/onboarding/${encodeURIComponent(safeCode)}` : `${LIVE_APP_URL}/`;
 }
 
 export function sanitizeUsername(raw?: string): string {

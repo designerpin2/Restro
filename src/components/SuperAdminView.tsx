@@ -25,6 +25,7 @@ import {
   RotateCcw,
   Sparkles,
   BookOpen,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_SUPER_ADMIN_EMAILS,
@@ -48,6 +49,7 @@ import { SalesReportPanel } from './SalesReportPanel';
 import { SuperAdminDishCatalogPanel } from './SuperAdminDishCatalogPanel';
 import { SuperAdminRestaurantDrawer } from './SuperAdminRestaurantDrawer';
 import { SuperAdminStoriesPanel } from './SuperAdminStoriesPanel';
+import { SuperAdminOnboardingPanel } from './SuperAdminOnboardingPanel';
 import {
   DeleteRestaurantConfirmModal,
   SuperAdminRestaurantViews,
@@ -105,6 +107,7 @@ interface SuperAdminViewProps {
   onOpenRestaurantAdmin: (restaurantId: string) => void;
   onOpenStoriesIndex?: () => void;
   onOpenStoryPublic?: (slug: string) => void;
+  onOpenOnboardingTracker?: (trackingCode: string) => void;
 }
 
 export function SuperAdminView({
@@ -132,6 +135,7 @@ export function SuperAdminView({
   onOpenRestaurantAdmin,
   onOpenStoriesIndex,
   onOpenStoryPublic,
+  onOpenOnboardingTracker,
 }: SuperAdminViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<SuperSubTab>('restaurants');
   const subTab: SuperSubTab = activeSubTab ?? internalSubTab;
@@ -516,6 +520,12 @@ export function SuperAdminView({
     icon: typeof Building2;
   }> = [
     {
+      id: 'onboarding',
+      label: 'Onboarding & Leads',
+      pathHint: '/super-admin/onboarding',
+      icon: ClipboardCheck,
+    },
+    {
       id: 'restaurants',
       label: 'All Restaurants',
       pathHint: '/super-admin/outlets',
@@ -842,8 +852,8 @@ export function SuperAdminView({
           </button>
         </div>
 
-        {/* Platform KPI Strip (hidden on Stories / Blog CMS tab) */}
-        {subTab !== 'stories' && (
+        {/* Platform KPI Strip (hidden on Stories CMS & Onboarding Pipeline tabs which have dedicated KPIs) */}
+        {subTab !== 'stories' && subTab !== 'onboarding' && (
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             <div className="bg-white rounded-xl border border-[#E5E5E0] p-3.5 sm:p-4">
               <p className="text-[11px] sm:text-xs text-[#6B6B65]">Restaurants Onboarded</p>
@@ -1873,6 +1883,19 @@ export function SuperAdminView({
           />
         ) : null;
       })()}
+
+      {/* ── SUB-TAB 0: PHASE 1 ONBOARDING & LEADS PIPELINE ──────────────── */}
+      {subTab === 'onboarding' && (
+        <SuperAdminOnboardingPanel
+          restaurants={restaurants}
+          orders={orders}
+          adminEmailGrants={adminEmailGrants}
+          onCreateRestaurant={onCreateRestaurant}
+          onOpenRestaurantMenu={onOpenRestaurantMenu}
+          onOpenRestaurantAdmin={onOpenRestaurantAdmin}
+          onOpenOnboardingTracker={(code) => onOpenOnboardingTracker?.(code)}
+        />
+      )}
 
       {/* ── SUB-TAB 5: KASAQR STORIES / SEO BLOG CMS ────────────────────── */}
       {subTab === 'stories' && (

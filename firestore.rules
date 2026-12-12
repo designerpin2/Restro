@@ -417,6 +417,117 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidTrackingCode(code) {
+      return code is string &&
+        code.size() >= 6 &&
+        code.size() <= 32 &&
+        code.matches('^[a-z0-9][a-z0-9\\-]{5,31}$');
+    }
+
+    function isValidOnboardingStage(stage) {
+      return stage in [
+        'new_lead',
+        'contacted',
+        'menu_collected',
+        'outlet_configured',
+        'qr_shared',
+        'live',
+        'on_hold',
+        'dropped'
+      ];
+    }
+
+    function isValidOnboardingChecklist(c) {
+      return c is map &&
+        c.keys().hasAll([
+          'outletCreated',
+          'menuUploaded',
+          'staffInvited',
+          'testOrderVerified',
+          'qrPackShared'
+        ]) &&
+        c.keys().hasOnly([
+          'outletCreated',
+          'menuUploaded',
+          'staffInvited',
+          'testOrderVerified',
+          'qrPackShared'
+        ]) &&
+        c.outletCreated is bool &&
+        c.menuUploaded is bool &&
+        c.staffInvited is bool &&
+        c.testOrderVerified is bool &&
+        c.qrPackShared is bool;
+    }
+
+    function isValidOnboardingLead(data, leadId) {
+      return data.keys().hasAll([
+          'id', 'trackingCode', 'restaurantName', 'city', 'serviceLayout', 'tables',
+          'ownerName', 'phone', 'email', 'source', 'stage', 'assignedTo', 'followUpDate',
+          'internalNotes', 'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug',
+          'checklist', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'trackingCode', 'restaurantName', 'city', 'serviceLayout', 'tables',
+          'ownerName', 'phone', 'email', 'source', 'stage', 'assignedTo', 'followUpDate',
+          'internalNotes', 'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug',
+          'checklist', 'welcomeSentAt', 'wentLiveAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == leadId &&
+        isValidTrackingCode(data.trackingCode) &&
+        data.restaurantName is string && data.restaurantName.size() >= 2 && data.restaurantName.size() <= 120 &&
+        data.city is string && data.city.size() <= 120 &&
+        data.serviceLayout is string && data.serviceLayout.size() >= 1 && data.serviceLayout.size() <= 48 &&
+        data.tables is string && data.tables.size() <= 24 &&
+        data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100 &&
+        data.phone is string && data.phone.matches('^[6-9][0-9]{9}$') &&
+        isValidOptionalEmail(data.email) &&
+        data.source in ['homepage_form', 'telecaller', 'manual'] &&
+        isValidOnboardingStage(data.stage) &&
+        data.assignedTo is string && data.assignedTo.size() <= 80 &&
+        data.followUpDate is string && data.followUpDate.size() <= 32 &&
+        data.internalNotes is string && data.internalNotes.size() <= 2000 &&
+        data.publicNote is string && data.publicNote.size() <= 320 &&
+        data.linkedRestaurantId is string &&
+        (data.linkedRestaurantId == '' || isValidId(data.linkedRestaurantId)) &&
+        data.linkedRestaurantSlug is string && data.linkedRestaurantSlug.size() <= 48 &&
+        isValidOnboardingChecklist(data.checklist) &&
+        (!('welcomeSentAt' in data) || (data.welcomeSentAt is string && data.welcomeSentAt.size() <= 40)) &&
+        (!('wentLiveAt' in data) || (data.wentLiveAt is string && data.wentLiveAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnboardingTracker(data, trackingCode) {
+      return data.keys().hasAll([
+          'trackingCode', 'leadId', 'restaurantName', 'city', 'serviceLayout', 'tables',
+          'stage', 'linkedRestaurantId', 'linkedRestaurantSlug', 'liveMenuUrl',
+          'adminLoginUrl', 'checklist', 'publicNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'trackingCode', 'leadId', 'restaurantName', 'city', 'serviceLayout', 'tables',
+          'stage', 'linkedRestaurantId', 'linkedRestaurantSlug', 'liveMenuUrl',
+          'adminLoginUrl', 'checklist', 'publicNote', 'wentLiveAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.trackingCode == trackingCode &&
+        isValidId(data.leadId) &&
+        data.restaurantName is string && data.restaurantName.size() >= 2 && data.restaurantName.size() <= 120 &&
+        data.city is string && data.city.size() <= 120 &&
+        data.serviceLayout is string && data.serviceLayout.size() >= 1 && data.serviceLayout.size() <= 48 &&
+        data.tables is string && data.tables.size() <= 24 &&
+        isValidOnboardingStage(data.stage) &&
+        data.linkedRestaurantId is string &&
+        (data.linkedRestaurantId == '' || isValidId(data.linkedRestaurantId)) &&
+        data.linkedRestaurantSlug is string && data.linkedRestaurantSlug.size() <= 48 &&
+        isValidHttpUrl(data.liveMenuUrl) &&
+        isValidHttpUrl(data.adminLoginUrl) &&
+        isValidOnboardingChecklist(data.checklist) &&
+        data.publicNote is string && data.publicNote.size() <= 320 &&
+        (!('wentLiveAt' in data) || (data.wentLiveAt is string && data.wentLiveAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ── 1. Trusted Admin Registry (/admins/{uid}) ─────────────────────────
     match /admins/{uid} {
       allow get: if isVerifiedUser() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
@@ -744,6 +855,89 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         isSuperAdmin();
       allow delete: if isVerifiedUser() && isValidId(mediaId) && isSuperAdmin();
+    }
+
+    // ── 8. Super Admin Onboarding Leads (/onboardingLeads/{leadId}) ───────
+    match /onboardingLeads/{leadId} {
+      allow get: if isVerifiedUser() && isValidId(leadId) && isSuperAdmin();
+      allow list: if isVerifiedUser() && isSuperAdmin();
+      allow create: if isValidId(leadId) &&
+        isValidOnboardingLead(incoming(), leadId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().source == 'homepage_form' &&
+            incoming().stage == 'new_lead' &&
+            incoming().assignedTo == '' &&
+            incoming().internalNotes == '' &&
+            incoming().linkedRestaurantId == '' &&
+            incoming().linkedRestaurantSlug == '' &&
+            incoming().checklist.outletCreated == false &&
+            incoming().checklist.menuUploaded == false &&
+            incoming().checklist.staffInvited == false &&
+            incoming().checklist.testOrderVerified == false &&
+            incoming().checklist.qrPackShared == false &&
+            existsAfter(/databases/$(database)/documents/onboardingTrackers/$(incoming().trackingCode))
+          ) ||
+          (isVerifiedUser() && isSuperAdmin())
+        );
+      allow update: if isVerifiedUser() && isValidId(leadId) &&
+        isValidOnboardingLead(incoming(), leadId) &&
+        incoming().id == existing().id &&
+        incoming().trackingCode == existing().trackingCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'restaurantName', 'city', 'serviceLayout', 'tables', 'ownerName', 'phone',
+          'email', 'source', 'stage', 'assignedTo', 'followUpDate', 'internalNotes',
+          'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug', 'checklist',
+          'welcomeSentAt', 'wentLiveAt', 'updatedAt'
+        ]) &&
+        isSuperAdmin();
+      allow delete: if isVerifiedUser() && isValidId(leadId) && isSuperAdmin();
+    }
+
+    // ── 9. Public PII-Free Onboarding Trackers (/onboardingTrackers/{code})
+    match /onboardingTrackers/{trackingCode} {
+      allow get: if isValidTrackingCode(trackingCode);
+      allow list: if isVerifiedUser() && (
+        isSuperAdmin() ||
+        (
+          'linkedRestaurantId' in resource.data &&
+          resource.data.linkedRestaurantId is string &&
+          resource.data.linkedRestaurantId != '' &&
+          isRestroAdminFor(resource.data.linkedRestaurantId)
+        )
+      );
+      allow create: if isValidTrackingCode(trackingCode) &&
+        isValidOnboardingTracker(incoming(), trackingCode) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().stage == 'new_lead' &&
+            incoming().linkedRestaurantId == '' &&
+            incoming().linkedRestaurantSlug == '' &&
+            incoming().liveMenuUrl == '' &&
+            incoming().adminLoginUrl == '' &&
+            existsAfter(/databases/$(database)/documents/onboardingLeads/$(incoming().leadId))
+          ) ||
+          (isVerifiedUser() && isSuperAdmin())
+        );
+      allow update: if isVerifiedUser() && isValidTrackingCode(trackingCode) &&
+        isValidOnboardingTracker(incoming(), trackingCode) &&
+        incoming().trackingCode == existing().trackingCode &&
+        incoming().leadId == existing().leadId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'restaurantName', 'city', 'serviceLayout', 'tables', 'stage',
+          'linkedRestaurantId', 'linkedRestaurantSlug', 'liveMenuUrl',
+          'adminLoginUrl', 'checklist', 'publicNote', 'wentLiveAt', 'updatedAt'
+        ]) &&
+        isSuperAdmin();
+      allow delete: if isVerifiedUser() && isValidTrackingCode(trackingCode) && isSuperAdmin();
     }
   }
 }
