@@ -34,6 +34,11 @@ service cloud.firestore {
         (val.size() == 0 || (val.size() >= 2 && val.size() <= 40 && val.matches('^[a-z0-9][a-z0-9_\\-]{1,39}$')));
     }
 
+    function isValidOptionalUpiId(val) {
+      return val is string &&
+        (val.size() == 0 || (val.size() >= 5 && val.size() <= 160 && val.matches('^[a-zA-Z0-9._\\-]{2,128}@[a-zA-Z0-9]{2,64}$')));
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -206,7 +211,7 @@ service cloud.firestore {
           'id', 'name', 'subtitle', 'venueMode', 'dietaryType', 'currencySymbol', 'taxRate',
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-          'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
+          'kitchenHygieneNote', 'username', 'customUrl', 'upiId', 'upiPayeeName', 'isActive',
           'acceptingOrders', 'deletedAt', 'customCategories', 'menu', 'createdAt', 'updatedAt'
         ]) &&
         data.id == restaurantId &&
@@ -229,6 +234,8 @@ service cloud.firestore {
         data.kitchenHygieneNote is string && data.kitchenHygieneNote.size() <= 180 &&
         (!('username' in data) || isValidUsername(data.username)) &&
         (!('customUrl' in data) || isValidHttpUrl(data.customUrl)) &&
+        (!('upiId' in data) || isValidOptionalUpiId(data.upiId)) &&
+        (!('upiPayeeName' in data) || (data.upiPayeeName is string && data.upiPayeeName.size() <= 100)) &&
         data.isActive is bool &&
         (!('acceptingOrders' in data) || data.acceptingOrders is bool) &&
         (!('deletedAt' in data) || (data.deletedAt is string && data.deletedAt.size() <= 40)) &&
@@ -367,8 +374,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'restaurantId', 'restaurantName', 'tokenNumber', 'status',
           'fulfillmentType', 'tableNumber', 'customerName', 'customerPhoneMasked',
-          'phoneHash', 'paymentMethod', 'paymentStatus', 'items', 'estimatedMinutes',
-          'subtotal', 'tax', 'total', 'estimatedCost', 'pings',
+          'phoneHash', 'paymentMethod', 'paymentStatus', 'upiRefLast4', 'paymentVerifiedAt',
+          'items', 'estimatedMinutes', 'subtotal', 'tax', 'total', 'estimatedCost', 'pings',
           'createdAt', 'updatedAt', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt'
         ]) &&
         data.id == orderId &&
@@ -383,7 +390,9 @@ service cloud.firestore {
         data.customerPhoneMasked is string && data.customerPhoneMasked.size() >= 4 && data.customerPhoneMasked.size() <= 24 &&
         data.phoneHash is string && data.phoneHash.size() >= 16 && data.phoneHash.size() <= 64 && data.phoneHash.matches('^[a-f0-9]+$') &&
         data.paymentMethod in ['upi', 'card', 'counter'] &&
-        data.paymentStatus in ['paid', 'pay_at_counter'] &&
+        data.paymentStatus in ['paid', 'pending_verification', 'pay_at_counter'] &&
+        (!('upiRefLast4' in data) || (data.upiRefLast4 is string && data.upiRefLast4.size() <= 12 && data.upiRefLast4.matches('^[a-zA-Z0-9]{0,12}$'))) &&
+        (!('paymentVerifiedAt' in data) || (data.paymentVerifiedAt is string && data.paymentVerifiedAt.size() <= 40)) &&
         data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
         data.items[0] is map &&
         data.estimatedMinutes is number && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 120 &&
@@ -470,7 +479,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'trackingCode', 'restaurantName', 'city', 'serviceLayout', 'tables',
-          'ownerName', 'phone', 'email', 'configuredAdminEmail', 'source', 'stage', 'assignedTo',
+          'ownerName', 'phone', 'email', 'configuredAdminEmail', 'upiId', 'upiPayeeName',
+          'source', 'stage', 'assignedTo',
           'followUpDate', 'internalNotes', 'publicNote', 'linkedRestaurantId',
           'linkedRestaurantSlug', 'checklist', 'welcomeSentAt', 'wentLiveAt',
           'createdAt', 'updatedAt'
@@ -485,6 +495,8 @@ service cloud.firestore {
         data.phone is string && data.phone.matches('^[6-9][0-9]{9}$') &&
         isValidOptionalEmail(data.email) &&
         (!('configuredAdminEmail' in data) || isValidOptionalEmail(data.configuredAdminEmail)) &&
+        (!('upiId' in data) || isValidOptionalUpiId(data.upiId)) &&
+        (!('upiPayeeName' in data) || (data.upiPayeeName is string && data.upiPayeeName.size() <= 100)) &&
         data.source in ['homepage_form', 'telecaller', 'manual'] &&
         isValidOnboardingStage(data.stage) &&
         data.assignedTo is string && data.assignedTo.size() <= 80 &&
@@ -631,8 +643,8 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'subtitle', 'venueMode', 'dietaryType', 'taxRate', 'estimatedPrepMinutes',
               'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
-              'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'acceptingOrders',
-              'customCategories', 'menu', 'updatedAt'
+              'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'upiId', 'upiPayeeName',
+              'acceptingOrders', 'customCategories', 'menu', 'updatedAt'
             ]) &&
             isRestroAdminFor(restaurantId)
           ) ||
@@ -641,8 +653,8 @@ service cloud.firestore {
               'name', 'subtitle', 'venueMode', 'dietaryType', 'currencySymbol', 'taxRate',
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
-              'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
-              'acceptingOrders', 'deletedAt', 'customCategories', 'menu', 'updatedAt'
+              'kitchenHygieneNote', 'username', 'customUrl', 'upiId', 'upiPayeeName',
+              'isActive', 'acceptingOrders', 'deletedAt', 'customCategories', 'menu', 'updatedAt'
             ]) &&
             isSuperAdmin()
           )
@@ -741,6 +753,7 @@ service cloud.firestore {
         isValidOrder(incoming(), orderId) &&
         incoming().status == 'placed' &&
         incoming().pings.size() == 0 &&
+        !('paymentVerifiedAt' in incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         restaurantAcceptingOrders(incoming().restaurantId) &&
@@ -771,26 +784,37 @@ service cloud.firestore {
           (
             isVerifiedUser() &&
             (
-              (existing().status != 'completed' && existing().status != 'cancelled')
-                ? isRestroAdminFor(existing().restaurantId)
-                : isSuperAdmin()
-            ) &&
-            (
-              // Action 1: Advance kitchen status (with optional auto-ping)
-              // Enforce strict 90-second customer cancellation slab before kitchen can accept a 'placed' order
+              // Action 3: 1-click Confirm Paid for UPI / counter orders (allowed immediately, even during 90s grace window or after completion)
+              (
+                existing().status != 'cancelled' &&
+                isRestroAdminFor(existing().restaurantId) &&
+                incoming().paymentStatus == 'paid' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentVerifiedAt', 'updatedAt'])
+              ) ||
               (
                 (
-                  existing().status != 'placed' ||
-                  incoming().status == 'placed' ||
-                  incoming().status == 'cancelled' ||
-                  request.time >= existing().createdAt + duration.value(90, 's')
+                  (existing().status != 'completed' && existing().status != 'cancelled')
+                    ? isRestroAdminFor(existing().restaurantId)
+                    : isSuperAdmin()
                 ) &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt', 'pings', 'updatedAt'
-                ])
-              ) ||
-              // Action 2: Send customer ready ping without status change
-              incoming().diff(existing()).affectedKeys().hasOnly(['pings', 'updatedAt'])
+                (
+                  // Action 1: Advance kitchen status (with optional auto-ping)
+                  // Enforce strict 90-second customer cancellation slab before kitchen can accept a 'placed' order
+                  (
+                    (
+                      existing().status != 'placed' ||
+                      incoming().status == 'placed' ||
+                      incoming().status == 'cancelled' ||
+                      request.time >= existing().createdAt + duration.value(90, 's')
+                    ) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'status', 'preparingAt', 'readyAt', 'completedAt', 'cancelledAt', 'pings', 'updatedAt'
+                    ])
+                  ) ||
+                  // Action 2: Send customer ready ping without status change
+                  incoming().diff(existing()).affectedKeys().hasOnly(['pings', 'updatedAt'])
+                )
+              )
             )
           )
         );
@@ -893,9 +917,9 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'restaurantName', 'city', 'serviceLayout', 'tables', 'ownerName', 'phone',
-          'email', 'configuredAdminEmail', 'source', 'stage', 'assignedTo', 'followUpDate',
-          'internalNotes', 'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug',
-          'checklist', 'welcomeSentAt', 'wentLiveAt', 'updatedAt'
+          'email', 'configuredAdminEmail', 'upiId', 'upiPayeeName', 'source', 'stage',
+          'assignedTo', 'followUpDate', 'internalNotes', 'publicNote', 'linkedRestaurantId',
+          'linkedRestaurantSlug', 'checklist', 'welcomeSentAt', 'wentLiveAt', 'updatedAt'
         ]) &&
         isSuperAdmin();
       allow delete: if isVerifiedUser() && isValidId(leadId) && isSuperAdmin();

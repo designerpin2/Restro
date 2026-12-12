@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -23,8 +23,10 @@ import {
   Sparkles,
   ExternalLink,
   Rocket,
+  Smartphone,
 } from 'lucide-react';
 import { getRestaurantLoginUrl } from '../firebase';
+import { getUpiIdError, normalizeUpiId } from '../utils/validation';
 import { useRestaurantOnboardingTracker } from '../hooks/useOnboarding';
 import {
   getChecklistProgress,
@@ -109,6 +111,7 @@ interface RestroAdminViewProps {
   ) => Promise<Restaurant>;
   onDeleteExpense: (restaurantId: string, expenseId: string) => Promise<Restaurant>;
   onSimulateScan: (restaurantId: string, fulfillment: FulfillmentType, tableNumber?: string) => void;
+  onConfirmOrderPayment?: (orderId: string) => Promise<Order>;
   onOpenOnboardingTracker?: (trackingCode: string) => void;
 }
 
@@ -214,6 +217,7 @@ export function RestroAdminView({
   onAddExpense,
   onDeleteExpense,
   onSimulateScan,
+  onConfirmOrderPayment,
   onOpenOnboardingTracker,
 }: RestroAdminViewProps) {
   const [internalSubTab, setInternalSubTab] = useState<AdminSubTab>('pnl');
@@ -224,6 +228,71 @@ export function RestroAdminView({
   };
   const onboardingTracker = useRestaurantOnboardingTracker(activeRestaurant.id, true);
   const [dismissedLiveOnboardingBanner, setDismissedLiveOnboardingBanner] = useState(false);
+
+  // Direct UPI ID settings (0% fee checkout QR)
+  const [upiIdInput, setUpiIdInput] = useState(activeRestaurant.upiId ?? '');
+  const [upiPayeeInput, setUpiPayeeInput] = useState(
+    activeRestaurant.upiPayeeName ?? activeRestaurant.name
+  );
+  const [upiSaving, setUpiSaving] = useState(false);
+  const [upiNotice, setUpiNotice] = useState<string | null>(null);
+  const [upiError, setUpiError] = useState<string | null>(null);
+  const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null);
+  const [orderPayNotice, setOrderPayNotice] = useState<string | null>(null);
+  const [orderPayError, setOrderPayError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUpiIdInput(activeRestaurant.upiId ?? '');
+    setUpiPayeeInput(activeRestaurant.upiPayeeName ?? activeRestaurant.name);
+    setUpiNotice(null);
+    setUpiError(null);
+  }, [activeRestaurant.id, activeRestaurant.upiId, activeRestaurant.upiPayeeName, activeRestaurant.name]);
+
+  const handleSaveDirectUpi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUpiError(null);
+    setUpiNotice(null);
+    const cleanedUpi = normalizeUpiId(upiIdInput);
+    const err = getUpiIdError(cleanedUpi, false);
+    if (err) {
+      setUpiError(err);
+      return;
+    }
+    setUpiSaving(true);
+    try {
+      await onUpdateRestaurant(activeRestaurant.id, {
+        upiId: cleanedUpi,
+        upiPayeeName: upiPayeeInput.trim() || activeRestaurant.name,
+      });
+      setUpiNotice(
+        cleanedUpi
+          ? `Direct UPI active (${cleanedUpi}). Customers now get an exact-amount UPI QR at checkout.`
+          : 'Direct UPI ID cleared.'
+      );
+      window.setTimeout(() => setUpiNotice(null), 5000);
+    } catch (saveErr) {
+      setUpiError(extractReadableError(saveErr, 'Could not save UPI settings. Please try again.'));
+    } finally {
+      setUpiSaving(false);
+    }
+  };
+
+  const handleConfirmOrderPaid = async (ord: Order) => {
+    if (!onConfirmOrderPayment || confirmingPayId === ord.id) return;
+    setConfirmingPayId(ord.id);
+    setOrderPayError(null);
+    try {
+      await onConfirmOrderPayment(ord.id);
+      setOrderPayNotice(
+        `Order #${ord.tokenNumber} marked Paid (${formatMoney(ord.total, activeRestaurant.currencySymbol)}).`
+      );
+      window.setTimeout(() => setOrderPayNotice(null), 4000);
+    } catch (err) {
+      setOrderPayError(extractReadableError(err, 'Could not confirm payment. Please try again.'));
+    } finally {
+      setConfirmingPayId(null);
+    }
+  };
 
   // Expense form state
   const [expCategory, setExpCategory] = useState<ExpenseCategory>('Raw Ingredients');
@@ -1058,6 +1127,81 @@ export function RestroAdminView({
                 </div>
               </div>
 
+              {/* Direct UPI ID Setup (0% Gateway Fee) */}
+              <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-semibold text-[#141413] inline-flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 text-[#166534]" />
+                      Direct UPI Collection (0% Fee)
+                    </h2>
+                    <p className="text-xs text-[#6B6B65] mt-0.5">
+                      Guests get a dynamic exact-amount UPI QR at checkout and pay directly to your UPI ID.
+                    </p>
+                  </div>
+                  {activeRestaurant.upiId && (
+                    <span className="shrink-0 text-[11px] font-semibold text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-lg">
+                      Active
+                    </span>
+                  )}
+                </div>
+
+                <form onSubmit={handleSaveDirectUpi} className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="restro-upi-id"
+                      className="block text-xs font-medium text-[#575752] mb-1"
+                    >
+                      Outlet UPI ID (VPA)
+                    </label>
+                    <input
+                      id="restro-upi-id"
+                      type="text"
+                      value={upiIdInput}
+                      onChange={(e) => setUpiIdInput(e.target.value)}
+                      placeholder="e.g. panditdhaba@okaxis or 9876543210@ybl"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:bg-white focus:border-[#166534] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="restro-upi-payee"
+                      className="block text-xs font-medium text-[#575752] mb-1"
+                    >
+                      UPI Payee / Account Holder Name
+                    </label>
+                    <input
+                      id="restro-upi-payee"
+                      type="text"
+                      value={upiPayeeInput}
+                      onChange={(e) => setUpiPayeeInput(e.target.value)}
+                      placeholder={`e.g. ${activeRestaurant.name}`}
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413] focus:bg-white focus:border-[#166534] focus:outline-none"
+                    />
+                  </div>
+
+                  {upiError && (
+                    <p className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2">
+                      {upiError}
+                    </p>
+                  )}
+                  {upiNotice && (
+                    <p className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-3 py-2">
+                      {upiNotice}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={upiSaving}
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-[#141413] hover:bg-[#2C2C2A] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {upiSaving ? 'Saving UPI ID...' : 'Save Direct UPI Settings'}
+                  </button>
+                </form>
+              </div>
+
               <div className="bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-4">
                 <h2 className="font-display text-lg font-semibold text-[#141413]">
                   Top Selling Dishes Today
@@ -1648,14 +1792,25 @@ export function RestroAdminView({
                 Order History Ledger
               </h2>
               <p className="text-xs text-[#6B6B65] mt-0.5">
-                Read-only record of all orders for {activeRestaurant.name}. Live kitchen status changes
-                are handled on the Kitchen Control Desk.
+                Complete order &amp; payment ledger for {activeRestaurant.name}. Verify pending direct UPI
+                payments in 1 click here or on the Kitchen Display.
               </p>
             </div>
             <span className="font-mono tabular-nums text-xs text-[#6B6B65]">
               {filteredOrders.length} of {restaurantOrders.length} orders
             </span>
           </div>
+
+          {orderPayNotice && (
+            <p className="text-xs font-medium text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] rounded-xl px-3.5 py-2.5">
+              {orderPayNotice}
+            </p>
+          )}
+          {orderPayError && (
+            <p className="text-xs font-medium text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl px-3.5 py-2.5">
+              {orderPayError}
+            </p>
+          )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 sm:max-w-sm">
@@ -1747,19 +1902,46 @@ export function RestroAdminView({
                       <OrderItemListInline items={ord.items} className="text-[#575752] mt-0.5" />
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                      <span className="text-[11px] font-medium text-[#6B6B65]">
-                        Kitchen Status (View Only)
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${statusMeta.badgeClass}`}
-                      >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
-                          aria-hidden="true"
-                        />
-                        {statusMeta.label}
-                      </span>
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${statusMeta.badgeClass}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                            aria-hidden="true"
+                          />
+                          {statusMeta.label}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            ord.paymentStatus === 'paid'
+                              ? 'text-[#166534]'
+                              : ord.paymentStatus === 'pending_verification'
+                                ? 'text-[#B45309]'
+                                : 'text-[#6B6B65]'
+                          }`}
+                        >
+                          {ord.paymentStatus === 'paid'
+                            ? 'Paid'
+                            : ord.paymentStatus === 'pending_verification'
+                              ? `UPI · Verify${ord.upiRefLast4 ? ` (••${ord.upiRefLast4})` : ''}`
+                              : 'Pay at Counter'}
+                        </span>
+                      </div>
+                      {onConfirmOrderPayment &&
+                        ord.status !== 'cancelled' &&
+                        ord.paymentStatus === 'pending_verification' && (
+                          <button
+                            type="button"
+                            disabled={confirmingPayId === ord.id}
+                            onClick={() => void handleConfirmOrderPaid(ord)}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {confirmingPayId === ord.id ? 'Saving...' : 'Confirm Paid'}
+                          </button>
+                        )}
                     </div>
                   </div>
                 );
@@ -1821,14 +2003,35 @@ export function RestroAdminView({
                             : ord.fulfillmentType === 'takeaway'
                               ? 'Takeaway'
                               : 'Counter Queue'}
-                          <p className="text-[11px] text-[#8E8E87] uppercase">
-                            {ord.paymentMethod}
+                          <p className="text-[11px] mt-0.5 flex items-center gap-1.5">
+                            <span className="uppercase text-[#8E8E87]">{ord.paymentMethod}</span>
+                            <span
+                              className={`font-semibold ${
+                                ord.paymentStatus === 'paid'
+                                  ? 'text-[#166534]'
+                                  : ord.paymentStatus === 'pending_verification'
+                                    ? 'text-[#B45309]'
+                                    : 'text-[#6B6B65]'
+                              }`}
+                            >
+                              ·{' '}
+                              {ord.paymentStatus === 'paid'
+                                ? 'Paid'
+                                : ord.paymentStatus === 'pending_verification'
+                                  ? 'Verify UPI'
+                                  : 'Counter'}
+                            </span>
                           </p>
+                          {ord.upiRefLast4 && (
+                            <p className="font-mono text-[10px] text-[#6B6B65]">
+                              UTR ••••{ord.upiRefLast4}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 px-3 max-w-xs text-[#141413]">
                           <OrderItemListInline items={ord.items} />
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap">
+                        <td className="py-3 px-3 whitespace-nowrap space-y-1.5">
                           <span
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${statusMeta.badgeClass}`}
                           >
@@ -1838,8 +2041,23 @@ export function RestroAdminView({
                             />
                             {statusMeta.label}
                           </span>
+                          {onConfirmOrderPayment &&
+                            ord.status !== 'cancelled' &&
+                            ord.paymentStatus === 'pending_verification' && (
+                              <div>
+                                <button
+                                  type="button"
+                                  disabled={confirmingPayId === ord.id}
+                                  onClick={() => void handleConfirmOrderPaid(ord)}
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  {confirmingPayId === ord.id ? 'Saving...' : 'Confirm Paid'}
+                                </button>
+                              </div>
+                            )}
                           {(ord.completedAt || ord.readyAt || ord.preparingAt) && (
-                            <p className="mt-1 font-mono tabular-nums text-[10px] text-[#6B6B65]">
+                            <p className="font-mono tabular-nums text-[10px] text-[#6B6B65]">
                               {ord.completedAt
                                 ? `Done ${new Date(ord.completedAt).toLocaleTimeString([], {
                                     hour: '2-digit',

@@ -118,39 +118,37 @@ Legacy URL aliases (`/restaurant/<slug>/...`, `/r/<id>`, `/<slug>`, `/restro-log
   - Displayed as a compact tag (`Offer`, `Combo`, `B1G1`, etc.) beside the item name in **Checkout Drawer**, **Live Order Tracker**, **Kitchen Display Tickets**, **Admin Order History**, and **Sales Reports**.
 
 ### 5.4 Customer Menu, Cart, Checkout & Live Tracker
-- **Menu Browsing**: Category filter chips, Veg/Non-Veg indicators (`DietIcon`), dish search, availability gating, and customizable dish modal (`MenuItemModal` — plate sizes, spice level, Desi Ghee add-on, modifiers, kitchen notes).
-- **Checkout (`CheckoutDrawer`)**:
+- **Menu Browsing**: Category filter chips, dietary-aware filtering (outlets marked `Pure Veg` hide the Non-Veg option and non-veg dishes automatically; `Both` shows `All / Veg / Non-Veg`), dish search, availability gating, and customizable dish modal (`MenuItemModal` — plate sizes, spice level, Desi Ghee add-on, modifiers, kitchen notes).
+- **Checkout (`CheckoutDrawer`) & Direct UPI ID (0% Fee)**:
   - Fulfillment selector: Dine-In (Table #), Street Counter Queue, or Takeaway Desk.
   - Validated Guest Name and **10-digit Indian Mobile Number** (`^[6-9]\d{9}$`).
-  - Payment selection: UPI, Card, or Pay at Counter.
+  - Payment selection: Direct UPI (0% fee), Card, or Pay at Counter. When the outlet has configured a `upiId`, selecting UPI renders a **live dynamic exact-amount NPCI UPI QR code** (`upi://pay?pa=...&pn=...&am=...&cu=INR&tn=...`), mobile UPI app deep-link, copyable VPA, and an optional last-4-digit UTR reference (`paymentStatus: 'pending_verification'`).
   - Atomic sequential order token (`#108+`) via Firestore transaction on `/counters/global` + atomic PII split into `/orders/{id}` and `/orderContacts/{id}`.
 - **90-Second Cancellation & Live Tracker (`LiveOrderTracker`)**:
   - Live countdown synced with `/api/time` UTC clock offset (`ORDER_CANCEL_WINDOW_SECONDS = 90`).
-  - Real-time progression (`Placed` → `Preparing` → `Ready to Pick` → `Completed` / `Cancelled`), audible ready chime, kitchen ping banner, and cross-device SHA-256 `phoneHash` order history lookup.
+  - Real-time progression (`Placed` → `Preparing` → `Ready to Pick` → `Completed` / `Cancelled`), live UPI payment status (`Payment Confirmed` / `UPI · Awaiting Kitchen Verification` + `UTR ••••XXXX` / `Pay at counter`), audible ready chime, kitchen ping banner, and cross-device SHA-256 `phoneHash` order history lookup.
 
 ### 5.5 Kitchen Display System (KDS)
-- 4-column live board (`01. Incoming Queue`, `02. Preparing`, `03. Ready to Pick`, `04. Order Complete`) with 90s lock indicator while customer cancel window is active.
+- 4-column live board (`01. Incoming Queue`, `02. Preparing`, `03. Ready to Pick`, `04. Order Complete`) with smooth enter/exit animations, 14s new-order arrival pulse, 90s lock indicator while customer cancel window is active, and 1-click **`Confirm Paid`** verification button on pending Direct UPI tickets.
 - Audible new-order chime (`Web Audio API`), elapsed timer vs. prep estimate, promo tag badges on line items, guest ping actions (In-App Screen, WhatsApp, SMS), and auto-cleanup keeping the 4 most recent completed tickets visible while archiving 100% permanently in Order History.
 
 ### 5.6 Restaurant Admin Panel (`RestroAdminView`) — 7 Tabs
-1. **Daily P&L (`daily-pnl`)**: Revenue, COGS, gross margin, operating expenses across 5 categories, net profit.
+1. **Daily P&L (`daily-pnl`)**: Revenue, COGS, gross margin, operating expenses across 5 categories, net profit, and **Direct UPI Collection (0% Fee)** setup (`upiId` + `upiPayeeName`).
 2. **Sales Reports (`sales-report`)**: Period filters (`day`, `week`, `month`, `quarter`, `year`, `all`), top dishes, promo-tagged items, CSV export.
 3. **Menu & Categories (`menu`)**: Independent Dish CRUD, Category CRUD (`MenuCategoriesManager`), Dish Image Upload (`≤500 KB`), and opt-in AI Printed Menu Pamphlet Scanner (`MenuPamphletScanner`).
 4. **Daily Specials (`daily-specials`)**: Full Promo/Offer Banner CRUD with multi-dish linking and manual artwork upload.
-5. **Order History (`order-history`)**: Strictly read-only ledger with status filters, stage timestamps, and inline promo tags (`Offer`/`Combo`/`B1G1`).
+5. **Order History (`order-history`)**: Read-only order ledger with status filters, stage timestamps, inline promo tags (`Offer`/`Combo`/`B1G1`), and 1-click **`Confirm Paid`** UPI payment confirmation.
 6. **Kitchen & Staff Team (`team-chefs`)**: Outlet login link copy + multi-user staff/chef email management.
 7. **QR Sticker Studio (`qr-stickers`)**: Outlet branding controls, bulk Table QR poster generator (1–100 tables), Street Queue & Takeaway standees, print-optimized CSS, and `Maintained by Mahishka Digal.` footer block.
 
-### 5.7 Super Admin Panel (`SuperAdminView`) — 8 Tabs
+### 5.7 Super Admin Panel (`SuperAdminView`) — 8 Tabs & Global Overlays
+- **Global Top-Right `Add Restaurant` CTA**: Opens `SuperAdminAddRestaurantOverlay` (80% width, left-to-right slide-over) from any tab with **Step 1 (Onboard New Restaurant: `Pure Veg`/`Non-Veg`/`Both`, Direct UPI ID & Payee Name, Emails, `kasaqr.in` URL)** → **Step 2 (Add Dish to the Menu: `Add Dish Manually`, `Scan Printed Menu Card`, and `Map Dishes to Restaurant`)**.
+- **Responsive Mobile Navigation**: Hamburger menu button beside the KasaQR logo opens a **60% width left-to-right navigation drawer** across Homepage, Super Admin, Restaurant Admin, and Kitchen views.
 1. **Onboarding & Leads (`onboarding`) — Phase 1 Business Hub**:
-   - Stores and manages all incoming homepage leads (captured in parallel with the Google Sheet webhook) plus manually added telecaller/walk-in/WhatsApp/referral leads.
-   - 5 KPI cards: Total Leads, New / Uncontacted, In Progress, Stalled (>24h no update), and Live Cafes.
-   - Stage workflow: `New Lead` → `Telecaller Contacted` → `Menu Collected` → `Outlet Configured` → `QR Shared` → `Live`, plus `On Hold` and `Dropped`.
-   - 5-step interactive Go-Live Readiness Checklist (`Profile & URL Created`, `Menu Uploaded (≥5 dishes)`, `Owner Login Granted`, `QR Pack Generated`, `Test Order Verified`) with progress bar and 1-click **Auto-Check Detected** when linked to an outlet.
-   - **1-Click Create Outlet from Lead**: Auto-fills restaurant profile, custom slug (`https://kasaqr.in/<slug>/menu`), table layout, and owner email, creates the outlet + staff grant, and links the lead + public tracker automatically.
-   - **Mark Cafe Live + WhatsApp "Onboarding Complete & Welcome"**: Marks stage `Live`, updates the public tracker to 100%, and opens a prefilled WhatsApp message (`https://wa.me/91...`) containing the live Menu URL, Staff Login URL, and Live Tracker URL (with one-click copy fallback).
-   - Telecaller CRM fields: Assigned Telecaller, Next Follow-Up Date, Private Internal Notes (Super Admin only), and Public Status Note visible to the restaurant owner.
-2. **Outlets (`outlets`)**: Create/edit/toggle active & accepting-orders status, manage usernames/custom URLs (auto-normalized to `https://kasaqr.in`), private emails, soft-delete with 30-day retention & restore.
+   - Stores and manages all incoming homepage leads (captured in parallel with the Google Sheet webhook), manually added telecaller/walk-in leads, and **Bulk Uploaded Excel/CSV leads** (sample `.xlsx` download + strict validation declining invalid files with `"Try again."`).
+   - **Grid**, **Table**, and **List (semantic `<table>`)** views; clicking any lead opens its full details & actions inside an **80% width left-to-right slide-over overlay**.
+   - 5 KPI cards, 6 active pipeline stages + `On Hold`/`Dropped`, configurable `configuredAdminEmail` & Direct UPI ID, 5-step interactive Go-Live Readiness Checklist with **Auto-Check Detected**, 1-click **Create Outlet from Lead**, and **Mark Cafe Live + WhatsApp "Onboarding Complete & Welcome"**.
+2. **Outlets (`outlets`)**: Edit/toggle active & accepting-orders status, manage usernames/custom URLs (auto-normalized to `https://kasaqr.in`), private emails, Direct UPI ID, soft-delete with 30-day retention & restore.
 3. **Access & Team (`access`)**: Manage `super_admin` and `restro_admin` email grants.
 4. **Sales Reports (`sales-report`)**: Cross-outlet analytics.
 5. **Live Ops (`live-ops`)**: Multi-outlet live ticket queue and status overrides.

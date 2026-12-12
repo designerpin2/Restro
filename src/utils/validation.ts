@@ -47,3 +47,39 @@ export function getIndianPhoneError(raw: string): string | null {
   }
   return null;
 }
+
+const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,128}@[a-zA-Z0-9]{2,64}$/;
+
+/**
+ * Normalizes a UPI Virtual Payment Address (VPA) by trimming whitespace and lowercasing.
+ */
+export function normalizeUpiId(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * Validates a standard NPCI UPI ID (e.g. panditdhaba@okaxis, 9876543210@ybl).
+ */
+export function isValidUpiId(raw: string): boolean {
+  const normalized = normalizeUpiId(raw);
+  if (!normalized || normalized.length > 160) return false;
+  return UPI_ID_REGEX.test(normalized);
+}
+
+/**
+ * Returns an actionable validation error for an optional or required UPI ID, or null if valid.
+ */
+export function getUpiIdError(raw: string, required = false): string | null {
+  const normalized = normalizeUpiId(raw);
+  if (!normalized) {
+    return required ? 'Please enter a valid UPI ID (e.g. yourcafe@okaxis).' : null;
+  }
+  if (!normalized.includes('@')) {
+    return 'UPI ID must include "@" (e.g. panditdhaba@okaxis or 9876543210@ybl).';
+  }
+  if (!UPI_ID_REGEX.test(normalized)) {
+    return 'Enter a valid UPI ID like panditdhaba@okaxis (letters, numbers, ".", "_", "-" before @).';
+  }
+  return null;
+}
+

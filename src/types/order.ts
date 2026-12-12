@@ -6,6 +6,8 @@ export const ORDER_CANCEL_WINDOW_SECONDS = 90;
 
 export type PaymentMethod = 'upi' | 'card' | 'counter';
 
+export type PaymentStatus = 'paid' | 'pending_verification' | 'pay_at_counter';
+
 export type VenueMode = 'hybrid' | 'street_counter';
 
 export type RestaurantDietaryType = 'veg' | 'non_veg' | 'both';
@@ -115,7 +117,9 @@ export interface Order {
   customerPhone: string;
   phoneHash?: string;
   paymentMethod: PaymentMethod;
-  paymentStatus: 'paid' | 'pay_at_counter';
+  paymentStatus: PaymentStatus;
+  upiRefLast4?: string;
+  paymentVerifiedAt?: string;
   items: CartItem[];
   estimatedMinutes: number;
   subtotal: number;
@@ -139,6 +143,8 @@ export interface VenueSettings {
   estimatedPrepMinutes: number;
   address?: string;
   phoneNumbers?: string[];
+  upiId?: string;
+  upiPayeeName?: string;
 }
 
 export interface Restaurant {
@@ -162,6 +168,8 @@ export interface Restaurant {
   customUrl?: string;
   restaurantEmail?: string;
   adminEmail?: string;
+  upiId?: string;
+  upiPayeeName?: string;
   isActive: boolean;
   acceptingOrders?: boolean;
   deletedAt?: string;
@@ -280,6 +288,8 @@ export interface OnboardingLead {
   phone: string;
   email: string;
   configuredAdminEmail?: string;
+  upiId?: string;
+  upiPayeeName?: string;
   source: OnboardingLeadSource;
   stage: OnboardingStage;
   assignedTo: string;

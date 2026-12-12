@@ -7,10 +7,13 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  Layers,
   Mail,
   Plus,
+  QrCode,
   Save,
   ScanLine,
+  Search,
   Store,
   UtensilsCrossed,
   X,
@@ -23,12 +26,14 @@ import {
   sanitizeUsername,
 } from '../firebase';
 import { formatMoney } from '../utils/format';
+import { getUpiIdError, normalizeUpiId } from '../utils/validation';
 import { CategorySelectField } from './CategorySelectField';
 import { DietIcon } from './DietIcon';
 import { DishImageUploadField } from './DishImageUploadField';
 import { MenuPamphletScanner } from './MenuPamphletScanner';
 import type { AddDishInput, CreateRestaurantInput } from '../hooks/useLiveOrders';
 import type {
+  MenuItem,
   Restaurant,
   RestaurantDietaryType,
   SpiceLevel,
@@ -46,6 +51,8 @@ export interface RestaurantOverlayPrefill {
   username?: string;
   venueMode?: VenueMode;
   dietaryType?: RestaurantDietaryType;
+  upiId?: string;
+  upiPayeeName?: string;
 }
 
 interface SuperAdminAddRestaurantOverlayProps {
@@ -68,7 +75,7 @@ interface SuperAdminAddRestaurantOverlayProps {
 }
 
 type OverlayStep = 'outlet_details' | 'add_dishes';
-type DishEntryMode = 'single_dish' | 'scan_pamphlet';
+type DishEntryMode = 'single_dish' | 'scan_pamphlet' | 'map_dishes';
 
 const DIETARY_OPTIONS: Array<{
   value: RestaurantDietaryType;
@@ -126,6 +133,8 @@ export function SuperAdminAddRestaurantOverlay({
   const [rMode, setRMode] = useState<VenueMode>('hybrid');
   const [rDietaryType, setRDietaryType] = useState<RestaurantDietaryType>('both');
   const [rPrep, setRPrep] = useState('10');
+  const [rUpiId, setRUpiId] = useState('');
+  const [rUpiPayeeName, setRUpiPayeeName] = useState('');
   const [rIsActive, setRIsActive] = useState(true);
   const [rBusy, setRBusy] = useState(false);
   const [rError, setRError] = useState<string | null>(null);
@@ -145,6 +154,14 @@ export function SuperAdminAddRestaurantOverlay({
   const [dishBusy, setDishBusy] = useState(false);
   const [dishFeedback, setDishFeedback] = useState<string | null>(null);
   const [dishError, setDishError] = useState<string | null>(null);
+
+  // Step 2 (Tab 3): Map Dishes from Existing Restaurants state
+  const [mapSourceRestaurantId, setMapSourceRestaurantId] = useState<string>('all');
+  const [mapSearch, setMapSearch] = useState('');
+  const [mapCategory, setMapCategory] = useState<string>('all');
+  const [mapDietFilter, setMapDietFilter] = useState<'all' | 'veg' | 'non_veg'>('all');
+  const [selectedMapKeys, setSelectedMapKeys] = useState<string[]>([]);
+  const [mapBusy, setMapBusy] = useState(false);
 
   // Sync live outlet data from Firestore restaurants array
   const activeOutlet = useMemo(() => {
@@ -188,6 +205,8 @@ export function SuperAdminAddRestaurantOverlay({
       setRDietaryType(nextDiet);
       setDishIsVeg(nextDiet !== 'non_veg');
       setRPrep(String(editingRestaurant.estimatedPrepMinutes));
+      setRUpiId(editingRestaurant.upiId ?? '');
+      setRUpiPayeeName(editingRestaurant.upiPayeeName ?? '');
       setRIsActive(editingRestaurant.isActive !== false);
     } else {
       setActiveOutletId(null);
@@ -211,6 +230,8 @@ export function SuperAdminAddRestaurantOverlay({
       setRDietaryType(nextDiet);
       setDishIsVeg(nextDiet !== 'non_veg');
       setRPrep('10');
+      setRUpiId(prefill?.upiId ?? '');
+      setRUpiPayeeName(prefill?.upiPayeeName ?? '');
       setRIsActive(true);
     }
 
@@ -224,6 +245,11 @@ export function SuperAdminAddRestaurantOverlay({
     setDishImageRef('');
     setDishImagePreview('/assets/dishes/special.jpg');
     setDishGhee(false);
+    setMapSourceRestaurantId('all');
+    setMapSearch('');
+    setMapCategory('all');
+    setMapDietFilter('all');
+    setSelectedMapKeys([]);
   }, [open, editingRestaurant, prefill]);
 
   // Close on Escape
@@ -255,10 +281,18 @@ export function SuperAdminAddRestaurantOverlay({
     e.preventDefault();
     if (!rName.trim()) return;
 
+    const upiErr = getUpiIdError(rUpiId);
+    if (upiErr) {
+      setRError(upiErr);
+      return;
+    }
+
     setRBusy(true);
     setRError(null);
     try {
       const cleanedUsername = rUsername.trim();
+      const cleanedUpiId = normalizeUpiId(rUpiId);
+      const cleanedUpiPayee = rUpiPayeeName.trim();
       const targetId = activeOutletId ?? editingRestaurant?.id ?? null;
       const computedCustomUrl = cleanedUsername
         ? getRestaurantPublicUrl(
@@ -288,6 +322,8 @@ export function SuperAdminAddRestaurantOverlay({
           adminEmail: rAdminEmail.trim(),
           username: cleanedUsername,
           customUrl: computedCustomUrl,
+          upiId: cleanedUpiId,
+          upiPayeeName: cleanedUpiPayee,
           isActive: rIsActive,
         });
         setCreatedFallbackOutlet(updated);
@@ -315,6 +351,8 @@ export function SuperAdminAddRestaurantOverlay({
           adminEmail: rAdminEmail.trim() || undefined,
           username: cleanedUsername || undefined,
           customUrl: computedCustomUrl || undefined,
+          upiId: cleanedUpiId || undefined,
+          upiPayeeName: cleanedUpiPayee || undefined,
           venueMode: rMode,
           dietaryType: rDietaryType,
           estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
@@ -398,6 +436,129 @@ export function SuperAdminAddRestaurantOverlay({
         : [],
     [activeOutlet]
   );
+
+  // Source restaurants & catalog for Tab 3: Map Dishes to Restaurant
+  const sourceRestaurants = useMemo(
+    () => restaurants.filter((r) => r.id !== activeOutlet?.id && (r.menu?.length ?? 0) > 0),
+    [restaurants, activeOutlet?.id]
+  );
+
+  const existingDishNamesSet = useMemo(
+    () => new Set((activeOutlet?.menu ?? []).map((m) => m.name.trim().toLowerCase())),
+    [activeOutlet?.menu]
+  );
+
+  const isTargetPureVeg = activeOutlet?.dietaryType === 'veg';
+
+  const allMappableDishes = useMemo(() => {
+    const entries: Array<{
+      key: string;
+      sourceRestaurantId: string;
+      sourceRestaurantName: string;
+      item: MenuItem;
+    }> = [];
+    for (const r of sourceRestaurants) {
+      for (const item of r.menu) {
+        if (isTargetPureVeg && !item.isVeg) continue;
+        entries.push({
+          key: `${r.id}::${item.id}`,
+          sourceRestaurantId: r.id,
+          sourceRestaurantName: r.name,
+          item,
+        });
+      }
+    }
+    return entries;
+  }, [sourceRestaurants, isTargetPureVeg]);
+
+  const mappableCategories = useMemo(
+    () => Array.from(new Set(allMappableDishes.map((d) => d.item.category).filter(Boolean))).sort(),
+    [allMappableDishes]
+  );
+
+  const filteredMappableDishes = useMemo(() => {
+    const q = mapSearch.trim().toLowerCase();
+    return allMappableDishes.filter((entry) => {
+      if (mapSourceRestaurantId !== 'all' && entry.sourceRestaurantId !== mapSourceRestaurantId) {
+        return false;
+      }
+      if (mapCategory !== 'all' && entry.item.category !== mapCategory) {
+        return false;
+      }
+      if (!isTargetPureVeg) {
+        if (mapDietFilter === 'veg' && !entry.item.isVeg) return false;
+        if (mapDietFilter === 'non_veg' && entry.item.isVeg) return false;
+      }
+      if (!q) return true;
+      return (
+        entry.item.name.toLowerCase().includes(q) ||
+        entry.item.category.toLowerCase().includes(q) ||
+        entry.item.description.toLowerCase().includes(q) ||
+        entry.sourceRestaurantName.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    allMappableDishes,
+    mapSourceRestaurantId,
+    mapCategory,
+    mapDietFilter,
+    isTargetPureVeg,
+    mapSearch,
+  ]);
+
+  const toggleMapSelection = (key: string) => {
+    setSelectedMapKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleSelectAllVisibleNew = () => {
+    const newKeys = filteredMappableDishes
+      .filter((entry) => !existingDishNamesSet.has(entry.item.name.trim().toLowerCase()))
+      .map((entry) => entry.key);
+    setSelectedMapKeys((prev) => Array.from(new Set([...prev, ...newKeys])));
+  };
+
+  const handleMapSelectedDishes = async () => {
+    if (!activeOutlet || selectedMapKeys.length === 0) return;
+    const keySet = new Set(selectedMapKeys);
+    const chosen = allMappableDishes.filter((entry) => keySet.has(entry.key));
+    if (chosen.length === 0) return;
+
+    const payload: AddDishInput[] = chosen.map(({ item }) => ({
+      name: item.name,
+      category: item.category || 'Specials',
+      description: item.description || 'Freshly prepared signature dish',
+      price: item.price,
+      costPrice: item.costPrice,
+      prepMinutes: item.prepMinutes,
+      spiceLevel: item.spiceLevel,
+      plateSizes: item.plateSizes,
+      isVeg: isTargetPureVeg ? true : item.isVeg,
+      image: item.image || '/assets/dishes/special.jpg',
+      includeDesiGheeOption: Boolean(
+        item.modifiers?.some((g) =>
+          g.options.some((o) => o.label.toLowerCase().includes('ghee'))
+        )
+      ),
+    }));
+
+    setMapBusy(true);
+    setDishError(null);
+    setDishFeedback(null);
+    try {
+      const res = await onAddBulkDishes(activeOutlet.id, payload);
+      setCreatedFallbackOutlet(res.restaurant);
+      setSelectedMapKeys([]);
+      setDishFeedback(
+        `Mapped ${res.addedCount} ${res.addedCount === 1 ? 'dish' : 'dishes'} onto ${res.restaurant.name}. Total live dishes: ${res.restaurant.menu.length}.`
+      );
+    } catch (err) {
+      setDishError(err instanceof Error ? err.message : 'Could not map selected dishes.');
+    } finally {
+      setMapBusy(false);
+    }
+  };
 
   const outletMenuCount = activeOutlet?.menu.length ?? 0;
   const menuGoalProgress = Math.min(100, Math.round((outletMenuCount / 5) * 100));
@@ -852,6 +1013,58 @@ export function SuperAdminAddRestaurantOverlay({
                       </label>
                     )}
                   </div>
+
+                  {/* Section 3: Direct UPI ID Payment Collection (0% Fee) */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#166534]/30 space-y-3.5">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
+                      <div>
+                        <p className="text-xs font-semibold text-[#141413] flex items-center gap-1.5">
+                          <QrCode className="w-3.5 h-3.5 text-[#166534]" />
+                          Direct UPI Payment Collection (0% Transaction Fee)
+                        </p>
+                        <p className="text-[11px] text-[#6B6B65] mt-0.5">
+                          Optional — if configured, guests see a live exact-amount UPI QR code at
+                          checkout and money settles directly into the owner&apos;s bank account.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534]">
+                        Instant QR
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-[#575752] mb-1">
+                          Restaurant UPI ID (VPA)
+                        </label>
+                        <input
+                          type="text"
+                          value={rUpiId}
+                          onChange={(e) => setRUpiId(e.target.value)}
+                          placeholder="e.g. cafeowner@okicici or 9811012345@ybl"
+                          className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:bg-white focus:border-[#166534] focus:outline-none"
+                        />
+                        <p className="mt-1 text-[11px] text-[#6B6B65]">
+                          Accepts GPay, PhonePe, Paytm, BHIM, or any bank VPA.
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#575752] mb-1">
+                          UPI Payee Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={rUpiPayeeName}
+                          onChange={(e) => setRUpiPayeeName(e.target.value)}
+                          placeholder={rName.trim() || 'e.g. Sharma Ji Chai & Paratha'}
+                          className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm text-[#141413] focus:bg-white focus:border-[#166534] focus:outline-none"
+                        />
+                        <p className="mt-1 text-[11px] text-[#6B6B65]">
+                          Shown to guests inside their UPI app (defaults to Restaurant Name).
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </form>
               ) : activeOutlet ? (
                 <div className="space-y-5">
@@ -906,12 +1119,12 @@ export function SuperAdminAddRestaurantOverlay({
                     </div>
                   )}
 
-                  {/* Mode Switcher: Add Single Dish vs Scan Menu Pamphlet */}
-                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7]">
+                  {/* Mode Switcher: Manual vs Scan Printed Menu Card vs Map Dishes to Restaurant */}
+                  <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#ECECE7] w-full sm:w-fit">
                     <button
                       type="button"
                       onClick={() => setDishEntryMode('single_dish')}
-                      className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         dishEntryMode === 'single_dish'
                           ? 'bg-white text-[#141413] shadow-xs'
                           : 'text-[#575752] hover:text-[#141413]'
@@ -923,7 +1136,7 @@ export function SuperAdminAddRestaurantOverlay({
                     <button
                       type="button"
                       onClick={() => setDishEntryMode('scan_pamphlet')}
-                      className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         dishEntryMode === 'scan_pamphlet'
                           ? 'bg-white text-[#141413] shadow-xs'
                           : 'text-[#575752] hover:text-[#141413]'
@@ -932,10 +1145,22 @@ export function SuperAdminAddRestaurantOverlay({
                       <ScanLine className="w-3.5 h-3.5" />
                       Scan Printed Menu Card
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setDishEntryMode('map_dishes')}
+                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        dishEntryMode === 'map_dishes'
+                          ? 'bg-white text-[#141413] shadow-xs'
+                          : 'text-[#575752] hover:text-[#141413]'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      Map Dishes to Restaurant
+                    </button>
                   </div>
 
                   <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                    {/* Left Column: Add Dish Form or Scanner */}
+                    {/* Left Column: Add Dish Form, Scanner, or Map Dishes Catalog */}
                     <div className="xl:col-span-7">
                       {dishEntryMode === 'single_dish' ? (
                         <form
@@ -1099,7 +1324,7 @@ export function SuperAdminAddRestaurantOverlay({
                             {dishBusy ? 'Adding Dish...' : 'Add Dish to Menu'}
                           </button>
                         </form>
-                      ) : (
+                      ) : dishEntryMode === 'scan_pamphlet' ? (
                         <MenuPamphletScanner
                           restaurantName={activeOutlet.name}
                           existingCategories={existingCategories}
@@ -1113,6 +1338,196 @@ export function SuperAdminAddRestaurantOverlay({
                           }}
                           tone="light"
                         />
+                      ) : (
+                        <div className="bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden flex flex-col">
+                          <div className="p-4 sm:p-5 border-b border-[#ECECE7] space-y-3">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <h3 className="text-sm font-semibold text-[#141413]">
+                                  Map Existing Dishes to {activeOutlet.name}
+                                </h3>
+                                <p className="text-xs text-[#6B6B65]">
+                                  Pick ready-made dishes from other KasaQR outlets to copy onto this
+                                  menu in one click.
+                                </p>
+                              </div>
+                              {isTargetPureVeg && (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] text-[11px] font-semibold text-[#15803D]">
+                                  <DietIcon isVeg={true} />
+                                  Pure Veg Only
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="search"
+                                  value={mapSearch}
+                                  onChange={(e) => setMapSearch(e.target.value)}
+                                  placeholder="Search dish, category, outlet..."
+                                  className="w-full min-h-[38px] pl-8 pr-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413] focus:bg-white focus:border-[#166534] focus:outline-none"
+                                />
+                              </div>
+                              <select
+                                value={mapSourceRestaurantId}
+                                onChange={(e) => setMapSourceRestaurantId(e.target.value)}
+                                className="w-full min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-medium text-[#141413]"
+                              >
+                                <option value="all">
+                                  All Source Outlets ({sourceRestaurants.length})
+                                </option>
+                                {sourceRestaurants.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.name} ({r.menu.length} dishes)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                  value={mapCategory}
+                                  onChange={(e) => setMapCategory(e.target.value)}
+                                  className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white text-xs text-[#141413]"
+                                >
+                                  <option value="all">All Categories</option>
+                                  {mappableCategories.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                      {cat}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                {!isTargetPureVeg && (
+                                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#F2F2EE]">
+                                    {(['all', 'veg', 'non_veg'] as const).map((mode) => (
+                                      <button
+                                        key={mode}
+                                        type="button"
+                                        onClick={() => setMapDietFilter(mode)}
+                                        className={`min-h-[28px] px-2.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                                          mapDietFilter === mode
+                                            ? 'bg-white text-[#141413] shadow-xs'
+                                            : 'text-[#575752]'
+                                        }`}
+                                      >
+                                        {mode === 'all'
+                                          ? 'All'
+                                          : mode === 'veg'
+                                            ? 'Veg'
+                                            : 'Non-Veg'}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 text-[11px]">
+                                <button
+                                  type="button"
+                                  onClick={handleSelectAllVisibleNew}
+                                  className="font-semibold text-[#166534] hover:underline cursor-pointer"
+                                >
+                                  Select All New
+                                </button>
+                                {selectedMapKeys.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedMapKeys([])}
+                                    className="font-semibold text-[#6B6B65] hover:text-[#141413] cursor-pointer"
+                                  >
+                                    Clear ({selectedMapKeys.length})
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {filteredMappableDishes.length === 0 ? (
+                            <div className="p-6 text-center space-y-1.5">
+                              <Layers className="w-6 h-6 text-[#A3A39B] mx-auto" />
+                              <p className="text-xs font-semibold text-[#141413]">
+                                No matching dishes found
+                              </p>
+                              <p className="text-[11px] text-[#6B6B65]">
+                                Try clearing your search filter or add a dish manually first.
+                              </p>
+                            </div>
+                          ) : (
+                            <ul className="divide-y divide-[#ECECE7] max-h-[380px] overflow-y-auto">
+                              {filteredMappableDishes.map((entry) => {
+                                const checked = selectedMapKeys.includes(entry.key);
+                                const alreadyOnMenu = existingDishNamesSet.has(
+                                  entry.item.name.trim().toLowerCase()
+                                );
+                                return (
+                                  <li key={entry.key}>
+                                    <label
+                                      className={`px-4 py-3 flex items-center gap-3 cursor-pointer transition-colors ${
+                                        checked
+                                          ? 'bg-[#F0FDF4]'
+                                          : 'hover:bg-[#FAF9F7]'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleMapSelection(entry.key)}
+                                        className="w-4 h-4 accent-[#166534] shrink-0 cursor-pointer"
+                                      />
+                                      <DietIcon isVeg={entry.item.isVeg} />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          <p className="text-xs font-semibold text-[#141413] truncate">
+                                            {entry.item.name}
+                                          </p>
+                                          {alreadyOnMenu && (
+                                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#ECECE7] text-[#575752]">
+                                              Already on menu
+                                            </span>
+                                          )}
+                                        </div>
+                                        <p className="text-[11px] text-[#6B6B65] truncate">
+                                          {entry.item.category} · From {entry.sourceRestaurantName} ·{' '}
+                                          {entry.item.prepMinutes}m
+                                        </p>
+                                      </div>
+                                      <span className="font-mono tabular-nums text-xs font-semibold text-[#141413] shrink-0">
+                                        {formatMoney(entry.item.price, activeOutlet.currencySymbol)}
+                                      </span>
+                                    </label>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+
+                          <div className="p-4 border-t border-[#ECECE7] bg-[#FAF9F7] flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-xs text-[#575752]">
+                              <strong className="font-mono text-[#141413]">
+                                {selectedMapKeys.length}
+                              </strong>{' '}
+                              {selectedMapKeys.length === 1 ? 'dish' : 'dishes'} selected from{' '}
+                              {filteredMappableDishes.length} shown
+                            </p>
+                            <button
+                              type="button"
+                              disabled={mapBusy || selectedMapKeys.length === 0}
+                              onClick={() => void handleMapSelectedDishes()}
+                              className="min-h-[40px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+                            >
+                              <Layers className="w-3.5 h-3.5" />
+                              {mapBusy
+                                ? 'Mapping Dishes...'
+                                : `Map ${selectedMapKeys.length || ''} Selected ${
+                                    selectedMapKeys.length === 1 ? 'Dish' : 'Dishes'
+                                  }`}
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
 

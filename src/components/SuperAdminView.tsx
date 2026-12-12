@@ -438,28 +438,30 @@ export function SuperAdminView({
   };
 
   return (
-    <div className="min-h-[calc(100dvh-4rem)] flex flex-col lg:flex-row bg-[#FAF9F7]">
-      {/* Mobile Sidebar Toggle Bar */}
-      <div className="lg:hidden bg-white border-b border-[#E5E5E0] px-4 py-3 flex items-center justify-between gap-3">
+    <div className="min-h-[calc(100dvh-4rem)] flex flex-col lg:flex-row bg-[#FAF9F7] min-w-0">
+      {/* Compact Tablet/Mobile Action Bar — Full nav lives in top hamburger 60% slide-over drawer */}
+      <div className="lg:hidden bg-white border-b border-[#E5E5E0] px-4 py-2.5 flex items-center justify-between gap-2.5">
         <button
           type="button"
           onClick={() => setMobileSidebarOpen((v) => !v)}
-          className="min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] inline-flex items-center gap-2 cursor-pointer"
+          className="min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs font-semibold text-[#141413] inline-flex items-center gap-2 min-w-0 cursor-pointer"
         >
-          <PanelLeft className="w-4 h-4 text-[#166534]" />
-          {mobileSidebarOpen ? 'Hide Super Admin Menu' : `Menu · ${activeNavItem.label}`}
+          <PanelLeft className="w-4 h-4 text-[#166534] shrink-0" />
+          <span className="truncate">
+            {mobileSidebarOpen ? 'Hide Sections' : activeNavItem.label}
+          </span>
         </button>
         <button
           type="button"
           onClick={() => handleTriggerAddRestaurant()}
-          className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Add Restaurant
         </button>
       </div>
 
-      {/* Left-Hand Side Menu Bar (Starts directly with Platform Sections) */}
+      {/* Left-Hand Side Menu Bar (Desktop fixed sidebar; mobile toggled compactly or via top hamburger drawer) */}
       <aside
         aria-label="Super Admin navigation"
         className={`${
@@ -678,18 +680,18 @@ export function SuperAdminView({
       </aside>
 
       {/* Main Fluid Content Workspace */}
-      <div className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6 pb-28 lg:pb-12">
+      <div className="flex-1 min-w-0 px-3.5 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6 pb-28 lg:pb-12 overflow-x-clip">
         {/* Contextual Breadcrumb Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#E5E5E0]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-[#E5E5E0]">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-[#575752]">
+            <p className="text-xs font-medium text-[#575752] truncate">
               Super Admin <span aria-hidden="true">/</span>{' '}
               <span className="text-[#141413]">{activeNavItem.label}</span>{' '}
-              <span className="font-mono text-[11px] text-[#6B6B65] ml-1">
+              <span className="hidden sm:inline font-mono text-[11px] text-[#6B6B65] ml-1">
                 ({activeNavItem.pathHint})
               </span>
             </p>
-            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#141413]">
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#141413] truncate">
               {activeNavItem.label}
             </h1>
           </div>

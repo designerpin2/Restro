@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -7,20 +8,27 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Download,
   ExternalLink,
+  FileSpreadsheet,
+  LayoutGrid,
   Link2,
+  List,
   Loader2,
   Mail,
   MapPin,
   MessageCircle,
   Phone,
   Plus,
+  QrCode,
   Rocket,
   Save,
   Search,
   Sparkles,
   Store,
+  Table2,
   Trash2,
+  Upload,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -46,6 +54,11 @@ import type {
 } from '../types/order';
 import type { RestaurantOverlayPrefill } from './SuperAdminAddRestaurantOverlay';
 import {
+  downloadSampleLeadsExcel,
+  parseAndValidateLeadsSpreadsheet,
+  type LeadBulkParseResult,
+} from '../utils/leadBulkImport';
+import {
   buildProgressWhatsAppMessage,
   buildWelcomeWhatsAppMessage,
   buildWhatsAppHref,
@@ -56,7 +69,12 @@ import {
   ONBOARDING_STAGES,
   suggestSlugFromName,
 } from '../utils/onboarding';
-import { getIndianPhoneError, normalizeIndianPhoneInput } from '../utils/validation';
+import {
+  getIndianPhoneError,
+  getUpiIdError,
+  normalizeIndianPhoneInput,
+  normalizeUpiId,
+} from '../utils/validation';
 
 interface SuperAdminOnboardingPanelProps {
   restaurants: Restaurant[];
@@ -70,6 +88,7 @@ interface SuperAdminOnboardingPanelProps {
 }
 
 type StageFilter = 'all' | 'stalled' | OnboardingStage;
+type LeadViewMode = 'grid' | 'table' | 'list';
 
 const SOURCE_LABELS: Record<OnboardingLeadSource, string> = {
   homepage_form: 'Homepage Form',
@@ -87,13 +106,23 @@ export function SuperAdminOnboardingPanel({
   onOpenOnboardingTracker,
   onOpenAddRestaurantWithPrefill,
 }: SuperAdminOnboardingPanelProps) {
-  const { leads, loading, error, createManualLead, updateLead, deleteLead } =
+  const { leads, loading, error, createManualLead, bulkCreateLeads, updateLead, deleteLead } =
     useSuperAdminOnboarding(true);
 
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
+  const [viewMode, setViewMode] = useState<LeadViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Bulk Upload Modal state
+  const [showBulkUpload, setShowBulkUpload] = useState(false);
+  const [bulkResult, setBulkResult] = useState<LeadBulkParseResult | null>(null);
+  const [bulkParsing, setBulkParsing] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkSubmitError, setBulkSubmitError] = useState<string | null>(null);
+  const [bulkBannerNotice, setBulkBannerNotice] = useState<string | null>(null);
+  const bulkFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Manual / Telecaller Lead Modal state
   const [showAddLead, setShowAddLead] = useState(false);
@@ -104,6 +133,8 @@ export function SuperAdminOnboardingPanel({
   const [newOwnerName, setNewOwnerName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newUpiId, setNewUpiId] = useState('');
+  const [newUpiPayeeName, setNewUpiPayeeName] = useState('');
   const [newSource, setNewSource] = useState<OnboardingLeadSource>('telecaller');
   const [newAssignedTo, setNewAssignedTo] = useState('');
   const [newFollowUp, setNewFollowUp] = useState('');
@@ -119,6 +150,8 @@ export function SuperAdminOnboardingPanel({
   const [editPublicNote, setEditPublicNote] = useState('');
   const [editLinkedRestroId, setEditLinkedRestroId] = useState('');
   const [editConfiguredAdminEmail, setEditConfiguredAdminEmail] = useState('');
+  const [editUpiId, setEditUpiId] = useState('');
+  const [editUpiPayeeName, setEditUpiPayeeName] = useState('');
   const [emailSaveBusy, setEmailSaveBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -135,16 +168,25 @@ export function SuperAdminOnboardingPanel({
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   const selectedLead = useMemo(
-    () => leads.find((l) => l.id === selectedLeadId) ?? leads[0] ?? null,
+    () => (selectedLeadId ? leads.find((l) => l.id === selectedLeadId) ?? null : null),
     [leads, selectedLeadId]
   );
 
-  // Keep selectedLeadId synced when leads load
+  // Close 80% lead detail overlay or modals on Escape
   useEffect(() => {
-    if (!selectedLeadId && leads.length > 0) {
-      setSelectedLeadId(leads[0].id);
-    }
-  }, [leads, selectedLeadId]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showBulkUpload && !bulkBusy) {
+        setShowBulkUpload(false);
+      } else if (showAddLead && !addBusy) {
+        setShowAddLead(false);
+      } else if (selectedLeadId && !saveBusy && !convertBusy && !deleteBusy) {
+        setSelectedLeadId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showBulkUpload, bulkBusy, showAddLead, addBusy, selectedLeadId, saveBusy, convertBusy, deleteBusy]);
 
   // Hydrate editable fields when selected lead changes
   useEffect(() => {
@@ -156,6 +198,8 @@ export function SuperAdminOnboardingPanel({
     setEditPublicNote(selectedLead.publicNote);
     setEditLinkedRestroId(selectedLead.linkedRestaurantId);
     setEditConfiguredAdminEmail(selectedLead.configuredAdminEmail || selectedLead.email || '');
+    setEditUpiId(selectedLead.upiId ?? '');
+    setEditUpiPayeeName(selectedLead.upiPayeeName ?? '');
     setConvertSlug(
       selectedLead.linkedRestaurantSlug ||
         suggestSlugFromName(selectedLead.restaurantName, selectedLead.city)
@@ -251,6 +295,11 @@ export function SuperAdminOnboardingPanel({
       setAddError('Please enter a valid email address (or leave it blank).');
       return;
     }
+    const upiErr = getUpiIdError(newUpiId);
+    if (upiErr) {
+      setAddError(upiErr);
+      return;
+    }
     setAddBusy(true);
     try {
       const created = await createManualLead({
@@ -261,6 +310,8 @@ export function SuperAdminOnboardingPanel({
         ownerName: newOwnerName,
         phone: newPhone,
         email: newEmail,
+        upiId: normalizeUpiId(newUpiId),
+        upiPayeeName: newUpiPayeeName.trim(),
         source: newSource,
         assignedTo: newAssignedTo,
         followUpDate: newFollowUp,
@@ -274,6 +325,8 @@ export function SuperAdminOnboardingPanel({
       setNewOwnerName('');
       setNewPhone('');
       setNewEmail('');
+      setNewUpiId('');
+      setNewUpiPayeeName('');
       setNewAssignedTo('');
       setNewFollowUp('');
       setNewNotes('');
@@ -284,11 +337,53 @@ export function SuperAdminOnboardingPanel({
     }
   };
 
+  const handleBulkFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkSubmitError(null);
+    setBulkParsing(true);
+    try {
+      const result = await parseAndValidateLeadsSpreadsheet(file);
+      setBulkResult(result);
+    } finally {
+      setBulkParsing(false);
+      if (bulkFileInputRef.current) {
+        bulkFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleConfirmBulkUpload = async () => {
+    if (!bulkResult || !bulkResult.ok || bulkResult.leads.length === 0) return;
+    setBulkBusy(true);
+    setBulkSubmitError(null);
+    try {
+      const createdCount = await bulkCreateLeads(bulkResult.leads);
+      setShowBulkUpload(false);
+      setBulkResult(null);
+      setBulkBannerNotice(
+        `Bulk uploaded ${createdCount} ${createdCount === 1 ? 'lead' : 'leads'} into Onboarding & Leads with live kasaqr.in trackers.`
+      );
+      window.setTimeout(() => setBulkBannerNotice(null), 5000);
+    } catch (err) {
+      setBulkSubmitError(
+        err instanceof Error ? err.message : 'Could not import leads. Try again.'
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleSaveConfiguredEmail = async () => {
     if (!selectedLead) return;
     const cleanedEmail = editConfiguredAdminEmail.trim().toLowerCase();
     if (cleanedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanedEmail)) {
       setSaveError('Please enter a valid configured admin email address.');
+      return;
+    }
+    const upiErr = getUpiIdError(editUpiId);
+    if (upiErr) {
+      setSaveError(upiErr);
       return;
     }
     setEmailSaveBusy(true);
@@ -299,17 +394,15 @@ export function SuperAdminOnboardingPanel({
         selectedLead,
         {
           configuredAdminEmail: cleanedEmail,
+          upiId: normalizeUpiId(editUpiId),
+          upiPayeeName: editUpiPayeeName.trim(),
         },
         linkedRestaurant
       );
-      setSaveNotice(
-        cleanedEmail
-          ? `Configured admin email updated to ${cleanedEmail}.`
-          : 'Cleared custom configured admin email.'
-      );
+      setSaveNotice('Saved admin email & direct UPI settings for this lead.');
       window.setTimeout(() => setSaveNotice(null), 2800);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Could not update configured admin email.');
+      setSaveError(err instanceof Error ? err.message : 'Could not update configured settings.');
     } finally {
       setEmailSaveBusy(false);
     }
@@ -320,6 +413,11 @@ export function SuperAdminOnboardingPanel({
     const cleanedEmail = editConfiguredAdminEmail.trim().toLowerCase();
     if (cleanedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanedEmail)) {
       setSaveError('Please enter a valid configured admin email address.');
+      return;
+    }
+    const upiErr = getUpiIdError(editUpiId);
+    if (upiErr) {
+      setSaveError(upiErr);
       return;
     }
     setSaveBusy(true);
@@ -337,6 +435,8 @@ export function SuperAdminOnboardingPanel({
           internalNotes: editInternalNotes,
           publicNote: editPublicNote,
           configuredAdminEmail: cleanedEmail,
+          upiId: normalizeUpiId(editUpiId),
+          upiPayeeName: editUpiPayeeName.trim(),
           linkedRestaurantId: linked?.id ?? '',
           linkedRestaurantSlug: nextSlug,
         },
@@ -439,6 +539,9 @@ export function SuperAdminOnboardingPanel({
         .trim()
         .toLowerCase();
 
+      const effectiveUpiId = normalizeUpiId(editUpiId || selectedLead.upiId || '');
+      const effectiveUpiPayee = (editUpiPayeeName || selectedLead.upiPayeeName || '').trim();
+
       const createdOutlet = await onCreateRestaurant({
         name: selectedLead.restaurantName,
         subtitle: selectedLead.city
@@ -457,6 +560,8 @@ export function SuperAdminOnboardingPanel({
         customUrl: `${LIVE_APP_URL}/${safeSlug}/menu`,
         restaurantEmail: selectedLead.email || effectiveAdminEmail || undefined,
         adminEmail: effectiveAdminEmail || undefined,
+        upiId: effectiveUpiId || undefined,
+        upiPayeeName: effectiveUpiPayee || undefined,
       });
 
       const nextChecklist: OnboardingChecklist = {
@@ -638,10 +743,10 @@ export function SuperAdminOnboardingPanel({
         </div>
       </div>
 
-      {/* Toolbar: Stage Filters + Search + Add Telecaller Lead */}
+      {/* Toolbar: Search + View Switcher (Grid/Table/List) + Bulk Upload + Add Telecaller Lead */}
       <div className="bg-white rounded-2xl border border-[#E5E5E0] p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 min-w-0 max-w-md">
             <Search className="w-4 h-4 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
@@ -652,17 +757,77 @@ export function SuperAdminOnboardingPanel({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setAddError(null);
-              setShowAddLead(true);
-            }}
-            className="min-h-[40px] px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Add Telecaller / Walk-in Lead
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Grid / Table / List View Switcher */}
+            <div
+              role="group"
+              aria-label="Leads view layout"
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7]"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-white text-[#141413] shadow-xs'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Grid
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white text-[#141413] shadow-xs'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                Table
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-white text-[#141413] shadow-xs'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                List
+              </button>
+            </div>
+
+            {/* Bulk Upload Button right beside Add Telecaller */}
+            <button
+              type="button"
+              onClick={() => {
+                setBulkResult(null);
+                setBulkSubmitError(null);
+                setShowBulkUpload(true);
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl border border-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] text-[#166534] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              Bulk Upload
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAddError(null);
+                setShowAddLead(true);
+              }}
+              className="min-h-[40px] px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Telecaller / Walk-in Lead
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -712,13 +877,30 @@ export function SuperAdminOnboardingPanel({
         </div>
       </div>
 
+      {bulkBannerNotice && (
+        <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-xs font-medium text-[#166534] flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {bulkBannerNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setBulkBannerNotice(null)}
+            className="text-[#166534] hover:text-[#14532D] cursor-pointer"
+            aria-label="Dismiss notice"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs font-medium text-[#991B1B]">
           {error}
         </div>
       )}
 
-      {/* Main 2-Column Pipeline Workspace */}
+      {/* Full-Width Leads Workspace (Grid / Table / List using <table>) */}
       {loading ? (
         <div className="bg-white rounded-2xl border border-[#E5E5E0] p-10 text-center text-sm text-[#575752] flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#166534]" />
@@ -735,114 +917,337 @@ export function SuperAdminOnboardingPanel({
           <p className="text-xs sm:text-sm text-[#575752] max-w-md mx-auto">
             Every restaurant submitting the <strong>Request onboarding</strong> form on{' '}
             <span className="font-mono">https://kasaqr.in</span> will appear here automatically (while
-            also syncing to your Google Sheet), or you can add a telecaller lead right now.
+            also syncing to your Google Sheet), or you can bulk upload / add a telecaller lead right now.
           </p>
-          <button
-            type="button"
-            onClick={() => setShowAddLead(true)}
-            className="min-h-[40px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Add First Telecaller Lead
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setBulkResult(null);
+                setBulkSubmitError(null);
+                setShowBulkUpload(true);
+              }}
+              className="min-h-[40px] px-4 rounded-xl border border-[#166534] bg-[#F0FDF4] hover:bg-[#DCFCE7] text-[#166534] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              Bulk Upload Excel / CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddLead(true)}
+              className="min-h-[40px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add First Telecaller Lead
+            </button>
+          </div>
+        </div>
+      ) : filteredLeads.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-[#E5E5E0] p-8 text-center text-xs text-[#6B6B65]">
+          No leads match your current filter or search.
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          {filteredLeads.map((lead) => {
+            const isSelected = selectedLead?.id === lead.id;
+            const progress = getChecklistProgress(lead.checklist);
+            const stageMeta = ONBOARDING_STAGE_MAP[lead.stage] ?? ONBOARDING_STAGES[0];
+            const stalledInfo = isLeadStalled(lead);
+            return (
+              <button
+                key={lead.id}
+                type="button"
+                onClick={() => setSelectedLeadId(lead.id)}
+                className={`w-full text-left rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between ${
+                  isSelected
+                    ? 'bg-white border-[#166534] ring-2 ring-[#166534]/15 shadow-xs'
+                    : 'bg-white border-[#E5E5E0] hover:border-[#166534]/60 hover:shadow-xs'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="text-sm font-semibold text-[#141413] truncate">
+                          {lead.restaurantName}
+                        </h3>
+                        {stalledInfo.stalled && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[10px] font-semibold text-[#B91C1C]">
+                            <AlertTriangle className="w-3 h-3" />
+                            Stalled {stalledInfo.hoursSinceUpdate}h
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#575752] truncate">
+                        {lead.ownerName} · <span className="font-mono">{lead.phone}</span>
+                        {lead.city ? ` · ${lead.city}` : ''}
+                      </p>
+                      {(lead.configuredAdminEmail || lead.email) && (
+                        <p className="mt-0.5 text-[11px] font-mono text-[#6B6B65] truncate">
+                          {lead.configuredAdminEmail || lead.email}
+                        </p>
+                      )}
+                      {lead.upiId && (
+                        <p className="mt-0.5 text-[11px] font-mono text-[#166534] truncate">
+                          UPI: {lead.upiId}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${stageMeta.badgeClass}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${stageMeta.dotClass}`} />
+                      {stageMeta.shortLabel}
+                    </span>
+                  </div>
+
+                  {/* Progress bar */}
+                  <div className="mt-3 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#575752] font-medium">
+                        Go-Live Progress ({progress.completed}/{progress.total})
+                      </span>
+                      <span className="font-mono tabular-nums font-semibold text-[#141413]">
+                        {progress.percent}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#ECECE7] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          lead.stage === 'live' ? 'bg-[#166534]' : 'bg-[#EA580C]'
+                        }`}
+                        style={{ width: `${progress.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 pt-2.5 border-t border-[#F2F2EE] flex items-center justify-between gap-2 text-[11px] text-[#6B6B65]">
+                  <span className="truncate">
+                    {SOURCE_LABELS[lead.source]}
+                    {lead.assignedTo ? ` · ${lead.assignedTo}` : ''}
+                  </span>
+                  <span className="font-semibold text-[#166534] inline-flex items-center gap-1 shrink-0">
+                    Manage
+                    <ArrowRight className="w-3 h-3" />
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : viewMode === 'table' ? (
+        <div className="bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[820px]">
+              <thead>
+                <tr className="border-b border-[#E5E5E0] bg-[#FAF9F7] text-[11px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                  <th className="py-3 px-4">Restaurant &amp; City</th>
+                  <th className="py-3 px-4">Owner &amp; Phone</th>
+                  <th className="py-3 px-4">Admin Email / UPI</th>
+                  <th className="py-3 px-4">Stage</th>
+                  <th className="py-3 px-4">Progress</th>
+                  <th className="py-3 px-4">Telecaller / Follow-Up</th>
+                  <th className="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECECE7] text-xs">
+                {filteredLeads.map((lead) => {
+                  const progress = getChecklistProgress(lead.checklist);
+                  const stageMeta = ONBOARDING_STAGE_MAP[lead.stage] ?? ONBOARDING_STAGES[0];
+                  const stalledInfo = isLeadStalled(lead);
+                  return (
+                    <tr
+                      key={lead.id}
+                      onClick={() => setSelectedLeadId(lead.id)}
+                      className="hover:bg-[#FAF9F7] transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-[#141413]">{lead.restaurantName}</span>
+                          {stalledInfo.stalled && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#FEF2F2] border border-[#FECACA] text-[10px] font-semibold text-[#B91C1C]">
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {stalledInfo.hoursSinceUpdate}h
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#6B6B65] mt-0.5">
+                          {lead.city || '—'} · {SOURCE_LABELS[lead.source]}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-[#141413]">{lead.ownerName}</p>
+                        <p className="font-mono text-[11px] text-[#575752]">+91 {lead.phone}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-mono text-[11px] text-[#141413] max-w-[200px] truncate">
+                          {lead.configuredAdminEmail || lead.email || '—'}
+                        </p>
+                        {lead.upiId && (
+                          <p className="font-mono text-[10px] text-[#166534] max-w-[200px] truncate">
+                            UPI: {lead.upiId}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${stageMeta.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${stageMeta.dotClass}`} />
+                          {stageMeta.shortLabel}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 min-w-[130px]">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 rounded-full bg-[#ECECE7] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                lead.stage === 'live' ? 'bg-[#166534]' : 'bg-[#EA580C]'
+                              }`}
+                              style={{ width: `${progress.percent}%` }}
+                            />
+                          </div>
+                          <span className="font-mono tabular-nums text-[11px] font-semibold text-[#141413] shrink-0">
+                            {progress.percent}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="text-[#141413]">{lead.assignedTo || 'Unassigned'}</p>
+                        <p className="text-[11px] text-[#6B6B65]">
+                          {lead.followUpDate ? `Follow-up ${lead.followUpDate}` : 'No date'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedLeadId(lead.id);
+                          }}
+                          className="min-h-[32px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white hover:border-[#166534] text-[11px] font-semibold text-[#166534] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          Open
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Left Column: Leads List */}
-          <div className="xl:col-span-5 space-y-2.5">
-            {filteredLeads.length === 0 ? (
-              <div className="bg-white rounded-2xl border border-[#E5E5E0] p-6 text-center text-xs text-[#6B6B65]">
-                No leads match your current filter or search.
-              </div>
-            ) : (
-              filteredLeads.map((lead) => {
-                const isSelected = selectedLead?.id === lead.id;
-                const progress = getChecklistProgress(lead.checklist);
-                const stageMeta = ONBOARDING_STAGE_MAP[lead.stage] ?? ONBOARDING_STAGES[0];
-                const stalledInfo = isLeadStalled(lead);
-                return (
-                  <button
-                    key={lead.id}
-                    type="button"
-                    onClick={() => setSelectedLeadId(lead.id)}
-                    className={`w-full text-left rounded-2xl border p-4 transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-white border-[#166534] ring-2 ring-[#166534]/15 shadow-xs'
-                        : 'bg-white border-[#E5E5E0] hover:border-[#C5C5BD]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+        /* List View — explicitly built with a semantic <table> as requested */
+        <div className="bg-white rounded-2xl border border-[#E5E5E0] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[680px]">
+              <thead>
+                <tr className="border-b border-[#E5E5E0] bg-[#FAF9F7] text-[11px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                  <th className="py-2.5 px-4">Lead</th>
+                  <th className="py-2.5 px-3">Contact</th>
+                  <th className="py-2.5 px-3">Stage</th>
+                  <th className="py-2.5 px-3">Checklist</th>
+                  <th className="py-2.5 px-3">Assigned</th>
+                  <th className="py-2.5 px-4 text-right">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECECE7] text-xs">
+                {filteredLeads.map((lead) => {
+                  const progress = getChecklistProgress(lead.checklist);
+                  const stageMeta = ONBOARDING_STAGE_MAP[lead.stage] ?? ONBOARDING_STAGES[0];
+                  const stalledInfo = isLeadStalled(lead);
+                  return (
+                    <tr
+                      key={lead.id}
+                      onClick={() => setSelectedLeadId(lead.id)}
+                      className="hover:bg-[#FAF9F7] transition-colors cursor-pointer"
+                    >
+                      <td className="py-2.5 px-4">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-sm font-semibold text-[#141413] truncate">
+                          <span className="font-semibold text-[#141413]">
                             {lead.restaurantName}
-                          </h3>
+                          </span>
+                          {lead.city && (
+                            <span className="text-[11px] text-[#6B6B65]">· {lead.city}</span>
+                          )}
                           {stalledInfo.stalled && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-[10px] font-semibold text-[#B91C1C]">
-                              <AlertTriangle className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#FEF2F2] border border-[#FECACA] text-[10px] font-semibold text-[#B91C1C]">
+                              <AlertTriangle className="w-2.5 h-2.5" />
                               Stalled {stalledInfo.hoursSinceUpdate}h
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-xs text-[#575752] truncate">
-                          {lead.ownerName} · <span className="font-mono">{lead.phone}</span>
-                          {lead.city ? ` · ${lead.city}` : ''}
-                        </p>
-                        {(lead.configuredAdminEmail || lead.email) && (
-                          <p className="mt-0.5 text-[11px] font-mono text-[#6B6B65] truncate">
-                            {lead.configuredAdminEmail || lead.email}
-                          </p>
-                        )}
-                      </div>
-                      <span
-                        className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${stageMeta.badgeClass}`}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${stageMeta.dotClass}`} />
-                        {stageMeta.shortLabel}
-                      </span>
-                    </div>
-
-                    {/* Progress bar */}
-                    <div className="mt-3 space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#575752] font-medium">
-                          Go-Live Progress ({progress.completed}/{progress.total})
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className="text-[#141413] font-medium">{lead.ownerName}</span>{' '}
+                        <span className="font-mono text-[11px] text-[#575752]">({lead.phone})</span>
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${stageMeta.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${stageMeta.dotClass}`} />
+                          {stageMeta.shortLabel}
                         </span>
-                        <span className="font-mono tabular-nums font-semibold text-[#141413]">
-                          {progress.percent}%
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap font-mono tabular-nums text-[11px] font-semibold text-[#141413]">
+                        {progress.completed}/{progress.total} ({progress.percent}%)
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap text-[11px] text-[#575752]">
+                        {lead.assignedTo || 'Unassigned'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        <span className="text-[11px] font-semibold text-[#166534] inline-flex items-center gap-1">
+                          View
+                          <ArrowRight className="w-3 h-3" />
                         </span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-[#ECECE7] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            lead.stage === 'live' ? 'bg-[#166534]' : 'bg-[#EA580C]'
-                          }`}
-                          style={{ width: `${progress.percent}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#6B6B65]">
-                      <span>{SOURCE_LABELS[lead.source]}</span>
-                      <span className="truncate">
-                        {lead.assignedTo ? `Owner: ${lead.assignedTo}` : 'Unassigned'}
-                        {lead.followUpDate ? ` · Follow-up ${lead.followUpDate}` : ''}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
+        </div>
+      )}
 
-          {/* Right Column: Selected Lead Command Panel */}
-          {selectedLead && selectedProgress && (
-            <div className="xl:col-span-7 bg-white rounded-2xl border border-[#E5E5E0] p-5 sm:p-6 space-y-5">
-              {/* Top Header */}
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-[#ECECE7]">
+      {/* 80% Left-to-Right Slide-Over Lead Detail Overlay */}
+      <AnimatePresence>
+        {selectedLead && selectedProgress && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Lead details for ${selectedLead.restaurantName}`}
+            className="fixed inset-0 z-50 flex justify-start"
+          >
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => {
+                if (!saveBusy && !convertBusy && !deleteBusy) setSelectedLeadId(null);
+              }}
+              className="fixed inset-0 bg-[#141413]/45 backdrop-blur-[2px]"
+            />
+
+            {/* 80% Left-to-Right Panel */}
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', damping: 32, stiffness: 320 }}
+              className="relative z-10 w-[95vw] sm:w-[80vw] max-w-[1280px] h-[100dvh] bg-[#FAF9F7] border-r border-[#E5E5E0] shadow-2xl flex flex-col overflow-hidden"
+            >
+              {/* Sticky Overlay Header */}
+              <header className="shrink-0 bg-white border-b border-[#E5E5E0] px-5 sm:px-7 py-4 flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#141413]">
+                    <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#141413] truncate">
                       {selectedLead.restaurantName}
                     </h2>
                     <span
@@ -855,7 +1260,9 @@ export function SuperAdminOnboardingPanel({
                   </div>
                   <p className="text-xs text-[#575752]">
                     {selectedLead.ownerName} ·{' '}
-                    <span className="font-mono font-medium text-[#141413]">{selectedLead.phone}</span>
+                    <span className="font-mono font-medium text-[#141413]">
+                      {selectedLead.phone}
+                    </span>
                     {selectedLead.email ? ` · ${selectedLead.email}` : ''}
                   </p>
                   <p className="text-[11px] text-[#6B6B65]">
@@ -867,8 +1274,8 @@ export function SuperAdminOnboardingPanel({
                   </p>
                 </div>
 
-                {/* Quick Call & WhatsApp Buttons */}
-                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {/* Quick Call, WhatsApp & Close Buttons */}
+                <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                   <a
                     href={`tel:+91${selectedLead.phone}`}
                     className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-white text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5"
@@ -883,10 +1290,24 @@ export function SuperAdminOnboardingPanel({
                     className="min-h-[36px] px-3 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] hover:bg-[#DCFCE7] text-xs font-semibold text-[#166534] inline-flex items-center gap-1.5"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
-                    Share Tracker on WhatsApp
+                    <span className="hidden sm:inline">Share Tracker on WhatsApp</span>
+                    <span className="sm:hidden">WhatsApp</span>
                   </a>
+                  <button
+                    type="button"
+                    disabled={saveBusy || convertBusy || deleteBusy}
+                    onClick={() => setSelectedLeadId(null)}
+                    aria-label="Close lead details"
+                    className="min-h-[36px] min-w-[36px] rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] hover:bg-[#ECECE7] text-[#575752] hover:text-[#141413] inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              </div>
+              </header>
+
+              {/* Scrollable Overlay Body */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5">
+                <div className="bg-white rounded-2xl border border-[#E5E5E0] p-4 sm:p-6 space-y-5">
 
               {saveNotice && (
                 <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-xs font-medium text-[#166534] flex items-center gap-2">
@@ -972,47 +1393,90 @@ export function SuperAdminOnboardingPanel({
                   </div>
                 </dl>
 
-                {/* Configurable Admin Email Input */}
-                <div className="bg-white rounded-xl border border-[#166534]/30 p-3 space-y-2">
+                {/* Configurable Admin Email & Direct UPI Input */}
+                <div className="bg-white rounded-xl border border-[#166534]/30 p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label
                       htmlFor="lead-configured-admin-email"
                       className="text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5"
                     >
                       <Mail className="w-3.5 h-3.5 text-[#166534]" />
-                      Configured Admin Email (for Outlet Login &amp; Onboarding Alerts)
+                      Configured Admin Email &amp; Direct UPI ID (0% Fee)
                     </label>
                     <span className="text-[10px] font-medium text-[#166534]">
-                      Used when provisioning outlet
+                      Auto-applied when provisioning outlet
                     </span>
                   </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                    <input
-                      id="lead-configured-admin-email"
-                      type="email"
-                      value={editConfiguredAdminEmail}
-                      onChange={(e) => setEditConfiguredAdminEmail(e.target.value)}
-                      placeholder="owner@restaurant.com"
-                      className="flex-1 min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:border-[#166534] focus:bg-white focus:outline-none"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="lead-configured-admin-email"
+                        className="block text-[11px] font-medium text-[#575752] mb-1"
+                      >
+                        Admin Login Email
+                      </label>
+                      <input
+                        id="lead-configured-admin-email"
+                        type="email"
+                        value={editConfiguredAdminEmail}
+                        onChange={(e) => setEditConfiguredAdminEmail(e.target.value)}
+                        placeholder="owner@restaurant.com"
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:border-[#166534] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="lead-configured-upi-id"
+                        className="block text-[11px] font-medium text-[#575752] mb-1 inline-flex items-center gap-1"
+                      >
+                        <QrCode className="w-3 h-3 text-[#166534]" />
+                        Restaurant UPI ID (VPA)
+                      </label>
+                      <input
+                        id="lead-configured-upi-id"
+                        type="text"
+                        value={editUpiId}
+                        onChange={(e) => setEditUpiId(e.target.value)}
+                        placeholder="cafe@okicici"
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:border-[#166534] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="lead-configured-upi-payee"
+                        className="block text-[11px] font-medium text-[#575752] mb-1"
+                      >
+                        UPI Payee Name
+                      </label>
+                      <input
+                        id="lead-configured-upi-payee"
+                        type="text"
+                        value={editUpiPayeeName}
+                        onChange={(e) => setEditUpiPayeeName(e.target.value)}
+                        placeholder={selectedLead.restaurantName}
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] text-xs text-[#141413] focus:border-[#166534] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[#6B6B65]">
+                      Keep the submitted email or configure a custom admin email &amp; UPI VPA before
+                      onboarding.
+                    </p>
                     <button
                       type="button"
                       disabled={emailSaveBusy}
                       onClick={() => void handleSaveConfiguredEmail()}
-                      className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className="min-h-[36px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       {emailSaveBusy ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
                         <Save className="w-3.5 h-3.5" />
                       )}
-                      {emailSaveBusy ? 'Saving...' : 'Save Admin Email'}
+                      {emailSaveBusy ? 'Saving...' : 'Save Email & UPI'}
                     </button>
                   </div>
-                  <p className="text-[11px] text-[#6B6B65]">
-                    You can keep the lead&apos;s submitted email or configure a different primary
-                    admin email before onboarding the outlet.
-                  </p>
                 </div>
               </div>
 
@@ -1240,7 +1704,8 @@ export function SuperAdminOnboardingPanel({
                     {onOpenAddRestaurantWithPrefill && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setSelectedLeadId(null);
                           onOpenAddRestaurantWithPrefill({
                             name: selectedLead.restaurantName,
                             address: selectedLead.city,
@@ -1257,8 +1722,14 @@ export function SuperAdminOnboardingPanel({
                               ? 'street_counter'
                               : 'hybrid',
                             dietaryType: convertDietaryType,
-                          })
-                        }
+                            upiId: normalizeUpiId(editUpiId || selectedLead.upiId || ''),
+                            upiPayeeName: (
+                              editUpiPayeeName ||
+                              selectedLead.upiPayeeName ||
+                              ''
+                            ).trim(),
+                          });
+                        }}
                         className="text-xs font-semibold text-[#166534] hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
                         Or open full 2-step Onboard New Restaurant + Add Dishes overlay prefilled →
@@ -1487,10 +1958,12 @@ export function SuperAdminOnboardingPanel({
                   )}
                 </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Modal: Add Manual / Telecaller Lead */}
       {showAddLead && (
@@ -1666,6 +2139,33 @@ export function SuperAdminOnboardingPanel({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#141413] mb-1">
+                    Restaurant UPI ID (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newUpiId}
+                    onChange={(e) => setNewUpiId(e.target.value)}
+                    placeholder="e.g. owner@okicici"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] font-mono text-xs sm:text-sm text-[#141413]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#141413] mb-1">
+                    UPI Payee Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newUpiPayeeName}
+                    onChange={(e) => setNewUpiPayeeName(e.target.value)}
+                    placeholder="e.g. Brew & Bites Cafe"
+                    className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] text-xs sm:text-sm text-[#141413]"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-[#141413] mb-1">
                   Initial Call Notes
@@ -1703,6 +2203,192 @@ export function SuperAdminOnboardingPanel({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Bulk Upload Leads (Sample Excel Sheet Download + Format Verification) */}
+      {showBulkUpload && (
+        <div
+          className="fixed inset-0 z-50 bg-[#141413]/55 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bulk upload onboarding leads"
+        >
+          <div className="bg-white rounded-2xl border border-[#E5E5E0] w-full max-w-xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#ECECE7]">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-[#141413] flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-[#166534]" />
+                  Bulk Upload Leads
+                </h3>
+                <p className="text-xs text-[#6B6B65]">
+                  Download the sample Excel sheet, fill your leads, and upload (.xlsx, .xls, or
+                  .csv).
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setShowBulkUpload(false)}
+                className="w-9 h-9 rounded-lg hover:bg-[#FAF9F7] flex items-center justify-center text-[#575752] cursor-pointer"
+                aria-label="Close bulk upload modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Step 1: Download Sample Excel Sheet */}
+            <div className="rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-[#141413]">
+                  1. Download Sample Excel Sheet
+                </p>
+                <p className="text-[11px] text-[#575752]">
+                  Required columns:{' '}
+                  <span className="font-mono text-[#141413]">
+                    restaurantName, city, ownerName, phone, email
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={downloadSampleLeadsExcel}
+                className="min-h-[38px] px-3.5 rounded-xl bg-white border border-[#166534] text-[#166534] hover:bg-[#F0FDF4] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download Sample Excel
+              </button>
+            </div>
+
+            {/* Step 2: Upload & Strict Format Verification */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#141413]">
+                2. Upload Filled Excel or CSV File
+              </p>
+              <label className="block rounded-xl border-2 border-dashed border-[#D6D6CE] hover:border-[#166534] bg-[#FAF9F7] p-5 text-center transition-colors cursor-pointer">
+                <input
+                  ref={bulkFileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={(e) => void handleBulkFileChange(e)}
+                  className="hidden"
+                />
+                <Upload className="w-6 h-6 text-[#166534] mx-auto mb-1.5" />
+                <p className="text-xs font-semibold text-[#141413]">
+                  {bulkParsing
+                    ? 'Verifying spreadsheet format...'
+                    : 'Click to select .xlsx, .xls, or .csv file'}
+                </p>
+                <p className="text-[11px] text-[#6B6B65] mt-0.5">
+                  Strict format check runs automatically before upload (max 200 leads per file).
+                </p>
+              </label>
+            </div>
+
+            {/* Validation Declined State: "Try again." */}
+            {bulkResult && !bulkResult.ok && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 space-y-2"
+              >
+                <div className="flex items-center gap-2 text-sm font-bold text-[#B91C1C]">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{bulkResult.message}</span>
+                </div>
+                <p className="text-xs text-[#991B1B]">
+                  Upload declined because the spreadsheet does not match the required format:
+                </p>
+                <ul className="list-disc pl-5 space-y-1 text-[11px] text-[#991B1B]">
+                  {bulkResult.details.map((detail, idx) => (
+                    <li key={idx}>{detail}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Validation Passed Preview */}
+            {bulkResult && bulkResult.ok && (
+              <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#14532D] inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#166534]" />
+                    Format verified · {bulkResult.leads.length}{' '}
+                    {bulkResult.leads.length === 1 ? 'lead' : 'leads'} ready to import
+                  </p>
+                  <span className="font-mono text-[11px] text-[#166534] truncate max-w-[180px]">
+                    {bulkResult.fileName}
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border border-[#BBF7D0] bg-white">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-[#F0FDF4]/70 border-b border-[#DCFCE7] text-[#166534]">
+                        <th className="py-1.5 px-2.5">Restaurant</th>
+                        <th className="py-1.5 px-2.5">Owner</th>
+                        <th className="py-1.5 px-2.5">Phone</th>
+                        <th className="py-1.5 px-2.5">City</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ECECE7]">
+                      {bulkResult.leads.slice(0, 5).map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="py-1.5 px-2.5 font-semibold text-[#141413]">
+                            {row.restaurantName}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-[#575752]">{row.ownerName}</td>
+                          <td className="py-1.5 px-2.5 font-mono text-[#141413]">{row.phone}</td>
+                          <td className="py-1.5 px-2.5 text-[#575752]">{row.city || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {bulkResult.leads.length > 5 && (
+                  <p className="text-[11px] text-[#166534]">
+                    + {bulkResult.leads.length - 5} more verified rows ready for import.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {bulkSubmitError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#991B1B]"
+              >
+                {bulkSubmitError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECECE7]">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setShowBulkUpload(false)}
+                className="min-h-[40px] px-4 rounded-xl border border-[#E5E5E0] text-xs font-semibold text-[#575752] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy || !bulkResult || !bulkResult.ok}
+                onClick={() => void handleConfirmBulkUpload()}
+                className="min-h-[40px] px-5 rounded-xl bg-[#166534] hover:bg-[#14532D] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {bulkBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                {bulkBusy
+                  ? 'Uploading Leads...'
+                  : bulkResult && bulkResult.ok
+                    ? `Upload ${bulkResult.leads.length} Verified Leads`
+                    : 'Upload Verified Leads'}
+              </button>
+            </div>
           </div>
         </div>
       )}

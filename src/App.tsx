@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   UtensilsCrossed,
   Clock,
@@ -9,6 +10,18 @@ import {
   BellRing,
   X,
   LogOut,
+  Menu,
+  ClipboardCheck,
+  Building2,
+  Mail,
+  BarChart3,
+  Activity,
+  Sparkles,
+  BookOpen,
+  IndianRupee,
+  Receipt,
+  Users,
+  QrCode,
 } from 'lucide-react';
 import {
   buildAppUrl,
@@ -98,6 +111,7 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [customizingItem, setCustomizingItem] = useState<MenuItem | null>(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const [customerName, setCustomerName] = useState<string>(() => {
     try {
@@ -227,6 +241,7 @@ export default function App() {
     lookupOrdersByPhone,
     createOrder,
     cancelOrder,
+    confirmOrderPayment,
     updateOrderStatus,
     pingCustomer,
     createRestaurant,
@@ -549,9 +564,20 @@ export default function App() {
       estimatedPrepMinutes: activeRestaurant.estimatedPrepMinutes,
       address: activeRestaurant.address,
       phoneNumbers: activeRestaurant.phoneNumbers,
+      upiId: activeRestaurant.upiId,
+      upiPayeeName: activeRestaurant.upiPayeeName,
     }),
     [activeRestaurant]
   );
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileDrawerOpen]);
 
   useEffect(() => {
     try {
@@ -734,7 +760,10 @@ export default function App() {
     setCart((prev) => prev.filter((item) => item.cartItemId !== cartItemId));
   };
 
-  const handlePlaceOrder = async (paymentMethod: PaymentMethod): Promise<Order> => {
+  const handlePlaceOrder = async (
+    paymentMethod: PaymentMethod,
+    options?: { upiRefLast4?: string }
+  ): Promise<Order> => {
     if (activeRestaurant.acceptingOrders === false) {
       throw new Error(
         `${activeRestaurant.name} is currently paused and not accepting new orders right now. Please check back shortly.`
@@ -752,6 +781,7 @@ export default function App() {
       customerName,
       customerPhone,
       paymentMethod,
+      upiRefLast4: options?.upiRefLast4,
       items: cart,
     });
 
@@ -1212,33 +1242,66 @@ export default function App() {
             : 'bg-white/92 border-[#E5E5E0] text-[#141413]'
         }`}
       >
-        <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
-          <button
-            type="button"
-            onClick={() =>
-              activeTab === 'super_admin'
-                ? handleSuperAdminSubTabChange('restaurants')
-                : handleNavigateTab('menu')
-            }
-            className="font-display text-lg sm:text-xl font-semibold tracking-tight truncate max-w-[58vw] sm:max-w-none cursor-pointer text-left inline-flex items-center"
-          >
-            {activeTab === 'super_admin' ? (
-              <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
-            ) : activeTab === 'restro_admin' ? (
-              <span className="inline-flex items-center gap-2.5 min-w-0">
+        <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen((v) => !v)}
+              aria-expanded={mobileDrawerOpen}
+              aria-label={mobileDrawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className={`${
+                activeTab === 'super_admin' ? 'lg:hidden' : 'md:hidden'
+              } min-h-[40px] min-w-[40px] rounded-xl inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                isDarkHeader
+                  ? 'border border-[#2E322E] bg-[#1B1D1B] text-white hover:bg-[#272B27]'
+                  : 'border border-[#E5E5E0] bg-white text-[#141413] hover:bg-[#F2F2EE]'
+              }`}
+            >
+              {mobileDrawerOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                activeTab === 'super_admin'
+                  ? handleSuperAdminSubTabChange('restaurants')
+                  : handleNavigateTab('menu')
+              }
+              className="font-display text-base sm:text-xl font-semibold tracking-tight truncate max-w-[52vw] sm:max-w-none cursor-pointer text-left inline-flex items-center gap-2 min-w-0"
+            >
+              {activeTab === 'super_admin' ? (
                 <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
-                <span
-                  aria-hidden="true"
-                  className="hidden sm:inline-block h-4 w-px bg-[#E5E5E0] shrink-0"
-                />
-                <span className="hidden sm:inline truncate text-sm sm:text-base font-semibold text-[#575752]">
-                  {activeRestaurant.name}
+              ) : activeTab === 'restro_admin' ? (
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
+                  <span
+                    aria-hidden="true"
+                    className="hidden sm:inline-block h-4 w-px bg-[#E5E5E0] shrink-0"
+                  />
+                  <span className="hidden sm:inline truncate text-sm sm:text-base font-semibold text-[#575752]">
+                    {activeRestaurant.name}
+                  </span>
                 </span>
-              </span>
-            ) : (
-              activeRestaurant.name
-            )}
-          </button>
+              ) : (
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
+                  <span
+                    aria-hidden="true"
+                    className={`hidden sm:inline-block h-4 w-px shrink-0 ${
+                      isDarkHeader ? 'bg-[#2E322E]' : 'bg-[#E5E5E0]'
+                    }`}
+                  />
+                  <span
+                    className={`hidden sm:inline truncate text-sm sm:text-base font-semibold ${
+                      isDarkHeader ? 'text-[#D4D6D2]' : 'text-[#575752]'
+                    }`}
+                  >
+                    {activeRestaurant.name}
+                  </span>
+                </span>
+              )}
+            </button>
+          </div>
 
           <nav
             className="hidden md:flex items-center gap-5 lg:gap-6 text-sm font-medium"
@@ -1292,19 +1355,286 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className={`min-h-[40px] px-3 sm:px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[40px] px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isDarkHeader
                     ? 'bg-[#272B27] text-[#E5E7E3] hover:bg-[#353A35]'
                     : 'border border-[#E5E5E0] bg-white text-[#141413] hover:bg-[#F2F2EE]'
                 }`}
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Logout</span>
+                <span className="hidden xs:inline sm:inline">Logout</span>
               </button>
             )}
           </div>
         </div>
       </header>
+
+      {/* 60% Left-to-Right Responsive Hamburger Drawer */}
+      <AnimatePresence>
+        {mobileDrawerOpen && (
+          <div className="no-print fixed inset-0 z-50 flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileDrawerOpen(false)}
+              className="fixed inset-0 bg-[#141413]/55 backdrop-blur-[2px]"
+              aria-hidden="true"
+            />
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="KasaQR Navigation Drawer"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className={`relative z-10 w-[60vw] min-w-[250px] max-w-[360px] h-[100dvh] border-r shadow-2xl flex flex-col ${
+                isDarkHeader
+                  ? 'bg-[#171917] border-[#2A2D2A] text-[#F3F3EF]'
+                  : 'bg-white border-[#E5E5E0] text-[#141413]'
+              }`}
+            >
+              <div
+                className={`h-14 sm:h-16 px-4 border-b flex items-center justify-between gap-2 shrink-0 ${
+                  isDarkHeader ? 'border-[#252825]' : 'border-[#E5E5E0]'
+                }`}
+              >
+                <KasaQrLogo tone={isDarkHeader ? 'dark' : 'light'} size="sm" />
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  aria-label="Close navigation drawer"
+                  className={`min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center cursor-pointer ${
+                    isDarkHeader
+                      ? 'text-[#A3A6A1] hover:bg-[#272B27]'
+                      : 'text-[#575752] hover:bg-[#F2F2EE]'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+                {/* Active Outlet Info */}
+                <div
+                  className={`px-3 py-2.5 rounded-xl border ${
+                    isDarkHeader
+                      ? 'bg-[#1F221F] border-[#2D302D]'
+                      : 'bg-[#FAF9F7] border-[#ECECE7]'
+                  }`}
+                >
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                    Active Outlet
+                  </p>
+                  <p className="text-xs font-semibold truncate mt-0.5">
+                    {activeRestaurant.name}
+                  </p>
+                  {isSuperAdmin && liveRestaurants.length > 1 && (
+                    <select
+                      aria-label="Switch active outlet"
+                      value={activeRestaurant.id}
+                      onChange={(e) => {
+                        handleSelectRestaurant(e.target.value);
+                        setMobileDrawerOpen(false);
+                      }}
+                      className="mt-2 w-full min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] bg-white text-[#141413] text-xs font-medium"
+                    >
+                      {liveRestaurants.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {/* Primary Portal Navigation */}
+                <nav className="space-y-1" aria-label="Drawer primary navigation">
+                  <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                    Navigation
+                  </p>
+                  {desktopNavItems.map((nav) => {
+                    const isActive = activeTab === nav.id;
+                    const Icon =
+                      nav.id === 'menu'
+                        ? UtensilsCrossed
+                        : nav.id === 'track'
+                          ? Clock
+                          : nav.id === 'kitchen'
+                            ? ChefHat
+                            : nav.id === 'restro_admin'
+                              ? Store
+                              : ShieldCheck;
+                    return (
+                      <button
+                        key={nav.id}
+                        type="button"
+                        onClick={() => {
+                          handleNavigateTab(nav.id);
+                          setMobileDrawerOpen(false);
+                        }}
+                        className={`w-full min-h-[42px] px-3 rounded-xl text-left text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          isActive
+                            ? isDarkHeader
+                              ? 'bg-[#166534]/30 text-[#86EFAC]'
+                              : 'bg-[#166534]/10 text-[#166534]'
+                            : isDarkHeader
+                              ? 'text-[#D4D6D2] hover:bg-[#232623]'
+                              : 'text-[#3F3F3B] hover:bg-[#FAF9F7]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{nav.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                {/* Contextual Super Admin Sections */}
+                {activeTab === 'super_admin' && isSuperAdmin && (
+                  <div className="pt-3 border-t border-[#ECECE7] space-y-1">
+                    <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      Super Admin Sections
+                    </p>
+                    {(
+                      [
+                        { id: 'onboarding', label: 'Onboarding & Leads', icon: ClipboardCheck },
+                        { id: 'restaurants', label: 'All Restaurants', icon: Building2 },
+                        { id: 'access', label: 'Admin Emails & URLs', icon: Mail },
+                        { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
+                        { id: 'live_ops', label: 'Live Orders & Kitchen', icon: Activity },
+                        { id: 'dish_publisher', label: 'Add Dishes to Outlet', icon: UtensilsCrossed },
+                        { id: 'specials', label: 'Daily Specials & Promos', icon: Sparkles },
+                        { id: 'stories', label: 'Stories (SEO Blog)', icon: BookOpen },
+                      ] as const
+                    ).map((sec) => {
+                      const SecIcon = sec.icon;
+                      const active = superAdminSubTab === sec.id;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => {
+                            handleSuperAdminSubTabChange(sec.id);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] px-3 rounded-xl text-left text-xs font-medium flex items-center gap-2.5 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#166534]/10 text-[#166534] font-semibold'
+                              : 'text-[#3F3F3B] hover:bg-[#FAF9F7]'
+                          }`}
+                        >
+                          <SecIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{sec.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Contextual Restaurant Admin Sections */}
+                {activeTab === 'restro_admin' && isAdminAuthenticated && (
+                  <div className="pt-3 border-t border-[#ECECE7] space-y-1">
+                    <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      Restaurant Admin
+                    </p>
+                    {(
+                      [
+                        { id: 'pnl', label: 'Daily P&L & UPI', icon: IndianRupee },
+                        { id: 'reports', label: 'Sales Reports', icon: BarChart3 },
+                        { id: 'menu', label: 'Menu & Dishes', icon: UtensilsCrossed },
+                        { id: 'specials', label: 'Daily Specials', icon: Sparkles },
+                        { id: 'orders', label: 'Order History', icon: Receipt },
+                        { id: 'team', label: 'Team & Chefs', icon: Users },
+                        { id: 'qr', label: 'QR Stickers', icon: QrCode },
+                      ] as const
+                    ).map((sec) => {
+                      const SecIcon = sec.icon;
+                      const active = restroAdminSubTab === sec.id;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => {
+                            handleRestroAdminSubTabChange(sec.id);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] px-3 rounded-xl text-left text-xs font-medium flex items-center gap-2.5 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#166534]/10 text-[#166534] font-semibold'
+                              : 'text-[#3F3F3B] hover:bg-[#FAF9F7]'
+                          }`}
+                        >
+                          <SecIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{sec.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Contextual Kitchen Sub-Sections */}
+                {activeTab === 'kitchen' && canManageActiveKitchen && (
+                  <div className="pt-3 border-t border-[#252825] space-y-1">
+                    <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#8E938C]">
+                      Kitchen Desk
+                    </p>
+                    {(
+                      [
+                        { id: 'tickets', label: 'Live Orders' },
+                        { id: 'menu', label: 'Customize Menu' },
+                        { id: 'profile', label: 'Chef & Owner' },
+                      ] as const
+                    ).map((sec) => (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        onClick={() => {
+                          handleKitchenSubTabChange(sec.id);
+                          setMobileDrawerOpen(false);
+                        }}
+                        className={`w-full min-h-[40px] px-3 rounded-xl text-left text-xs font-medium flex items-center gap-2.5 transition-colors cursor-pointer ${
+                          kitchenSubTab === sec.id
+                            ? 'bg-[#166534]/30 text-[#86EFAC] font-semibold'
+                            : 'text-[#D4D6D2] hover:bg-[#232623]'
+                        }`}
+                      >
+                        <span className="truncate">{sec.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {isAdminAuthenticated && (
+                <div
+                  className={`p-3 border-t ${
+                    isDarkHeader ? 'border-[#252825]' : 'border-[#E5E5E0]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      handleLogout();
+                    }}
+                    className={`w-full min-h-[42px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer ${
+                      isDarkHeader
+                        ? 'bg-[#272B27] text-[#F3F3EF] hover:bg-[#353A35]'
+                        : 'border border-[#E5E5E0] bg-[#FAF9F7] text-[#141413] hover:bg-[#F2F2EE]'
+                    }`}
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Sign Out
+                  </button>
+                </div>
+              )}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Real-Time Customer Ping Toast */}
       {incomingPingBanner && activeTab !== 'track' && (
@@ -1396,6 +1726,7 @@ export default function App() {
             onQuickAddItem={handleQuickAddItem}
             onOrderCombo={handleOrderCombo}
             onUpdateStatus={updateOrderStatus}
+            onConfirmOrderPayment={confirmOrderPayment}
             onPingCustomer={pingCustomer}
             onUpdateRestaurant={updateRestaurant}
             onUploadDishImage={uploadDishImage}
@@ -1434,6 +1765,7 @@ export default function App() {
             onAddExpense={addExpense}
             onDeleteExpense={deleteExpense}
             onSimulateScan={handleSimulateScan}
+            onConfirmOrderPayment={confirmOrderPayment}
             onOpenOnboardingTracker={handleOpenOnboardingTracker}
           />
         )}

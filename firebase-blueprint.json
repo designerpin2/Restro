@@ -152,6 +152,15 @@
           "maxLength": 240,
           "pattern": "^https?://[a-zA-Z0-9.\\-:/?&=_%+#~]+$"
         },
+        "upiId": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^[a-zA-Z0-9._\\-]{2,128}@[a-zA-Z0-9]{2,64}$"
+        },
+        "upiPayeeName": {
+          "type": "string",
+          "maxLength": 100
+        },
         "isActive": {
           "type": "boolean"
         },
@@ -351,7 +360,15 @@
         },
         "paymentStatus": {
           "type": "string",
-          "enum": ["paid", "pay_at_counter"]
+          "enum": ["paid", "pending_verification", "pay_at_counter"]
+        },
+        "upiRefLast4": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "paymentVerifiedAt": {
+          "type": "string",
+          "maxLength": 40
         },
         "items": {
           "type": "array"
@@ -724,6 +741,14 @@
           "type": "string",
           "format": "email",
           "maxLength": 160
+        },
+        "upiId": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "upiPayeeName": {
+          "type": "string",
+          "maxLength": 100
         },
         "source": {
           "type": "string",

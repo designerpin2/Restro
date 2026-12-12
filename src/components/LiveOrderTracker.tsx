@@ -579,9 +579,28 @@ export function LiveOrderTracker({
               <Receipt className="w-4 h-4 text-[#575752]" />
               Order Receipt
             </h2>
-            <span className="text-xs font-medium text-[#166534]">
-              {currentOrder.paymentStatus === 'paid' ? 'Paid online' : 'Pay at counter'}
-            </span>
+            <div className="text-right">
+              <span
+                className={`text-xs font-semibold ${
+                  currentOrder.paymentStatus === 'paid'
+                    ? 'text-[#166534]'
+                    : currentOrder.paymentStatus === 'pending_verification'
+                      ? 'text-[#B45309]'
+                      : 'text-[#575752]'
+                }`}
+              >
+                {currentOrder.paymentStatus === 'paid'
+                  ? 'Payment Confirmed'
+                  : currentOrder.paymentStatus === 'pending_verification'
+                    ? 'UPI · Awaiting Kitchen Verification'
+                    : 'Pay at counter'}
+              </span>
+              {currentOrder.upiRefLast4 && (
+                <p className="font-mono text-[11px] text-[#6B6B65] mt-0.5">
+                  UTR ••••{currentOrder.upiRefLast4}
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="divide-y divide-[#ECECE7]">

@@ -95,6 +95,7 @@ export interface CreateOrderInput {
   customerName: string;
   customerPhone: string;
   paymentMethod: PaymentMethod;
+  upiRefLast4?: string;
   items: CartItem[];
 }
 
@@ -114,6 +115,8 @@ export interface CreateRestaurantInput {
   estimatedPrepMinutes?: number;
   restaurantEmail?: string;
   adminEmail?: string;
+  upiId?: string;
+  upiPayeeName?: string;
   username?: string;
   customUrl?: string;
 }
@@ -341,6 +344,12 @@ function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<
   const safeCustomUrl = sanitizeHttpUrl(r.customUrl);
   if (safeCustomUrl) {
     payload.customUrl = safeCustomUrl.slice(0, 240);
+  }
+  if (typeof r.upiId === 'string' && r.upiId.trim()) {
+    payload.upiId = r.upiId.trim().toLowerCase().slice(0, 160);
+  }
+  if (typeof r.upiPayeeName === 'string' && r.upiPayeeName.trim()) {
+    payload.upiPayeeName = r.upiPayeeName.trim().slice(0, 100);
   }
   if (isNew) {
     payload.createdAt = serverTimestamp();
@@ -860,6 +869,11 @@ export function useLiveOrders(options?: {
               typeof d.customUrl === 'string' && d.customUrl
                 ? sanitizeHttpUrl(d.customUrl) || undefined
                 : undefined,
+            upiId: typeof d.upiId === 'string' && d.upiId.trim() ? d.upiId.trim() : undefined,
+            upiPayeeName:
+              typeof d.upiPayeeName === 'string' && d.upiPayeeName.trim()
+                ? d.upiPayeeName.trim()
+                : undefined,
             isActive: d.isActive !== false,
             acceptingOrders: d.acceptingOrders !== false,
             deletedAt: typeof d.deletedAt === 'string' && d.deletedAt.trim() ? d.deletedAt.trim() : undefined,
@@ -938,6 +952,11 @@ export function useLiveOrders(options?: {
           customUrl:
             typeof d.customUrl === 'string' && d.customUrl
               ? sanitizeHttpUrl(d.customUrl) || undefined
+              : undefined,
+          upiId: typeof d.upiId === 'string' && d.upiId.trim() ? d.upiId.trim() : undefined,
+          upiPayeeName:
+            typeof d.upiPayeeName === 'string' && d.upiPayeeName.trim()
+              ? d.upiPayeeName.trim()
               : undefined,
           isActive: d.isActive !== false,
           acceptingOrders: d.acceptingOrders !== false,
@@ -1137,7 +1156,20 @@ export function useLiveOrders(options?: {
             customerPhone: String(d.customerPhoneMasked || '••••'),
             phoneHash: typeof d.phoneHash === 'string' ? d.phoneHash : undefined,
             paymentMethod: (d.paymentMethod as PaymentMethod) || 'upi',
-            paymentStatus: d.paymentStatus === 'pay_at_counter' ? 'pay_at_counter' : 'paid',
+            paymentStatus:
+              d.paymentStatus === 'pay_at_counter'
+                ? 'pay_at_counter'
+                : d.paymentStatus === 'pending_verification'
+                  ? 'pending_verification'
+                  : 'paid',
+            upiRefLast4:
+              typeof d.upiRefLast4 === 'string' && d.upiRefLast4.trim()
+                ? d.upiRefLast4.trim()
+                : undefined,
+            paymentVerifiedAt:
+              typeof d.paymentVerifiedAt === 'string' && d.paymentVerifiedAt.trim()
+                ? d.paymentVerifiedAt.trim()
+                : undefined,
             items: Array.isArray(d.items) ? (d.items as CartItem[]) : [],
             estimatedMinutes: Number(d.estimatedMinutes) || 10,
             subtotal: Number(d.subtotal) || 0,
@@ -1395,6 +1427,11 @@ export function useLiveOrders(options?: {
         customUrl:
           typeof d.customUrl === 'string' && d.customUrl
             ? sanitizeHttpUrl(d.customUrl) || undefined
+            : undefined,
+        upiId: typeof d.upiId === 'string' && d.upiId.trim() ? d.upiId.trim() : undefined,
+        upiPayeeName:
+          typeof d.upiPayeeName === 'string' && d.upiPayeeName.trim()
+            ? d.upiPayeeName.trim()
             : undefined,
         isActive: d.isActive !== false,
         acceptingOrders: d.acceptingOrders !== false,
@@ -2060,6 +2097,18 @@ export function useLiveOrders(options?: {
         const orderRef = doc(db, 'orders', orderId);
         const contactRef = doc(db, 'orderContacts', orderId);
 
+        const hasDirectUpi = Boolean(restaurant.upiId && restaurant.upiId.trim());
+        const resolvedPaymentStatus: 'paid' | 'pending_verification' | 'pay_at_counter' =
+          input.paymentMethod === 'counter'
+            ? 'pay_at_counter'
+            : input.paymentMethod === 'upi' && hasDirectUpi
+              ? 'pending_verification'
+              : 'paid';
+        const cleanUpiRef =
+          input.paymentMethod === 'upi' && input.upiRefLast4
+            ? input.upiRefLast4.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)
+            : '';
+
         const orderDoc: Record<string, unknown> = {
           id: orderId,
           restaurantId: restaurant.id,
@@ -2071,7 +2120,7 @@ export function useLiveOrders(options?: {
           customerPhoneMasked,
           phoneHash,
           paymentMethod: input.paymentMethod,
-          paymentStatus: input.paymentMethod === 'counter' ? 'pay_at_counter' : 'paid',
+          paymentStatus: resolvedPaymentStatus,
           items: stripUndefined(sanitizedItems),
           estimatedMinutes,
           subtotal,
@@ -2084,6 +2133,9 @@ export function useLiveOrders(options?: {
         };
         if (tableNumber) {
           orderDoc.tableNumber = tableNumber;
+        }
+        if (cleanUpiRef) {
+          orderDoc.upiRefLast4 = cleanUpiRef;
         }
 
         tx.set(orderRef, orderDoc);
@@ -2106,7 +2158,8 @@ export function useLiveOrders(options?: {
           customerPhone,
           phoneHash,
           paymentMethod: input.paymentMethod,
-          paymentStatus: input.paymentMethod === 'counter' ? ('pay_at_counter' as const) : ('paid' as const),
+          paymentStatus: resolvedPaymentStatus,
+          upiRefLast4: cleanUpiRef || undefined,
           items: sanitizedItems,
           estimatedMinutes,
           subtotal,
@@ -2186,6 +2239,53 @@ export function useLiveOrders(options?: {
     );
 
     return cancelledOrder;
+  }, []);
+
+  // ── 1-Click Direct UPI / Counter Payment Verification (KDS & Admin) ───
+  const confirmOrderPayment = useCallback(async (orderId: string): Promise<Order> => {
+    if (!authSessionRef.current) {
+      throw new Error('Please sign in as Restaurant Admin to verify payments.');
+    }
+    const existing = ordersRef.current.find((o) => o.id === orderId);
+    if (!existing) {
+      throw new Error('Order not found.');
+    }
+    if (existing.status === 'cancelled') {
+      throw new Error('Cannot confirm payment on a cancelled order.');
+    }
+    if (existing.paymentStatus === 'paid') {
+      return existing;
+    }
+
+    const nowIso = new Date().toISOString();
+    const path = `orders/${orderId}`;
+    try {
+      await withFreshTokenRetry(() =>
+        updateDoc(doc(db, 'orders', orderId), {
+          paymentStatus: 'paid',
+          paymentVerifiedAt: nowIso,
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+
+    const verifiedOrder: Order = {
+      ...existing,
+      paymentStatus: 'paid',
+      paymentVerifiedAt: nowIso,
+    };
+
+    setRawOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? { ...o, paymentStatus: 'paid', paymentVerifiedAt: nowIso }
+          : o
+      )
+    );
+
+    return verifiedOrder;
   }, []);
 
   // ── Protected Kitchen & Admin Mutations ────────────────────────────────
@@ -2380,6 +2480,12 @@ export function useLiveOrders(options?: {
 
       const customUrl = getRestaurantPublicUrl(input.customUrl, id, username);
 
+      const cleanUpiId = input.upiId?.trim().toLowerCase().replace(/\s+/g, '') || '';
+      if (cleanUpiId && !/^[a-zA-Z0-9._-]{2,128}@[a-zA-Z0-9]{2,64}$/.test(cleanUpiId)) {
+        throw new Error('Please enter a valid UPI ID (e.g. panditdhaba@okaxis).');
+      }
+      const cleanUpiPayeeName = input.upiPayeeName?.trim().slice(0, 100) || '';
+
       const created: Restaurant = {
         id,
         name: input.name.trim().slice(0, 100),
@@ -2407,6 +2513,8 @@ export function useLiveOrders(options?: {
         customUrl,
         restaurantEmail: restaurantEmail || undefined,
         adminEmail: adminEmail || undefined,
+        upiId: cleanUpiId || undefined,
+        upiPayeeName: cleanUpiPayeeName || undefined,
         isActive: true,
         acceptingOrders: true,
         createdAt: new Date().toISOString(),
@@ -2484,6 +2592,8 @@ export function useLiveOrders(options?: {
         'chefName',
         'chefSpecialty',
         'kitchenHygieneNote',
+        'upiId',
+        'upiPayeeName',
         'acceptingOrders',
         'customCategories',
         'menu',
@@ -2586,6 +2696,17 @@ export function useLiveOrders(options?: {
             const val = normalizeDietaryType(patch.dietaryType);
             updatePayload.dietaryType = val;
             updated.dietaryType = val;
+          } else if (key === 'upiId') {
+            const clean = String(patch.upiId ?? '').trim().toLowerCase().replace(/\s+/g, '').slice(0, 160);
+            if (clean && !/^[a-zA-Z0-9._-]{2,128}@[a-zA-Z0-9]{2,64}$/.test(clean)) {
+              throw new Error('Please enter a valid UPI ID (e.g. panditdhaba@okaxis).');
+            }
+            updatePayload.upiId = clean;
+            updated.upiId = clean || undefined;
+          } else if (key === 'upiPayeeName') {
+            const clean = String(patch.upiPayeeName ?? '').trim().slice(0, 100);
+            updatePayload.upiPayeeName = clean;
+            updated.upiPayeeName = clean || undefined;
           } else {
             updatePayload[key] = stripUndefined(patch[key]);
           }
@@ -2602,6 +2723,8 @@ export function useLiveOrders(options?: {
           ...patch,
           username: updated.username,
           customUrl: updated.customUrl,
+          upiId: updated.upiId,
+          upiPayeeName: updated.upiPayeeName,
         }));
 
         // Super Admin can update isolated PII restaurantEmail & adminEmail + email access grants
@@ -3353,6 +3476,7 @@ export function useLiveOrders(options?: {
     lookupOrdersByPhone,
     createOrder,
     cancelOrder,
+    confirmOrderPayment,
     updateOrderStatus,
     pingCustomer,
     createRestaurant,

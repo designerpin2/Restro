@@ -51,6 +51,11 @@ This document divides the **KasaQR** platform (`https://kasaqr.in`) into **four 
   - Compact onboarding progress banner inside `RestroAdminView` for linked outlets (dismissible once live).
 - [x] **Mark Cafe Live + WhatsApp "Onboarding Complete & Welcome" Kit**: 1-click go-live transition and prefilled WhatsApp message (`https://wa.me/91...`) + Copy Message action with live Menu URL, Staff Login URL, and Progress Tracker URL.
 - [x] **PII-Isolated Firestore Security Rules**: Hardened & deployed `/onboardingLeads` (Super Admin only read/update/delete) and `/onboardingTrackers` (PII-free public `get` by code only, no public `list`).
+- [x] **Phase 1 Add-On — Direct UPI ID Payments (0% Fee)**: Store outlet `upiId` + `upiPayeeName` in Onboarding / Super Admin / Restro Admin, render a dynamic exact-amount NPCI UPI QR code + deep link + optional last-4 UTR at checkout (`CheckoutDrawer`), and allow 1-click **`Confirm Paid`** in KDS & Restaurant Admin Order History (keeping Razorpay/Cashfree gateway auto-verification in Phase 4).
+- [x] **Phase 1 Add-On — Leads Views, 80% Overlay, Bulk Excel Upload, Map Dishes & Mobile 60% Drawer**:
+  - **Grid**, **Table**, and **List (semantic `<table>`)** views on `/super-admin/onboarding`, with clicking any lead opening an **80% width left-to-right detail overlay**.
+  - **Bulk Upload** modal beside `Add Telecaller / Walk-in Lead` with sample Excel (`.xlsx`) download and strict format validation (`"Try again."` rejection on malformed sheets).
+  - Step 2 **`Map Dishes to Restaurant`** tab inside the global 80% Add Restaurant overlay, Pure Veg menu dietary enforcement on `CustomerMenuView`, and a **60% left-to-right hamburger menu** beside the KasaQR logo across responsive viewports.
 
 ---
 

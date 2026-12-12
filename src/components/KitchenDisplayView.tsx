@@ -71,6 +71,7 @@ interface KitchenDisplayViewProps {
   onQuickAddItem: (item: MenuItem) => void;
   onOrderCombo: (items: MenuItem[]) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<Order>;
+  onConfirmOrderPayment?: (orderId: string) => Promise<Order>;
   onPingCustomer: (
     orderId: string,
     payload?: { message?: string; channel?: 'screen' | 'whatsapp' | 'sms' }
@@ -197,6 +198,7 @@ export function KitchenDisplayView({
   onQuickAddItem,
   onOrderCombo,
   onUpdateStatus,
+  onConfirmOrderPayment,
   onPingCustomer,
   onUpdateRestaurant,
   onUploadDishImage,
@@ -219,10 +221,30 @@ export function KitchenDisplayView({
   const [mobileColumn, setMobileColumn] = useState<KitchenColumn>('placed');
   const [showAllOutlets, setShowAllOutlets] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmingPayId, setConfirmingPayId] = useState<string | null>(null);
   const [togglingOrders, setTogglingOrders] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [ticketNotice, setTicketNotice] = useState<string | null>(null);
   const [pingFeedback, setPingFeedback] = useState<Record<string, string>>({});
+
+  const handleConfirmPayment = async (order: Order) => {
+    if (!onConfirmOrderPayment || confirmingPayId === order.id) return;
+    setConfirmingPayId(order.id);
+    setTicketError(null);
+    try {
+      await onConfirmOrderPayment(order.id);
+      setTicketNotice(
+        `Payment confirmed for Order #${order.tokenNumber} (${formatMoney(order.total, settings.currencySymbol)}).`
+      );
+      window.setTimeout(() => setTicketNotice(null), 4000);
+    } catch (err) {
+      setTicketError(
+        extractReadableError(err, 'Could not confirm UPI payment. Please try again.')
+      );
+    } finally {
+      setConfirmingPayId(null);
+    }
+  };
 
   const isAcceptingOrders = activeRestaurant.acceptingOrders !== false;
 
@@ -865,7 +887,22 @@ export function KitchenDisplayView({
             )}
             {canManageActiveOutlet && (
               <p className="text-[11px] text-[#838781] mt-0.5">
-                {order.paymentStatus === 'paid' ? 'Paid' : 'Counter'} ·{' '}
+                <span
+                  className={
+                    order.paymentStatus === 'paid'
+                      ? 'text-[#86EFAC] font-medium'
+                      : order.paymentStatus === 'pending_verification'
+                        ? 'text-[#FBBF24] font-semibold'
+                        : 'text-[#A3A6A1]'
+                  }
+                >
+                  {order.paymentStatus === 'paid'
+                    ? 'Paid'
+                    : order.paymentStatus === 'pending_verification'
+                      ? 'UPI · Verify'
+                      : 'Counter'}
+                </span>{' '}
+                ·{' '}
                 <span className="font-mono tabular-nums text-[#D4D6D2]">
                   {formatMoney(order.total, settings.currencySymbol)}
                 </span>
@@ -912,6 +949,34 @@ export function KitchenDisplayView({
             );
           })}
         </ul>
+
+        {/* Direct UPI Payment Verification Bar — Always clickable immediately */}
+        {canManageActiveOutlet &&
+          onConfirmOrderPayment &&
+          order.status !== 'cancelled' &&
+          order.paymentStatus === 'pending_verification' && (
+            <div className="rounded-xl bg-[#2B2214] border border-[#92400E] px-3 py-2.5 flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-[#FDE68A] leading-tight">
+                  UPI · Verify {formatMoney(order.total, settings.currencySymbol)}
+                </p>
+                <p className="text-[10px] text-[#FCD34D]/80 mt-0.5 font-mono truncate">
+                  {order.upiRefLast4
+                    ? `UTR ••••${order.upiRefLast4}`
+                    : 'Check UPI app / soundbox'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={confirmingPayId === order.id}
+                onClick={() => void handleConfirmPayment(order)}
+                className="min-h-[34px] px-3 rounded-lg bg-[#166534] hover:bg-[#15803D] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {confirmingPayId === order.id ? 'Saving...' : 'Confirm Paid'}
+              </button>
+            </div>
+          )}
 
         {/* Ping Feedback */}
         {pingFeedback[order.id] && (

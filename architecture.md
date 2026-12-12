@@ -168,7 +168,9 @@ This document defines the application flows, system architecture, repository fol
     ├── utils/
     │   ├── routes.ts                 # Clean URL parser & builder (/, /stories, /onboarding/<code>, /<slug>/menu, /admin, /super-admin)
     │   ├── onboarding.ts             # Pipeline stages, 5-step Go-Live checklist, stalled detection, tracking code & WhatsApp Welcome builders
-    │   ├── validation.ts             # Strict Indian 10-digit mobile validator (^[6-9]\d{9}$) & input normalizer
+    │   ├── validation.ts             # Strict Indian 10-digit mobile validator (^[6-9]\d{9}$), UPI VPA validator & input normalizers
+    │   ├── upi.ts                    # NPCI exact-amount upi://pay QR URI generator & payment status label helper
+    │   ├── leadBulkImport.ts         # Sample .xlsx template generator & strict Excel/CSV lead format validator ("Try again.")
     │   ├── seoMeta.ts                # Runtime <title>, meta, canonical, OG/Twitter & JSON-LD updater
     │   ├── orderTiming.ts            # Server-clock-adjusted 90s cancel window & elapsed timer calculations
     │   ├── promoBannerCanvas.ts      # In-memory dataUrlToFile (no fetch) & client image compression helper
@@ -200,9 +202,10 @@ This document defines the application flows, system architecture, repository fol
         ├── SalesReportPanel.tsx      # Interactive sales analytics & CSV download
         ├── QrPitchStudio.tsx         # Printable bulk Table QR (1–100) & Counter standee poster studio
         ├── SuperAdminLoginView.tsx   # Platform Super Admin login screen
-        ├── SuperAdminView.tsx        # 8-tab Super Admin console (KPI strip hidden on Onboarding & Stories tabs)
-        ├── SuperAdminOnboardingPanel.tsx  # Phase 1 Onboarding & Leads Hub (pipeline, 5-step checklist, 1-click outlet creation, WhatsApp Welcome)
-        ├── SuperAdminRestaurantDrawer.tsx # Create/Edit outlet drawer (username, customUrl, emails, mode)
+        ├── SuperAdminView.tsx        # 8-tab Super Admin console with responsive mobile bar & global Add Restaurant CTA
+        ├── SuperAdminAddRestaurantOverlay.tsx # Global 80% left-to-right 2-step outlet onboarding + Map Dishes overlay
+        ├── SuperAdminOnboardingPanel.tsx  # Phase 1 Onboarding & Leads Hub (Grid/Table/List <table>, 80% overlay, Bulk Upload, WhatsApp Welcome)
+        ├── SuperAdminRestaurantDrawer.tsx # Outlet details drawer (username, customUrl, emails, UPI, mode)
         ├── SuperAdminRestaurantViews.tsx  # Outlet cards/table views with direct https://kasaqr.in links
         ├── SuperAdminDishCatalogPanel.tsx # Cross-outlet dish publisher
         ├── SuperAdminStoriesPanel.tsx     # Super Admin Stories CMS (RichTextEditor + manual cover upload)
@@ -222,8 +225,9 @@ This document defines the application flows, system architecture, repository fol
 | **Language** | TypeScript | `7.0.2` (strict typechecking via `tsc --noEmit`) |
 | **Build Tool & Bundler** | Vite | `8.3.0` (`@vitejs/plugin-react` `6.1.1`) |
 | **Styling** | Tailwind CSS v4 | `4.3.3` via `@tailwindcss/vite` (`@import "tailwindcss";`) |
-| **Icons & Motion** | `lucide-react`, `motion` | `0.546.0` / `12.23.24` |
-| **QR Code Generation** | `qrcode.react` | `4.2.0` (SVG/Canvas crisp print QR codes) |
+| **Icons & Motion** | `lucide-react`, `motion` | `0.546.0` / `12.23.24` (60% & 80% slide-over drawers, KDS transitions) |
+| **QR Code Generation** | `qrcode.react` | `4.2.0` (SVG/Canvas crisp print Table QRs & dynamic exact-amount UPI QRs) |
+| **Spreadsheet Import/Export** | `xlsx` | Client-side `.xlsx` sample sheet generation & strict `.xlsx`/`.xls`/`.csv` bulk lead parsing |
 | **Database & Auth** | Firebase JS SDK (`firebase`) | `13.4.0` (Auth + Cloud Firestore Enterprise with `experimentalForceLongPolling: true`, `useFetchStreams: false`) |
 | **Backend / Dev Server** | Express + `tsx` + `ws` | `express 4.21.2`, `tsx 4.21.0` (port 3000 in dev; Vercel Serverless Functions in `api/*` for production) |
 | **AI Menu OCR (Opt-in)** | `@google/genai` | `3.7.0` (server-side only in `/api/scan-menu` with `GEMINI_API_KEY`) |

@@ -30,7 +30,12 @@ import {
   DEFAULT_ONBOARDING_CHECKLIST,
   generateTrackingCode,
 } from '../utils/onboarding';
-import { isValidIndianMobile, normalizeIndianPhoneInput } from '../utils/validation';
+import {
+  getUpiIdError,
+  isValidIndianMobile,
+  normalizeIndianPhoneInput,
+  normalizeUpiId,
+} from '../utils/validation';
 
 function tsToIso(val: unknown): string {
   if (!val) return new Date().toISOString();
@@ -66,6 +71,8 @@ function parseLeadDoc(id: string, data: Record<string, unknown>): OnboardingLead
     email: String(data.email ?? ''),
     configuredAdminEmail:
       typeof data.configuredAdminEmail === 'string' ? data.configuredAdminEmail : '',
+    upiId: typeof data.upiId === 'string' ? data.upiId : '',
+    upiPayeeName: typeof data.upiPayeeName === 'string' ? data.upiPayeeName : '',
     source: (data.source as OnboardingLeadSource) || 'homepage_form',
     stage: (data.stage as OnboardingStage) || 'new_lead',
     assignedTo: String(data.assignedTo ?? ''),
@@ -200,6 +207,8 @@ export interface CreateManualLeadInput {
   phone: string;
   email: string;
   configuredAdminEmail?: string;
+  upiId?: string;
+  upiPayeeName?: string;
   source?: OnboardingLeadSource;
   assignedTo?: string;
   followUpDate?: string;
@@ -216,6 +225,8 @@ export interface UpdateOnboardingLeadInput {
   phone?: string;
   email?: string;
   configuredAdminEmail?: string;
+  upiId?: string;
+  upiPayeeName?: string;
   source?: OnboardingLeadSource;
   stage?: OnboardingStage;
   assignedTo?: string;
@@ -284,6 +295,12 @@ export function useSuperAdminOnboarding(enabled: boolean) {
     const tables = input.tables.trim().slice(0, 24);
     const email = input.email.trim().toLowerCase().slice(0, 160);
     const configuredAdminEmail = (input.configuredAdminEmail ?? email).trim().toLowerCase().slice(0, 160);
+    const upiId = input.upiId ? normalizeUpiId(input.upiId).slice(0, 160) : '';
+    if (upiId) {
+      const upiErr = getUpiIdError(upiId);
+      if (upiErr) throw new Error(upiErr);
+    }
+    const upiPayeeName = (input.upiPayeeName ?? '').trim().slice(0, 100);
     const source: OnboardingLeadSource = input.source ?? 'telecaller';
     const assignedTo = (input.assignedTo ?? '').trim().slice(0, 80);
     const followUpDate = (input.followUpDate ?? '').trim().slice(0, 32);
@@ -308,6 +325,8 @@ export function useSuperAdminOnboarding(enabled: boolean) {
       phone: cleanPhone,
       email,
       configuredAdminEmail,
+      upiId,
+      upiPayeeName,
       source,
       stage: 'new_lead',
       assignedTo,
@@ -357,6 +376,8 @@ export function useSuperAdminOnboarding(enabled: boolean) {
       phone: cleanPhone,
       email,
       configuredAdminEmail,
+      upiId,
+      upiPayeeName,
       source,
       stage: 'new_lead',
       assignedTo,
@@ -369,6 +390,105 @@ export function useSuperAdminOnboarding(enabled: boolean) {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
+  }, []);
+
+  const bulkCreateLeads = useCallback(async (items: CreateManualLeadInput[]): Promise<number> => {
+    if (!items.length) return 0;
+    const CHUNK_SIZE = 100; // 100 leads = 200 Firestore batch operations (well under 500 limit)
+    let createdCount = 0;
+
+    for (let start = 0; start < items.length; start += CHUNK_SIZE) {
+      const chunk = items.slice(start, start + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      const nowTs = serverTimestamp();
+
+      chunk.forEach((input, idx) => {
+        const cleanPhone = normalizeIndianPhoneInput(input.phone);
+        if (!isValidIndianMobile(cleanPhone)) {
+          throw new Error(`Invalid phone number in row ${start + idx + 2}.`);
+        }
+        const restaurantName = input.restaurantName.trim().slice(0, 120);
+        const ownerName = input.ownerName.trim().slice(0, 100);
+        const city = input.city.trim().slice(0, 120);
+        const serviceLayout = input.serviceLayout.trim().slice(0, 48) || 'Cafe & Tables';
+        const tables = input.tables.trim().slice(0, 24);
+        const email = input.email.trim().toLowerCase().slice(0, 160);
+        const configuredAdminEmail = (input.configuredAdminEmail ?? email)
+          .trim()
+          .toLowerCase()
+          .slice(0, 160);
+        const upiId = input.upiId ? normalizeUpiId(input.upiId).slice(0, 160) : '';
+        if (upiId) {
+          const upiErr = getUpiIdError(upiId);
+          if (upiErr) throw new Error(upiErr);
+        }
+        const upiPayeeName = (input.upiPayeeName ?? '').trim().slice(0, 100);
+        const source: OnboardingLeadSource = input.source ?? 'telecaller';
+        const assignedTo = (input.assignedTo ?? '').trim().slice(0, 80);
+        const followUpDate = (input.followUpDate ?? '').trim().slice(0, 32);
+        const internalNotes = (input.internalNotes ?? '').trim().slice(0, 2000);
+        const publicNote =
+          (input.publicNote ?? '').trim().slice(0, 320) ||
+          'Your KasaQR onboarding has started. Track every setup milestone live here.';
+
+        const uniquePart = `${(Date.now() + idx).toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const leadId = `lead-${uniquePart}`;
+        const trackingCode = generateTrackingCode(`${restaurantName}-${idx}`);
+
+        batch.set(doc(db, 'onboardingLeads', leadId), {
+          id: leadId,
+          trackingCode,
+          restaurantName,
+          city,
+          serviceLayout,
+          tables,
+          ownerName,
+          phone: cleanPhone,
+          email,
+          configuredAdminEmail,
+          upiId,
+          upiPayeeName,
+          source,
+          stage: 'new_lead',
+          assignedTo,
+          followUpDate,
+          internalNotes,
+          publicNote,
+          linkedRestaurantId: '',
+          linkedRestaurantSlug: '',
+          checklist: { ...DEFAULT_ONBOARDING_CHECKLIST },
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        });
+
+        batch.set(doc(db, 'onboardingTrackers', trackingCode), {
+          trackingCode,
+          leadId,
+          restaurantName,
+          city,
+          serviceLayout,
+          tables,
+          stage: 'new_lead',
+          linkedRestaurantId: '',
+          linkedRestaurantSlug: '',
+          liveMenuUrl: '',
+          adminLoginUrl: '',
+          checklist: { ...DEFAULT_ONBOARDING_CHECKLIST },
+          publicNote,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        });
+      });
+
+      try {
+        await batch.commit();
+        createdCount += chunk.length;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, 'onboardingLeads/bulk');
+      }
+    }
+
+    return createdCount;
   }, []);
 
   const updateLead = useCallback(
@@ -412,6 +532,20 @@ export function useSuperAdminOnboarding(enabled: boolean) {
         .trim()
         .toLowerCase()
         .slice(0, 160);
+      const nextUpiIdRaw =
+        patch.upiId !== undefined ? patch.upiId : currentLead.upiId ?? '';
+      const nextUpiId = nextUpiIdRaw ? normalizeUpiId(nextUpiIdRaw).slice(0, 160) : '';
+      if (nextUpiId) {
+        const upiErr = getUpiIdError(nextUpiId);
+        if (upiErr) throw new Error(upiErr);
+      }
+      const nextUpiPayeeName = (
+        patch.upiPayeeName !== undefined
+          ? patch.upiPayeeName
+          : currentLead.upiPayeeName ?? ''
+      )
+        .trim()
+        .slice(0, 100);
       const nextSource = patch.source ?? currentLead.source;
       const nextAssignedTo = (patch.assignedTo ?? currentLead.assignedTo).trim().slice(0, 80);
       const nextFollowUpDate = (patch.followUpDate ?? currentLead.followUpDate).trim().slice(0, 32);
@@ -460,6 +594,8 @@ export function useSuperAdminOnboarding(enabled: boolean) {
         phone: nextPhone,
         email: nextEmail,
         configuredAdminEmail: nextConfiguredAdminEmail,
+        upiId: nextUpiId,
+        upiPayeeName: nextUpiPayeeName,
         source: nextSource,
         stage: nextStage,
         assignedTo: nextAssignedTo,
@@ -519,6 +655,7 @@ export function useSuperAdminOnboarding(enabled: boolean) {
     loading,
     error,
     createManualLead,
+    bulkCreateLeads,
     updateLead,
     deleteLead,
   };

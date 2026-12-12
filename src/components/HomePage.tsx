@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowDown,
@@ -730,19 +731,30 @@ export function HomePage({
 
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-40 h-16 bg-[#FFFDF9]/95 backdrop-blur-md border-b border-[#EFE7DC]">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
-          <a
-            href="/"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveNavId('');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="inline-flex items-center whitespace-nowrap shrink-0"
-            aria-label="KasaQR Home"
-          >
-            <KasaQrLogo tone="light" size="md" />
-          </a>
+        <div className="max-w-7xl mx-auto h-full px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-8">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#E7DDD0] bg-white text-[#181512] hover:bg-[#FFF7ED] transition-colors shrink-0 cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveNavId('');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex items-center whitespace-nowrap shrink-0"
+              aria-label="KasaQR Home"
+            >
+              <KasaQrLogo tone="light" size="md" />
+            </a>
+          </div>
 
           <nav
             className="hidden md:flex items-center gap-7 text-sm font-semibold text-[#5C534A]"
@@ -781,51 +793,94 @@ export function HomePage({
             <button
               type="button"
               onClick={() => scrollToSection('setup-form')}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Book a Setup
             </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-expanded={mobileMenuOpen}
-              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              className="md:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-[#E7DDD0] text-[#181512] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
-            >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            </button>
           </div>
         </div>
-
-        {mobileMenuOpen && (
-          <nav
-            className="md:hidden bg-[#FFFDF9] border-b border-[#EFE7DC] px-4 py-3 space-y-1 shadow-sm"
-            aria-label="Mobile navigation"
-          >
-            {NAV_LINKS.map((link) => (
-              <button
-                key={link.id}
-                type="button"
-                onClick={() => scrollToSection(link.id)}
-                className="w-full text-left min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#181512] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
-              >
-                {link.label}
-              </button>
-            ))}
-            <a
-              href="/stories"
-              onClick={(e) => {
-                e.preventDefault();
-                setMobileMenuOpen(false);
-                onOpenStories();
-              }}
-              className="flex items-center w-full text-left min-h-[44px] px-3 rounded-lg text-sm font-semibold text-[#EA580C] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
-            >
-              Stories
-            </a>
-          </nav>
-        )}
       </header>
+
+      {/* 60% Left-to-Right Responsive Navigation Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <div className="md:hidden fixed inset-0 z-50 flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileMenuOpen(false)}
+              className="fixed inset-0 bg-[#181512]/50 backdrop-blur-[2px]"
+              aria-hidden="true"
+            />
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="relative z-10 w-[60vw] min-w-[240px] max-w-[340px] h-[100dvh] bg-[#FFFDF9] border-r border-[#EFE7DC] shadow-2xl flex flex-col"
+            >
+              <div className="h-16 px-4 border-b border-[#EFE7DC] flex items-center justify-between gap-2 shrink-0">
+                <KasaQrLogo tone="light" size="sm" />
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-[#5C534A] hover:bg-[#FFF7ED] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <nav
+                className="flex-1 overflow-y-auto px-3 py-4 space-y-1"
+                aria-label="Mobile navigation"
+              >
+                {NAV_LINKS.map((link) => {
+                  const isCurrent = activeNavId === link.id;
+                  return (
+                    <button
+                      key={link.id}
+                      type="button"
+                      onClick={() => scrollToSection(link.id)}
+                      className={`w-full text-left min-h-[44px] px-3.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#FFF7ED] text-[#EA580C]'
+                          : 'text-[#181512] hover:bg-[#FFF7ED]'
+                      }`}
+                    >
+                      {link.label}
+                    </button>
+                  );
+                })}
+                <a
+                  href="/stories"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setMobileMenuOpen(false);
+                    onOpenStories();
+                  }}
+                  className="flex items-center w-full text-left min-h-[44px] px-3.5 rounded-xl text-sm font-semibold text-[#EA580C] hover:bg-[#FFF7ED] transition-colors cursor-pointer"
+                >
+                  Stories
+                </a>
+              </nav>
+              <div className="p-3.5 border-t border-[#EFE7DC]">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('setup-form')}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Book Free Setup
+                </button>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       <main id="main-content" className="flex-1">
         {/* 1. VIBRANT HERO SECTION — SUNLIT HOSPITALITY ENERGY + MULTI-IMAGE FEATURE SLIDER */}

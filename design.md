@@ -138,6 +138,11 @@ Configured in `index.html` (Google Fonts) and `src/index.css` (`@theme`):
   - Mobile input zoom guard (`src/index.css`): all text/tel/email/select/textarea fields enforce `font-size: 16px` below `640px`.
   - Tap targets sized to `≥ 44px` height on interactive buttons and mobile drawers.
   - Horizontal overflow strictly clipped (`overflow-x: clip`) on `html` and `body`.
+- **Slide-Over Drawers & Overlays (`motion/react`)**:
+  - **Mobile Navigation Drawer (`App.tsx`, `HomePage.tsx`)**: Triggered by the hamburger menu icon directly beside `<KasaQrLogo />`, sliding **left-to-right** at **60% viewport width** (`w-[60vw] min-w-[240px] max-w-[360px]`, spring transition).
+  - **Super Admin Command Overlays (`SuperAdminAddRestaurantOverlay.tsx`, `SuperAdminOnboardingPanel.tsx`)**: Open **left-to-right** at **80% viewport width** (`w-[95vw] sm:w-[80vw] max-w-[1280px]`) with backdrop blur, Escape dismissal, and sticky headers.
+- **Direct UPI Payment States (`CheckoutDrawer`, `KitchenDisplayView`, `RestroAdminView`, `LiveOrderTracker`)**:
+  - Pending UPI verification uses warm amber tokens (`#FFFBEB` / `#D97706` / `#FDE68A` on light, `#F59E0B` border accent on dark KDS) with a high-contrast forest green 1-click **`Confirm Paid`** action (`#166534`).
 - **KDS Live Order Motion (`src/index.css` & `KitchenDisplayView.tsx`)**:
   - Active live ticket cards across all 4 KDS columns animate smoothly on enter, exit, and column reflow via `AnimatePresence mode="popLayout"` + `motion.article` (`layout="position"`, `280ms`, `cubic-bezier(0.22, 1, 0.36, 1)`) paired with `.kds-ticket-card` CSS transitions.
   - Newly arriving `placed` orders pulse with `.kds-ticket-new-pulse` (amber `#F59E0B` border & ambient outer glow for 14 seconds) plus a crisp pulsing live dot (`.kds-live-dot-ring`) and `"NEW"` typographic cue, while the `1. Incoming Queue` KPI card triggers `.kds-queue-kpi-pulse`.

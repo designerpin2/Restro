@@ -119,9 +119,21 @@ export function CustomerMenuView({
   const currentSpecial: DailySpecialBanner | null =
     activeSpecials.length > 0 ? activeSpecials[specialIdx % activeSpecials.length] : null;
 
+  const isPureVegOutlet = restaurant.dietaryType === 'veg';
+  const isNonVegOnlyOutlet = restaurant.dietaryType === 'non_veg';
+
+  useEffect(() => {
+    setDietFilter('all');
+  }, [restaurant.id, restaurant.dietaryType]);
+
   const availableMenu = useMemo(
-    () => restaurant.menu.filter((m) => m.isAvailable !== false && m.price > 0),
-    [restaurant.menu]
+    () =>
+      restaurant.menu.filter((m) => {
+        if (m.isAvailable === false || m.price <= 0) return false;
+        if (isPureVegOutlet && !m.isVeg) return false;
+        return true;
+      }),
+    [restaurant.menu, isPureVegOutlet]
   );
 
   const categories = useMemo(() => {
@@ -141,12 +153,19 @@ export function CustomerMenuView({
   const effectiveFulfillment: FulfillmentType =
     isStreetOnly && fulfillmentType === 'dine_in' ? 'street_queue' : fulfillmentType;
 
+  const effectiveDietFilter: 'all' | 'veg' | 'non_veg' = isPureVegOutlet
+    ? 'veg'
+    : isNonVegOnlyOutlet && dietFilter === 'veg'
+      ? 'all'
+      : dietFilter;
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return availableMenu.filter((item) => {
       const matchesCat = effectiveCategory === 'All' || item.category === effectiveCategory;
       const matchesDiet =
-        dietFilter === 'all' || (dietFilter === 'veg' ? item.isVeg : !item.isVeg);
+        effectiveDietFilter === 'all' ||
+        (effectiveDietFilter === 'veg' ? item.isVeg : !item.isVeg);
       const matchesQuery =
         !q ||
         item.name.toLowerCase().includes(q) ||
@@ -154,7 +173,7 @@ export function CustomerMenuView({
         item.description.toLowerCase().includes(q);
       return matchesCat && matchesDiet && matchesQuery;
     });
-  }, [availableMenu, effectiveCategory, dietFilter, searchQuery]);
+  }, [availableMenu, effectiveCategory, effectiveDietFilter, searchQuery]);
 
   const groupedSections = useMemo(() => {
     if (effectiveCategory !== 'All' || searchQuery.trim()) {
@@ -519,44 +538,62 @@ export function CustomerMenuView({
               />
             </div>
 
-            {/* Interactive Veg / Non-Veg Segmented Filter */}
-            <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7] w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setDietFilter('all')}
-                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap cursor-pointer ${
-                  dietFilter === 'all'
-                    ? 'bg-white text-[#141413] shadow-xs'
-                    : 'text-[#575752] hover:text-[#141413]'
-                }`}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setDietFilter('veg')}
-                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                  dietFilter === 'veg'
-                    ? 'bg-white text-[#15803D] shadow-xs'
-                    : 'text-[#575752] hover:text-[#141413]'
-                }`}
+            {/* Interactive Veg / Non-Veg Segmented Filter (respects restaurant dietaryType) */}
+            {isPureVegOutlet ? (
+              <div
+                aria-label="100% Pure Veg Menu"
+                className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] text-xs font-semibold text-[#15803D] w-full sm:w-auto justify-center"
               >
                 <DietIcon isVeg={true} />
-                Veg
-              </button>
-              <button
-                type="button"
-                onClick={() => setDietFilter('non_veg')}
-                className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                  dietFilter === 'non_veg'
-                    ? 'bg-white text-[#B91C1C] shadow-xs'
-                    : 'text-[#575752] hover:text-[#141413]'
-                }`}
+                <span>100% Pure Veg Menu</span>
+              </div>
+            ) : isNonVegOnlyOutlet ? (
+              <div
+                aria-label="Non-Veg Kitchen"
+                className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs font-semibold text-[#B91C1C] w-full sm:w-auto justify-center"
               >
                 <DietIcon isVeg={false} />
-                Non-Veg
-              </button>
-            </div>
+                <span>Non-Veg Kitchen</span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECECE7] w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setDietFilter('all')}
+                  className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap cursor-pointer ${
+                    dietFilter === 'all'
+                      ? 'bg-white text-[#141413] shadow-xs'
+                      : 'text-[#575752] hover:text-[#141413]'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDietFilter('veg')}
+                  className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                    dietFilter === 'veg'
+                      ? 'bg-white text-[#15803D] shadow-xs'
+                      : 'text-[#575752] hover:text-[#141413]'
+                  }`}
+                >
+                  <DietIcon isVeg={true} />
+                  Veg
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDietFilter('non_veg')}
+                  className={`min-h-[40px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                    dietFilter === 'non_veg'
+                      ? 'bg-white text-[#B91C1C] shadow-xs'
+                      : 'text-[#575752] hover:text-[#141413]'
+                  }`}
+                >
+                  <DietIcon isVeg={false} />
+                  Non-Veg
+                </button>
+              </div>
+            )}
           </div>
 
           <p className="text-xs text-[#6B6B65] tabular-nums shrink-0">

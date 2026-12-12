@@ -19,6 +19,26 @@
 
 ## 2. Chronological Memory Log (What We Have Done)
 
+### 2026-12-12 — Direct UPI ID (0% Fee), 60% Left-to-Right Hamburger Drawer, Pure Veg Fix, Map Dishes Tab & Leads Grid/Table/List + Bulk Upload
+- **Phase 1 Add-On — Direct UPI ID Payments (0% Fee)**:
+  - Added `upiId` & `upiPayeeName` on `Restaurant`, `VenueSettings`, and `OnboardingLead` (`src/types/order.ts`, `firebase-blueprint.json`, `firestore.rules`, `useLiveOrders.ts`, `useOnboarding.ts`), plus `PaymentStatus = 'paid' | 'pending_verification' | 'pay_at_counter'`, `upiRefLast4`, and `paymentVerifiedAt` on `Order`.
+  - Created `src/utils/upi.ts` (NPCI `upi://pay?pa=...&pn=...&am=...&cu=INR&tn=...` deep-link builder & payment status labels) and UPI VPA validation helpers in `src/utils/validation.ts`.
+  - Upgraded `CheckoutDrawer.tsx` to render a live dynamic exact-amount UPI QR (`QRCodeSVG`), mobile UPI app deep-link, copyable VPA, and optional last-4-digit UTR input (`"I've Paid · Send to Kitchen"`).
+  - Added 1-click **`Confirm Paid`** action (`confirmOrderPayment` in `useLiveOrders.ts` + dedicated `firestore.rules` update path) in `KitchenDisplayView.tsx` and `RestroAdminView.tsx` (Order History), plus a **Direct UPI Collection (0% Fee)** settings card in `RestroAdminView.tsx`, `SuperAdminAddRestaurantOverlay.tsx`, and `SuperAdminOnboardingPanel.tsx`.
+  - Updated `LiveOrderTracker.tsx` to show `Payment Confirmed`, `UPI · Awaiting Kitchen Verification` (+ `UTR ••••XXXX`), or `Pay at counter`.
+- **Responsive Hamburger Menu (60% Left-to-Right) & Responsive Sweep**:
+  - Placed a Hamburger Menu button directly beside `<KasaQrLogo />` in both `App.tsx` and `HomePage.tsx` opening a **60% width (`w-[60vw]`) left-to-right slide-over navigation drawer** with contextual Super Admin, Restaurant Admin, and Kitchen navigation.
+  - Fixed responsive overflow and layout spacing across `SuperAdminView.tsx`, `RestroAdminView.tsx`, `CustomerMenuView.tsx`, and `SuperAdminOnboardingPanel.tsx`.
+- **Add Restaurant Step 2 — `"Map Dishes to Restaurant"` Tab**:
+  - Added a 3rd tab **`Map Dishes to Restaurant`** alongside `Add Dish Manually` and `Scan Printed Menu Card` in `SuperAdminAddRestaurantOverlay.tsx`, enabling search, source-outlet/category/dietary filtering, Pure Veg enforcement, and bulk mapping of existing dishes onto the active outlet.
+- **Pure Veg Menu Fix**:
+  - Fixed `CustomerMenuView.tsx` so outlets configured with `dietaryType: 'veg'` completely hide the **Non-Veg** filter option (rendering a `100% Pure Veg Menu` badge) and exclude non-veg dishes from the catalog.
+- **Onboarding & Leads Views, 80% Left-to-Right Overlay & Excel/CSV Bulk Upload**:
+  - Created `src/utils/leadBulkImport.ts` using `xlsx` (`downloadSampleLeadsExcel()` + strict `parseAndValidateLeadsSpreadsheet()` returning `"Try again."` on invalid format) and added chunked atomic `bulkCreateLeads` in `useOnboarding.ts`.
+  - Added a **`Bulk Upload`** button right beside `Add Telecaller / Walk-in Lead` in `SuperAdminOnboardingPanel.tsx` with sample `.xlsx` download, upload validation (declining bad formats with `"Try again."`), and preview import.
+  - Added **Grid**, **Table**, and **List (semantic `<table>`)** views on `SuperAdminOnboardingPanel.tsx`; clicking any lead opens its full command panel inside an **80% width left-to-right slide-over overlay**.
+- Linted (`npx eslint firestore.rules`) and deployed updated `firestore.rules` via `DeployRules`.
+
 ### 2026-12-12 — KDS Live-Order Enter/Exit Transitions, New-Order Pulse & Dark-Surface White Logo
 - Updated `src/components/KasaQrLogo.tsx` to render the official transparent white KasaQR logo (`/assets/aistudio/KasaQR_white_logo_78394a91.png`) directly whenever `tone="dark"` is used (Homepage Espresso Footer, Super Admin Login, and dark KDS header bar), removing the old white rounded pill wrapper.
 - Added smooth CSS transition utility (`.kds-ticket-card`) and arrival pulse keyframes (`.kds-ticket-new-pulse`, `.kds-queue-kpi-pulse`, `.kds-live-dot-ring`) with `@media (prefers-reduced-motion: reduce)` guards in `src/index.css`.
@@ -119,7 +139,9 @@
 | :--- | :--- | :--- |
 | `src/utils/routes.ts` | **Active / Working** | Canonical route parser & URL builder for `https://kasaqr.in` paths (including `/onboarding/<trackingCode>` & `/super-admin/onboarding`) and legacy route aliases. |
 | `src/utils/onboarding.ts` | **Active / Working** | Onboarding pipeline stages, 5-step Go-Live checklist, progress/stalled helpers, tracking code generator, slug suggester, and WhatsApp Welcome/Progress message link builders. |
-| `src/utils/validation.ts` | **Active / Working** | Strict 10-digit Indian mobile validator (`^[6-9]\d{9}$`), input normalizer, and contextual error messages. |
+| `src/utils/validation.ts` | **Active / Working** | Strict 10-digit Indian mobile validator (`^[6-9]\d{9}$`), UPI ID (VPA) validator/normalizer, and contextual error messages. |
+| `src/utils/upi.ts` | **Active / Working** | NPCI exact-amount `upi://pay` URI generator for live checkout QR codes and payment status label formatter. |
+| `src/utils/leadBulkImport.ts` | **Active / Working** | Sample Excel (`kasaqr-leads-sample.xlsx`) generator and strict `.xlsx`/`.xls`/`.csv` format validator (`"Try again."` on invalid files) powered by `xlsx`. |
 | `src/utils/seoMeta.ts` | **Active / Working** | Dynamic `<title>`, meta description/keywords, canonical URL, OG/Twitter tags, and JSON-LD updater. |
 | `src/utils/orderTiming.ts` | **Active / Working** | Server-clock-adjusted 90-second cancellation timer and elapsed kitchen prep calculations. |
 | `src/utils/promoBannerCanvas.ts` | **Active / Working** | Pure in-memory `dataUrlToFile()` (no `window.fetch`) and `compressImageFileToLimit()` image resizer/compressor. |
@@ -134,17 +156,17 @@
 | `HomePage.tsx` | **Active / Working** | `https://kasaqr.in` marketing landing page, partner showcase, FAQ, footer attribution (`@mahishika.digital` → `https://mahishika.com`), and dual-capture onboarding form (Google Apps Script webhook + Firestore `/onboardingLeads` + live tracker link). |
 | `KasaQrLogo.tsx` | **Active / Working** | Official KasaQR brand logo renderer (`light` dark-ink wordmark vs. `dark` transparent white wordmark `/assets/aistudio/KasaQR_white_logo_78394a91.png`, `sm`/`md`/`lg` sizes). |
 | `PublicOnboardingTrackerView.tsx` | **Active / Working** | Public PII-free live onboarding progress page at `https://kasaqr.in/onboarding/<trackingCode>` showing stage, % bar, team note, 5-step milestones, and live Menu/Login links. |
-| `CustomerMenuView.tsx` | **Active / Working** | Outlet storefront menu with top-right Daily Specials hero banner carousel, category filters, search, and cart bar. |
+| `CustomerMenuView.tsx` | **Active / Working** | Outlet storefront menu with top-right Daily Specials hero banner carousel, Pure Veg dietary enforcement (hides Non-Veg for `veg` outlets), category filters, search, and cart bar. |
 | `OfferReviewModal.tsx` | **Active / Working** | Customer pop-up modal to review Daily Special / Combo / B1G1 offers and linked dishes before adding to cart / checkout. |
 | `MenuItemModal.tsx` | **Active / Working** | Dish customization modal (plate size, spice level, Desi Ghee, add-ons, instructions). |
-| `CheckoutDrawer.tsx` | **Active / Working** | Cart summary with inline promo tags, fulfillment mode/table selector, strict 10-digit Indian mobile validation, and order submit. |
-| `LiveOrderTracker.tsx` | **Active / Working** | Guest real-time status tracker, 90s self-cancel button, ready ping banner, and phone-hash history lookup. |
+| `CheckoutDrawer.tsx` | **Active / Working** | Cart summary with inline promo tags, fulfillment mode/table selector, strict 10-digit Indian mobile validation, dynamic exact-amount UPI QR + UTR last-4 input, and order submit. |
+| `LiveOrderTracker.tsx` | **Active / Working** | Guest real-time status tracker, UPI payment verification badge, 90s self-cancel button, ready ping banner, and phone-hash history lookup. |
 | `OrderItemListInline.tsx` | **Active / Working** | Shared order line-item renderer displaying compact promo tags (`Offer`/`Combo`/`B1G1`) next to dish names. |
 | `DietIcon.tsx` | **Active / Working** | Indian Veg / Non-Veg dietary icon badge. |
 | `PublicKitchenShowcase.tsx` | **Active / Working** | Read-only public kitchen showcase for unauthenticated visitors. |
-| `KitchenDisplayView.tsx` | **Active / Working** | Authenticated 4-column Kitchen Display System (KDS) with smooth enter/exit ticket animations, new-order arrival pulse highlights, 90s lock awareness, promo tags, sound alerts, and guest pings. |
+| `KitchenDisplayView.tsx` | **Active / Working** | Authenticated 4-column Kitchen Display System (KDS) with smooth enter/exit ticket animations, new-order arrival pulse highlights, 1-click UPI `Confirm Paid`, 90s lock awareness, promo tags, sound alerts, and guest pings. |
 | `RestroAdminLoginView.tsx` | **Active / Working** | Outlet-scoped staff login screen (`/<slug>/login`). |
-| `RestroAdminView.tsx` | **Active / Working** | 7-tab Restaurant Admin dashboard + live Onboarding Go-Live progress banner for linked outlets. |
+| `RestroAdminView.tsx` | **Active / Working** | 7-tab Restaurant Admin dashboard with Direct UPI ID settings card, Order History 1-click `Confirm Paid`, and live Onboarding Go-Live progress banner. |
 | `DailySpecialsManager.tsx` | **Active / Working** | Daily Specials & Chef Recommendations CRUD with multi-dish picker (1–12 dishes), `promoTag`, and manual artwork upload. |
 | `MenuCategoriesManager.tsx` | **Active / Working** | Outlet category add/rename/delete manager. |
 | `CategorySelectField.tsx` | **Active / Working** | Structured category selector dropdown. |
@@ -153,9 +175,9 @@
 | `SalesReportPanel.tsx` | **Active / Working** | Period sales analytics, promo item breakdowns, and CSV export. |
 | `QrPitchStudio.tsx` | **Active / Working** | Bulk Table QR (1–100) & Street/Takeaway standee generator with print-optimized layout and `Maintained by Mahishka Digal.` footer. |
 | `SuperAdminLoginView.tsx` | **Active / Working** | Restricted platform login (`/super-admin-login`). |
-| `SuperAdminView.tsx` | **Active / Working** | 8-tab Super Admin console with global top-right **Add Restaurant** CTA opening the 80% left-to-right overlay from any tab (KPI strip hidden on `onboarding` and `stories` tabs). |
-| `SuperAdminAddRestaurantOverlay.tsx` | **Active / Working** | Global 80% left-to-right 2-step onboarding & edit overlay: Step 1 (Onboard New Restaurant with `Pure Veg` / `Non-Veg` / `Both` dietary type) → Step 2 (Add Dish to the Menu manually or via pamphlet scan). |
-| `SuperAdminOnboardingPanel.tsx` | **Active / Working** | Phase 1 Onboarding & Leads Hub: structured lead details + configurable `configuredAdminEmail`, dual-captured leads CRM, pipeline stages, 5-step Go-Live checklist, 1-click outlet creation with dietary type, and Mark Live + WhatsApp Welcome kit. |
+| `SuperAdminView.tsx` | **Active / Working** | 8-tab Super Admin console with responsive mobile header and global top-right **Add Restaurant** CTA opening the 80% left-to-right overlay from any tab. |
+| `SuperAdminAddRestaurantOverlay.tsx` | **Active / Working** | Global 80% left-to-right 2-step onboarding & edit overlay: Step 1 (Onboard New Restaurant with `Pure Veg`/`Non-Veg`/`Both` & Direct UPI ID) → Step 2 (`Add Dish Manually`, `Scan Printed Menu Card`, and `Map Dishes to Restaurant`). |
+| `SuperAdminOnboardingPanel.tsx` | **Active / Working** | Phase 1 Onboarding & Leads Hub: Grid/Table/List(`<table>`) views, 80% left-to-right lead detail overlay, Excel/CSV Bulk Upload with `"Try again."` format check, configurable `configuredAdminEmail` & UPI ID, 5-step checklist, 1-click outlet creation, and Mark Live + WhatsApp Welcome kit. |
 | `SuperAdminRestaurantDrawer.tsx` | **Active / Working** | 80% outlet details drawer showing financials, copyable `https://kasaqr.in` URLs, owner/chef leadership, dietary type, and authorized team logins. |
 | `SuperAdminRestaurantViews.tsx` | **Active / Working** | Outlet directory cards/rows with copyable `https://kasaqr.in/<slug>/menu` & login links. |
 | `SuperAdminDishCatalogPanel.tsx` | **Active / Working** | Cross-outlet dish publisher panel. |
