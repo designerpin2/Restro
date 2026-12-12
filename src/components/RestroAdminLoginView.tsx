@@ -40,7 +40,7 @@ interface RestroAdminLoginViewProps {
     email: string;
     role: 'restro_admin';
     restaurantId?: string;
-  }) => Promise<void>;
+  }) => Promise<{ usedFallbackDomain?: boolean } | void>;
   onCompleteEmailOtp: (input: {
     email: string;
     codeOrLink: string;
@@ -71,9 +71,12 @@ function mapAuthError(err: unknown): {
       },
     };
   }
-  if (raw.includes('auth/unauthorized-domain')) {
+  if (
+    raw.includes('auth/unauthorized-domain') ||
+    raw.includes('auth/unauthorized-continue-uri')
+  ) {
     return {
-      message: `Add "${window.location.hostname}" to Firebase Authorized Domains so email links and login work on this URL.`,
+      message: `Add "${window.location.hostname}" to Firebase Authorized Domains so email links and login work directly on this URL.`,
       setupLink: {
         href: `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`,
         label: 'Open Firebase Authorized Domains Settings →',
@@ -248,15 +251,21 @@ export function RestroAdminLoginView({
     resetFeedback();
     setBusy(true);
     try {
-      await onSendEmailOtp({
+      const result = await onSendEmailOtp({
         email,
         role: 'restro_admin',
         restaurantId: defaultRestaurantId,
       });
       setOtpSent(true);
-      setNotice(
-        `One-time sign-in link sent to ${email.trim().toLowerCase()}. Click the link in your email to log in automatically, or paste the link/code below.`
-      );
+      if (result && result.usedFallbackDomain) {
+        setNotice(
+          `One-time sign-in link sent to ${email.trim().toLowerCase()}. Copy the sign-in link from your email and paste it into the box below to sign in immediately.`
+        );
+      } else {
+        setNotice(
+          `One-time sign-in link sent to ${email.trim().toLowerCase()}. Click the link in your email to log in automatically, or paste the link/code below.`
+        );
+      }
     } catch (err) {
       const mapped = mapAuthError(err);
       setError(mapped.message);

@@ -19,6 +19,13 @@
 
 ## 2. Chronological Memory Log (What We Have Done)
 
+### 2026-12-12 — Fixed `auth/unauthorized-continue-uri` During Restaurant & Super Admin Login
+- Exported `FIREBASE_AUTH_DOMAIN` (`fine-surfer-f8spf.firebaseapp.com`) from `src/firebase.ts`.
+- Added automatic 3-tier `auth/unauthorized-continue-uri` fallback in `src/hooks/useLiveOrders.ts` (`window.location.origin` → canonical `https://kasaqr.in` → Firebase default `fine-surfer-f8spf.firebaseapp.com`):
+  - `sendEmailVerification` (register, unverified sign-in, and resend) tries the current origin first, falls back to `https://kasaqr.in/<slug>/login` (confirmed authorized), and finally falls back to bare `sendEmailVerification(user)` so verification never fails on unlisted hostnames (`www.kasaqr.in`, `*.vercel.app`, `localhost`, or new preview URLs).
+  - `sendSignInLinkToEmail` (Email OTP login) cascades from the current origin → `https://kasaqr.in/<slug>/login` → `https://${FIREBASE_AUTH_DOMAIN}/`, while `completeEmailOtpSignIn` extracts `oobCode` from direct or nested action links so pasting the email link signs in immediately.
+- Updated `RestroAdminLoginView.tsx` and `SuperAdminLoginView.tsx` to display clear copy-paste instructions on fallback OTP links and map `auth/unauthorized-continue-uri` with a direct link to Firebase Authorized Domains settings.
+
 ### 2026-12-12 — Direct UPI ID (0% Fee), 60% Left-to-Right Hamburger Drawer, Pure Veg Fix, Map Dishes Tab & Leads Grid/Table/List + Bulk Upload
 - **Phase 1 Add-On — Direct UPI ID Payments (0% Fee)**:
   - Added `upiId` & `upiPayeeName` on `Restaurant`, `VenueSettings`, and `OnboardingLead` (`src/types/order.ts`, `firebase-blueprint.json`, `firestore.rules`, `useLiveOrders.ts`, `useOnboarding.ts`), plus `PaymentStatus = 'paid' | 'pending_verification' | 'pay_at_counter'`, `upiRefLast4`, and `paymentVerifiedAt` on `Order`.

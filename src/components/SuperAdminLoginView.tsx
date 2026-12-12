@@ -28,7 +28,10 @@ interface SuperAdminLoginViewProps {
   onVerifyEmailContinue: (input: { role: 'super_admin' }) => Promise<AuthSession>;
   onResendVerification: (role: 'super_admin') => Promise<void>;
   onSendPasswordReset: (email: string) => Promise<void>;
-  onSendEmailOtp: (input: { email: string; role: 'super_admin' }) => Promise<void>;
+  onSendEmailOtp: (input: {
+    email: string;
+    role: 'super_admin';
+  }) => Promise<{ usedFallbackDomain?: boolean } | void>;
   onCompleteEmailOtp: (input: {
     email: string;
     codeOrLink: string;
@@ -55,9 +58,12 @@ function mapSuperAuthError(err: unknown): {
       },
     };
   }
-  if (raw.includes('auth/unauthorized-domain')) {
+  if (
+    raw.includes('auth/unauthorized-domain') ||
+    raw.includes('auth/unauthorized-continue-uri')
+  ) {
     return {
-      message: `Add "${window.location.hostname}" to Firebase Authorized Domains so sign-in works on this URL.`,
+      message: `Add "${window.location.hostname}" to Firebase Authorized Domains so sign-in links work directly on this URL.`,
       setupLink: {
         href: `https://console.firebase.google.com/project/${FIREBASE_PROJECT_ID}/authentication/settings`,
         label: 'Open Firebase Authorized Domains Settings →',
@@ -220,11 +226,17 @@ export function SuperAdminLoginView({
     resetFeedback();
     setBusy(true);
     try {
-      await onSendEmailOtp({ email, role: 'super_admin' });
+      const result = await onSendEmailOtp({ email, role: 'super_admin' });
       setOtpSent(true);
-      setNotice(
-        `One-time sign-in link sent to ${email.trim().toLowerCase()}. Click the link in your email or paste the code/link below.`
-      );
+      if (result && result.usedFallbackDomain) {
+        setNotice(
+          `One-time sign-in link sent to ${email.trim().toLowerCase()}. Copy the sign-in link from your email and paste it into the box below to sign in immediately.`
+        );
+      } else {
+        setNotice(
+          `One-time sign-in link sent to ${email.trim().toLowerCase()}. Click the link in your email or paste the code/link below.`
+        );
+      }
     } catch (err) {
       const mapped = mapSuperAuthError(err);
       setError(mapped.message);

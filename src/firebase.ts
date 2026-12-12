@@ -31,6 +31,7 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_API_KEY = firebaseConfig.apiKey;
+export const FIREBASE_AUTH_DOMAIN = firebaseConfig.authDomain;
 export const BOOTSTRAPPED_SUPER_ADMIN_EMAILS = [
   'designerpin2@gmail.com',
   'mahishika.digital@gmail.com',

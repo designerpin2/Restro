@@ -34,6 +34,7 @@ import {
   auth,
   db,
   FIREBASE_API_KEY,
+  FIREBASE_AUTH_DOMAIN,
   getRestaurantPublicUrl,
   googleProvider,
   handleFirestoreError,
@@ -1522,11 +1523,16 @@ export function useLiveOrders(options?: {
   );
 
   // ── Auth Actions: Email + Password, Email OTP / Sign-In Link, & Google ──
-  const buildAuthContinueUrl = (role: AuthRole, restaurantId?: string): string => {
+  const buildAuthContinueUrl = (
+    role: AuthRole,
+    restaurantId?: string,
+    originOverride?: string
+  ): string => {
     const baseOrigin =
-      typeof window !== 'undefined' && window.location.origin.startsWith('http')
+      originOverride ||
+      (typeof window !== 'undefined' && window.location.origin.startsWith('http')
         ? window.location.origin
-        : LIVE_APP_URL;
+        : LIVE_APP_URL);
     if (role === 'super_admin') {
       return `${baseOrigin}/super-admin-login`;
     }
@@ -1540,6 +1546,47 @@ export function useLiveOrders(options?: {
     const url = new URL(baseOrigin);
     url.searchParams.set('portal', 'restro-admin');
     return url.toString();
+  };
+
+  const isUnauthorizedContinueUriError = (err: unknown): boolean => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    return (
+      code === 'auth/unauthorized-continue-uri' ||
+      code === 'auth/invalid-continue-uri' ||
+      msg.includes('auth/unauthorized-continue-uri') ||
+      msg.includes('auth/invalid-continue-uri')
+    );
+  };
+
+  const sendVerificationEmailSafely = async (
+    user: User,
+    role: AuthRole,
+    restaurantId?: string
+  ): Promise<void> => {
+    const primaryUrl = buildAuthContinueUrl(role, restaurantId);
+    try {
+      await sendEmailVerification(user, { url: primaryUrl });
+      return;
+    } catch (err) {
+      if (!isUnauthorizedContinueUriError(err)) throw err;
+    }
+
+    const liveUrl = buildAuthContinueUrl(role, restaurantId, LIVE_APP_URL);
+    if (liveUrl !== primaryUrl) {
+      try {
+        await sendEmailVerification(user, { url: liveUrl });
+        return;
+      } catch (err) {
+        if (!isUnauthorizedContinueUriError(err)) throw err;
+      }
+    }
+
+    // Final guaranteed fallback using Firebase's always-authorized authDomain
+    await sendEmailVerification(user);
   };
 
   const signInWithEmailPassword = useCallback(
@@ -1562,9 +1609,7 @@ export function useLiveOrders(options?: {
 
       if (input.isRegister) {
         const cred = await createUserWithEmailAndPassword(auth, email, input.password);
-        await sendEmailVerification(cred.user, {
-          url: buildAuthContinueUrl(input.role, input.restaurantId),
-        });
+        await sendVerificationEmailSafely(cred.user, input.role, input.restaurantId);
         return { status: 'verification_sent', email };
       }
 
@@ -1579,9 +1624,7 @@ export function useLiveOrders(options?: {
       }
       if (!cred.user.emailVerified) {
         try {
-          await sendEmailVerification(cred.user, {
-            url: buildAuthContinueUrl(input.role, input.restaurantId),
-          });
+          await sendVerificationEmailSafely(cred.user, input.role, input.restaurantId);
         } catch {
           // Avoid rate-limit failure blocking UI notice
         }
@@ -1640,9 +1683,7 @@ export function useLiveOrders(options?: {
     if (!auth.currentUser) {
       throw new Error('Sign in first to resend the verification email.');
     }
-    await sendEmailVerification(auth.currentUser, {
-      url: buildAuthContinueUrl(role, restaurantId),
-    });
+    await sendVerificationEmailSafely(auth.currentUser, role, restaurantId);
   }, []);
 
   const sendPasswordReset = useCallback(async (emailInput: string) => {
@@ -1654,19 +1695,64 @@ export function useLiveOrders(options?: {
   }, []);
 
   const sendEmailOtpLink = useCallback(
-    async (input: { email: string; role: AuthRole; restaurantId?: string }) => {
+    async (input: {
+      email: string;
+      role: AuthRole;
+      restaurantId?: string;
+    }): Promise<{ usedFallbackDomain: boolean }> => {
       const email = normalizeEmail(input.email);
       if (!isValidEmail(email)) {
         throw new Error('Please enter a valid registered email address.');
       }
 
-      const continueUrl = new URL(buildAuthContinueUrl(input.role, input.restaurantId));
-      continueUrl.searchParams.set('emailOtp', '1');
+      const primaryContinueUrl = new URL(buildAuthContinueUrl(input.role, input.restaurantId));
+      primaryContinueUrl.searchParams.set('emailOtp', '1');
 
-      await sendSignInLinkToEmail(auth, email, {
-        url: continueUrl.toString(),
-        handleCodeInApp: true,
-      });
+      let usedFallbackDomain = false;
+      try {
+        await sendSignInLinkToEmail(auth, email, {
+          url: primaryContinueUrl.toString(),
+          handleCodeInApp: true,
+        });
+      } catch (err) {
+        if (!isUnauthorizedContinueUriError(err)) throw err;
+
+        // Tier 2: Try canonical production domain (https://kasaqr.in) if different from current origin
+        const liveContinueUrl = new URL(
+          buildAuthContinueUrl(input.role, input.restaurantId, LIVE_APP_URL)
+        );
+        liveContinueUrl.searchParams.set('emailOtp', '1');
+
+        let sentViaLive = false;
+        if (liveContinueUrl.origin !== primaryContinueUrl.origin) {
+          try {
+            await sendSignInLinkToEmail(auth, email, {
+              url: liveContinueUrl.toString(),
+              handleCodeInApp: true,
+            });
+            sentViaLive = true;
+            usedFallbackDomain = true;
+          } catch (liveErr) {
+            if (!isUnauthorizedContinueUriError(liveErr)) throw liveErr;
+          }
+        }
+
+        // Tier 3: Final guaranteed fallback using Firebase's always-authorized authDomain
+        if (!sentViaLive) {
+          if (!FIREBASE_AUTH_DOMAIN) throw err;
+          const fallbackUrl = new URL(`https://${FIREBASE_AUTH_DOMAIN}/`);
+          fallbackUrl.searchParams.set('emailOtp', '1');
+          fallbackUrl.searchParams.set('role', input.role);
+          if (input.restaurantId) {
+            fallbackUrl.searchParams.set('restaurantId', input.restaurantId);
+          }
+          await sendSignInLinkToEmail(auth, email, {
+            url: fallbackUrl.toString(),
+            handleCodeInApp: true,
+          });
+          usedFallbackDomain = true;
+        }
+      }
 
       try {
         localStorage.setItem(
@@ -1681,6 +1767,7 @@ export function useLiveOrders(options?: {
         // Ignore storage errors
       }
       setPortalPreference({ role: input.role, restaurantId: input.restaurantId });
+      return { usedFallbackDomain };
     },
     [setPortalPreference]
   );
@@ -1704,7 +1791,7 @@ export function useLiveOrders(options?: {
 
       let emailLinkUrl = rawCode;
       if (!isSignInWithEmailLink(auth, emailLinkUrl)) {
-        // Support pasting either a query string containing oobCode or the bare one-time oobCode token
+        // Support pasting a Firebase action link, a query string with oobCode, or the bare oobCode token
         let extractedOobCode = rawCode;
         try {
           if (rawCode.includes('oobCode=')) {
@@ -1712,6 +1799,10 @@ export function useLiveOrders(options?: {
               rawCode.startsWith('http') ? rawCode : `https://placeholder.local/?${rawCode}`
             );
             extractedOobCode = parsed.searchParams.get('oobCode') || rawCode;
+            if (extractedOobCode === rawCode && parsed.searchParams.get('continueUrl')) {
+              const nested = new URL(parsed.searchParams.get('continueUrl') || '');
+              extractedOobCode = nested.searchParams.get('oobCode') || rawCode;
+            }
           }
         } catch {
           extractedOobCode = rawCode;
