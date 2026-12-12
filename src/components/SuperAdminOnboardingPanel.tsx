@@ -10,6 +10,8 @@ import {
   ExternalLink,
   Link2,
   Loader2,
+  Mail,
+  MapPin,
   MessageCircle,
   Phone,
   Plus,
@@ -39,8 +41,10 @@ import type {
   OnboardingStage,
   Order,
   Restaurant,
+  RestaurantDietaryType,
   VenueMode,
 } from '../types/order';
+import type { RestaurantOverlayPrefill } from './SuperAdminAddRestaurantOverlay';
 import {
   buildProgressWhatsAppMessage,
   buildWelcomeWhatsAppMessage,
@@ -62,6 +66,7 @@ interface SuperAdminOnboardingPanelProps {
   onOpenRestaurantMenu: (restaurantId: string) => void;
   onOpenRestaurantAdmin: (restaurantId: string) => void;
   onOpenOnboardingTracker: (trackingCode: string) => void;
+  onOpenAddRestaurantWithPrefill?: (prefill: RestaurantOverlayPrefill) => void;
 }
 
 type StageFilter = 'all' | 'stalled' | OnboardingStage;
@@ -80,6 +85,7 @@ export function SuperAdminOnboardingPanel({
   onOpenRestaurantMenu,
   onOpenRestaurantAdmin,
   onOpenOnboardingTracker,
+  onOpenAddRestaurantWithPrefill,
 }: SuperAdminOnboardingPanelProps) {
   const { leads, loading, error, createManualLead, updateLead, deleteLead } =
     useSuperAdminOnboarding(true);
@@ -112,12 +118,15 @@ export function SuperAdminOnboardingPanel({
   const [editInternalNotes, setEditInternalNotes] = useState('');
   const [editPublicNote, setEditPublicNote] = useState('');
   const [editLinkedRestroId, setEditLinkedRestroId] = useState('');
+  const [editConfiguredAdminEmail, setEditConfiguredAdminEmail] = useState('');
+  const [emailSaveBusy, setEmailSaveBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Convert Lead to Outlet state
   const [convertSlug, setConvertSlug] = useState('');
+  const [convertDietaryType, setConvertDietaryType] = useState<RestaurantDietaryType>('both');
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertError, setConvertError] = useState<string | null>(null);
 
@@ -146,10 +155,12 @@ export function SuperAdminOnboardingPanel({
     setEditInternalNotes(selectedLead.internalNotes);
     setEditPublicNote(selectedLead.publicNote);
     setEditLinkedRestroId(selectedLead.linkedRestaurantId);
+    setEditConfiguredAdminEmail(selectedLead.configuredAdminEmail || selectedLead.email || '');
     setConvertSlug(
       selectedLead.linkedRestaurantSlug ||
         suggestSlugFromName(selectedLead.restaurantName, selectedLead.city)
     );
+    setConvertDietaryType('both');
     setSaveNotice(null);
     setSaveError(null);
     setConvertError(null);
@@ -181,6 +192,7 @@ export function SuperAdminOnboardingPanel({
         lead.ownerName.toLowerCase().includes(q) ||
         lead.phone.includes(q) ||
         lead.email.toLowerCase().includes(q) ||
+        (lead.configuredAdminEmail ?? '').toLowerCase().includes(q) ||
         lead.city.toLowerCase().includes(q) ||
         lead.assignedTo.toLowerCase().includes(q) ||
         lead.trackingCode.toLowerCase().includes(q)
@@ -272,8 +284,44 @@ export function SuperAdminOnboardingPanel({
     }
   };
 
+  const handleSaveConfiguredEmail = async () => {
+    if (!selectedLead) return;
+    const cleanedEmail = editConfiguredAdminEmail.trim().toLowerCase();
+    if (cleanedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanedEmail)) {
+      setSaveError('Please enter a valid configured admin email address.');
+      return;
+    }
+    setEmailSaveBusy(true);
+    setSaveError(null);
+    setSaveNotice(null);
+    try {
+      await updateLead(
+        selectedLead,
+        {
+          configuredAdminEmail: cleanedEmail,
+        },
+        linkedRestaurant
+      );
+      setSaveNotice(
+        cleanedEmail
+          ? `Configured admin email updated to ${cleanedEmail}.`
+          : 'Cleared custom configured admin email.'
+      );
+      window.setTimeout(() => setSaveNotice(null), 2800);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not update configured admin email.');
+    } finally {
+      setEmailSaveBusy(false);
+    }
+  };
+
   const handleSaveLeadDetails = async () => {
     if (!selectedLead) return;
+    const cleanedEmail = editConfiguredAdminEmail.trim().toLowerCase();
+    if (cleanedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanedEmail)) {
+      setSaveError('Please enter a valid configured admin email address.');
+      return;
+    }
     setSaveBusy(true);
     setSaveError(null);
     setSaveNotice(null);
@@ -288,6 +336,7 @@ export function SuperAdminOnboardingPanel({
           followUpDate: editFollowUpDate,
           internalNotes: editInternalNotes,
           publicNote: editPublicNote,
+          configuredAdminEmail: cleanedEmail,
           linkedRestaurantId: linked?.id ?? '',
           linkedRestaurantSlug: nextSlug,
         },
@@ -381,12 +430,22 @@ export function SuperAdminOnboardingPanel({
         ? 'street_counter'
         : 'hybrid';
 
+      const effectiveAdminEmail = (
+        editConfiguredAdminEmail.trim() ||
+        selectedLead.configuredAdminEmail ||
+        selectedLead.email ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+
       const createdOutlet = await onCreateRestaurant({
         name: selectedLead.restaurantName,
         subtitle: selectedLead.city
           ? `Fresh QR Ordering · ${selectedLead.city}`
           : 'Commission-Free QR Menu Ordering',
         venueMode,
+        dietaryType: convertDietaryType,
         address: selectedLead.city || 'India',
         phone: selectedLead.phone,
         ownerName: selectedLead.ownerName,
@@ -396,14 +455,14 @@ export function SuperAdminOnboardingPanel({
         kitchenHygieneNote: 'Fresh ingredients prepared daily upon QR order',
         username: safeSlug,
         customUrl: `${LIVE_APP_URL}/${safeSlug}/menu`,
-        restaurantEmail: selectedLead.email || undefined,
-        adminEmail: selectedLead.email || undefined,
+        restaurantEmail: selectedLead.email || effectiveAdminEmail || undefined,
+        adminEmail: effectiveAdminEmail || undefined,
       });
 
       const nextChecklist: OnboardingChecklist = {
         ...selectedLead.checklist,
         outletCreated: true,
-        staffInvited: Boolean(selectedLead.email) || selectedLead.checklist.staffInvited,
+        staffInvited: Boolean(effectiveAdminEmail) || selectedLead.checklist.staffInvited,
       };
       const nextStage: OnboardingStage =
         selectedLead.stage === 'live' ? 'live' : 'outlet_configured';
@@ -411,6 +470,7 @@ export function SuperAdminOnboardingPanel({
       await updateLead(
         selectedLead,
         {
+          configuredAdminEmail: effectiveAdminEmail,
           linkedRestaurantId: createdOutlet.id,
           linkedRestaurantSlug: createdOutlet.username || createdOutlet.id,
           stage: nextStage,
@@ -728,6 +788,11 @@ export function SuperAdminOnboardingPanel({
                           {lead.ownerName} · <span className="font-mono">{lead.phone}</span>
                           {lead.city ? ` · ${lead.city}` : ''}
                         </p>
+                        {(lead.configuredAdminEmail || lead.email) && (
+                          <p className="mt-0.5 text-[11px] font-mono text-[#6B6B65] truncate">
+                            {lead.configuredAdminEmail || lead.email}
+                          </p>
+                        )}
                       </div>
                       <span
                         className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${stageMeta.badgeClass}`}
@@ -834,6 +899,122 @@ export function SuperAdminOnboardingPanel({
                   {saveError}
                 </div>
               )}
+
+              {/* Structured Lead Details & Configurable Admin Email */}
+              <div className="rounded-2xl border border-[#E5E5E0] bg-[#FAF9F7] p-4 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#575752]">
+                    Lead Details &amp; Admin Email Configuration
+                  </h3>
+                  <span className="text-[11px] text-[#6B6B65]">
+                    Added{' '}
+                    {new Date(selectedLead.createdAt).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </div>
+
+                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                  <div className="bg-white rounded-xl border border-[#ECECE7] px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      Restaurant Name
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-[#141413] truncate">
+                      {selectedLead.restaurantName}
+                    </dd>
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#ECECE7] px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      Owner / Manager
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-[#141413] truncate">
+                      {selectedLead.ownerName}
+                    </dd>
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#ECECE7] px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      Mobile / WhatsApp
+                    </dt>
+                    <dd className="mt-0.5 font-mono font-semibold text-[#141413]">
+                      +91 {selectedLead.phone}
+                    </dd>
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#ECECE7] px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65] inline-flex items-center gap-1">
+                      <MapPin className="w-3 h-3" />
+                      Location / City
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-[#141413] truncate">
+                      {selectedLead.city || 'Not specified'}
+                    </dd>
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#ECECE7] px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65]">
+                      Service Layout &amp; Tables
+                    </dt>
+                    <dd className="mt-0.5 font-medium text-[#141413] truncate">
+                      {selectedLead.serviceLayout}
+                      {selectedLead.tables && selectedLead.tables !== 'N/A'
+                        ? ` · ${selectedLead.tables} tables`
+                        : ''}
+                    </dd>
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#ECECE7] px-3 py-2.5">
+                    <dt className="text-[10px] font-semibold uppercase tracking-wider text-[#6B6B65] inline-flex items-center gap-1">
+                      <Mail className="w-3 h-3" />
+                      Submitted Email ID
+                    </dt>
+                    <dd className="mt-0.5 font-mono text-[#141413] break-all">
+                      {selectedLead.email || 'Not provided'}
+                    </dd>
+                  </div>
+                </dl>
+
+                {/* Configurable Admin Email Input */}
+                <div className="bg-white rounded-xl border border-[#166534]/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label
+                      htmlFor="lead-configured-admin-email"
+                      className="text-xs font-semibold text-[#141413] inline-flex items-center gap-1.5"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-[#166534]" />
+                      Configured Admin Email (for Outlet Login &amp; Onboarding Alerts)
+                    </label>
+                    <span className="text-[10px] font-medium text-[#166534]">
+                      Used when provisioning outlet
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <input
+                      id="lead-configured-admin-email"
+                      type="email"
+                      value={editConfiguredAdminEmail}
+                      onChange={(e) => setEditConfiguredAdminEmail(e.target.value)}
+                      placeholder="owner@restaurant.com"
+                      className="flex-1 min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs text-[#141413] focus:border-[#166534] focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={emailSaveBusy}
+                      onClick={() => void handleSaveConfiguredEmail()}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      {emailSaveBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      {emailSaveBusy ? 'Saving...' : 'Save Admin Email'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#6B6B65]">
+                    You can keep the lead&apos;s submitted email or configure a different primary
+                    admin email before onboarding the outlet.
+                  </p>
+                </div>
+              </div>
 
               {/* Restaurant-Facing Live Tracker URL Box */}
               <div className="rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] p-3.5 space-y-2">
@@ -1010,8 +1191,8 @@ export function SuperAdminOnboardingPanel({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
-                      <div className="flex-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-6">
                         <label className="block text-[11px] font-semibold text-[#141413] mb-1">
                           Reserve Outlet URL Slug (https://kasaqr.in/&lt;slug&gt;/menu)
                         </label>
@@ -1023,20 +1204,66 @@ export function SuperAdminOnboardingPanel({
                           className="w-full min-h-[40px] px-3 rounded-xl border border-[#FED7AA] bg-white font-mono text-xs text-[#141413] focus:border-[#EA580C] focus:outline-none"
                         />
                       </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] font-semibold text-[#141413] mb-1">
+                          Kitchen Type
+                        </label>
+                        <select
+                          value={convertDietaryType}
+                          onChange={(e) =>
+                            setConvertDietaryType(e.target.value as RestaurantDietaryType)
+                          }
+                          className="w-full min-h-[40px] px-2.5 rounded-xl border border-[#FED7AA] bg-white text-xs font-medium text-[#141413]"
+                        >
+                          <option value="veg">Pure Veg</option>
+                          <option value="non_veg">Non-Veg</option>
+                          <option value="both">Both (Veg &amp; Non-Veg)</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <button
+                          type="button"
+                          disabled={convertBusy}
+                          onClick={() => void handleConvertLeadToOutlet()}
+                          className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          {convertBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5" />
+                          )}
+                          {convertBusy ? 'Creating...' : 'Create Outlet'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {onOpenAddRestaurantWithPrefill && (
                       <button
                         type="button"
-                        disabled={convertBusy}
-                        onClick={() => void handleConvertLeadToOutlet()}
-                        className="min-h-[40px] px-4 rounded-xl bg-[#EA580C] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        onClick={() =>
+                          onOpenAddRestaurantWithPrefill({
+                            name: selectedLead.restaurantName,
+                            address: selectedLead.city,
+                            phone: selectedLead.phone,
+                            ownerName: selectedLead.ownerName,
+                            ownerPhone: selectedLead.phone,
+                            restaurantEmail: selectedLead.email,
+                            adminEmail:
+                              editConfiguredAdminEmail.trim() ||
+                              selectedLead.configuredAdminEmail ||
+                              selectedLead.email,
+                            username: sanitizeUsername(convertSlug || selectedLead.restaurantName) || '',
+                            venueMode: selectedLead.serviceLayout.toLowerCase().includes('street')
+                              ? 'street_counter'
+                              : 'hybrid',
+                            dietaryType: convertDietaryType,
+                          })
+                        }
+                        className="text-xs font-semibold text-[#166534] hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        {convertBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Plus className="w-3.5 h-3.5" />
-                        )}
-                        {convertBusy ? 'Creating Outlet...' : 'Create Outlet from Lead'}
+                        Or open full 2-step Onboard New Restaurant + Add Dishes overlay prefilled →
                       </button>
-                    </div>
+                    )}
 
                     {convertError && (
                       <p className="text-xs font-medium text-[#B91C1C]">{convertError}</p>

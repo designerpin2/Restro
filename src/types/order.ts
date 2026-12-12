@@ -8,6 +8,8 @@ export type PaymentMethod = 'upi' | 'card' | 'counter';
 
 export type VenueMode = 'hybrid' | 'street_counter';
 
+export type RestaurantDietaryType = 'veg' | 'non_veg' | 'both';
+
 export type SpiceLevel = 'Non-Spicy' | 'Mild' | 'Medium' | 'Spicy';
 
 export type ReportPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'all';
@@ -144,6 +146,7 @@ export interface Restaurant {
   name: string;
   subtitle: string;
   venueMode: VenueMode;
+  dietaryType?: RestaurantDietaryType;
   currencySymbol: string;
   taxRate: number;
   estimatedPrepMinutes: number;
@@ -276,6 +279,7 @@ export interface OnboardingLead {
   ownerName: string;
   phone: string;
   email: string;
+  configuredAdminEmail?: string;
   source: OnboardingLeadSource;
   stage: OnboardingStage;
   assignedTo: string;

@@ -67,6 +67,7 @@ import type {
   PaymentMethod,
   PlateSizePricing,
   Restaurant,
+  RestaurantDietaryType,
   SpiceLevel,
   StaffTitle,
   VenueMode,
@@ -101,6 +102,7 @@ export interface CreateRestaurantInput {
   name: string;
   subtitle?: string;
   venueMode: VenueMode;
+  dietaryType?: RestaurantDietaryType;
   address?: string;
   phone?: string;
   ownerName?: string;
@@ -298,12 +300,18 @@ async function withFreshTokenRetry<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+function normalizeDietaryType(raw: unknown): RestaurantDietaryType {
+  if (raw === 'veg' || raw === 'non_veg' || raw === 'both') return raw;
+  return 'both';
+}
+
 function buildRestaurantFirestorePayload(r: Restaurant, isNew: boolean): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     id: r.id,
     name: r.name.slice(0, 100),
     subtitle: r.subtitle.slice(0, 160),
     venueMode: r.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+    dietaryType: normalizeDietaryType(r.dietaryType),
     currencySymbol: (r.currencySymbol || '₹').slice(0, 8),
     taxRate: Math.max(0, Math.min(0.28, Number(r.taxRate) || 0)),
     estimatedPrepMinutes: Math.max(1, Math.min(60, Math.round(Number(r.estimatedPrepMinutes) || 10))),
@@ -835,6 +843,7 @@ export function useLiveOrders(options?: {
             name: String(d.name || 'Restaurant'),
             subtitle: String(d.subtitle || ''),
             venueMode: d.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+            dietaryType: normalizeDietaryType(d.dietaryType),
             currencySymbol: String(d.currencySymbol || '₹'),
             taxRate: Number(d.taxRate) || 0,
             estimatedPrepMinutes: Number(d.estimatedPrepMinutes) || 10,
@@ -913,6 +922,7 @@ export function useLiveOrders(options?: {
           name: String(d.name || 'Restaurant'),
           subtitle: String(d.subtitle || ''),
           venueMode: d.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+          dietaryType: normalizeDietaryType(d.dietaryType),
           currencySymbol: String(d.currencySymbol || '₹'),
           taxRate: Number(d.taxRate) || 0,
           estimatedPrepMinutes: Number(d.estimatedPrepMinutes) || 10,
@@ -1369,6 +1379,7 @@ export function useLiveOrders(options?: {
         name: String(d.name || 'Restaurant'),
         subtitle: String(d.subtitle || ''),
         venueMode: d.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+        dietaryType: normalizeDietaryType(d.dietaryType),
         currencySymbol: String(d.currencySymbol || '₹'),
         taxRate: Number(d.taxRate) || 0,
         estimatedPrepMinutes: Number(d.estimatedPrepMinutes) || 10,
@@ -2376,6 +2387,7 @@ export function useLiveOrders(options?: {
           input.subtitle?.trim().slice(0, 160) ||
           'Freshly prepared Indian kitchen · Live QR Ordering',
         venueMode: input.venueMode === 'street_counter' ? 'street_counter' : 'hybrid',
+        dietaryType: normalizeDietaryType(input.dietaryType),
         currencySymbol: '₹',
         taxRate: 0,
         estimatedPrepMinutes: input.estimatedPrepMinutes ?? 10,
@@ -2461,6 +2473,7 @@ export function useLiveOrders(options?: {
         'name',
         'subtitle',
         'venueMode',
+        'dietaryType',
         'taxRate',
         'estimatedPrepMinutes',
         'address',
@@ -2569,6 +2582,10 @@ export function useLiveOrders(options?: {
             const cleanMenu = Array.isArray(patch.menu) ? stripUndefined(patch.menu.slice(0, 200)) : existing.menu;
             updatePayload.menu = cleanMenu;
             updated.menu = cleanMenu;
+          } else if (key === 'dietaryType') {
+            const val = normalizeDietaryType(patch.dietaryType);
+            updatePayload.dietaryType = val;
+            updated.dietaryType = val;
           } else {
             updatePayload[key] = stripUndefined(patch[key]);
           }

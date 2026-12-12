@@ -10,7 +10,8 @@ KasaQR blends **warm Indian hospitality editorial clarity** (light cream canvase
 
 | Brand Asset | Workspace Path | Production URL | Usage |
 | :--- | :--- | :--- | :--- |
-| **Primary Wordmark Logo** | `/public/assets/aistudio/kasaqr_logo_8fbe0a15.png` | `https://kasaqr.in/assets/aistudio/kasaqr_logo_8fbe0a15.png` | Rendered via `<KasaQrLogo />` in Homepage header/footer, Stories, Restaurant Admin, and Super Admin headers. |
+| **Primary Wordmark Logo (Light Surfaces)** | `/public/assets/aistudio/kasaqr_logo_8fbe0a15.png` | `https://kasaqr.in/assets/aistudio/kasaqr_logo_8fbe0a15.png` | Rendered via `<KasaQrLogo tone="light" />` on Homepage header, Stories, Restaurant Admin, Public Tracker, and light login cards. |
+| **White Wordmark Logo (Dark Surfaces)** | `/public/assets/aistudio/KasaQR_white_logo_78394a91.png` | `https://kasaqr.in/assets/aistudio/KasaQR_white_logo_78394a91.png` | Rendered natively via `<KasaQrLogo tone="dark" />` on dark backgrounds (Homepage Espresso Footer, Super Admin Login, dark KDS header). |
 | **Favicon / App Mark** | `/public/assets/aistudio/kasaqr_fevicon_f6d33988.png` & `/public/favicon.ico` | `https://kasaqr.in/favicon.ico` | Browser tab icon, Apple touch icon, and bookmark badge. |
 | **Social Preview Card (OG)** | `/public/og-image.png` (`1200×630`) | `https://kasaqr.in/og-image.png` | OpenGraph & Twitter Card share preview across `https://kasaqr.in`. |
 | **Footer Attribution** | Text + External Link | `https://mahishika.com` | `Design and maintained by @mahishika.digital` (opens in new tab). |
@@ -21,8 +22,8 @@ KasaQR blends **warm Indian hospitality editorial clarity** (light cream canvase
   - `md`: `h-7 sm:h-8` (`28px` mobile / `32px` desktop)
   - `lg`: `h-8 sm:h-9` (`32px` mobile / `36px` desktop)
 - **Tone Variants**:
-  - `tone="light"`: Native transparent placement on warm cream/white headers.
-  - `tone="dark"`: Wraps logo in a crisp pill-free rounded container (`rounded-lg bg-white/95 px-2.5 py-1 shadow-xs`) for legibility on dark KDS/Admin surfaces.
+  - `tone="light"`: Renders `/assets/aistudio/kasaqr_logo_8fbe0a15.png` cleanly on warm cream/white headers and light cards.
+  - `tone="dark"`: Renders `/assets/aistudio/KasaQR_white_logo_78394a91.png` directly on dark surfaces (footer, Super Admin login, dark KDS header) with no background pill container.
 
 ---
 
@@ -137,6 +138,10 @@ Configured in `index.html` (Google Fonts) and `src/index.css` (`@theme`):
   - Mobile input zoom guard (`src/index.css`): all text/tel/email/select/textarea fields enforce `font-size: 16px` below `640px`.
   - Tap targets sized to `≥ 44px` height on interactive buttons and mobile drawers.
   - Horizontal overflow strictly clipped (`overflow-x: clip`) on `html` and `body`.
+- **KDS Live Order Motion (`src/index.css` & `KitchenDisplayView.tsx`)**:
+  - Active live ticket cards across all 4 KDS columns animate smoothly on enter, exit, and column reflow via `AnimatePresence mode="popLayout"` + `motion.article` (`layout="position"`, `280ms`, `cubic-bezier(0.22, 1, 0.36, 1)`) paired with `.kds-ticket-card` CSS transitions.
+  - Newly arriving `placed` orders pulse with `.kds-ticket-new-pulse` (amber `#F59E0B` border & ambient outer glow for 14 seconds) plus a crisp pulsing live dot (`.kds-live-dot-ring`) and `"NEW"` typographic cue, while the `1. Incoming Queue` KPI card triggers `.kds-queue-kpi-pulse`.
+  - All KDS keyframe animations and card transitions automatically disable under `@media (prefers-reduced-motion: reduce)`.
 - **Icons**: Exclusive use of `lucide-react` (`1.75–2px` stroke) plus custom Indian FSSAI-style `<DietIcon />` (green square+dot for Veg, red square+dot for Non-Veg).
 
 ---

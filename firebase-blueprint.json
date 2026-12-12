@@ -97,6 +97,10 @@
           "type": "string",
           "enum": ["hybrid", "street_counter"]
         },
+        "dietaryType": {
+          "type": "string",
+          "enum": ["veg", "non_veg", "both"]
+        },
         "currencySymbol": {
           "type": "string",
           "maxLength": 8
@@ -712,6 +716,11 @@
           "maxLength": 10
         },
         "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "configuredAdminEmail": {
           "type": "string",
           "format": "email",
           "maxLength": 160

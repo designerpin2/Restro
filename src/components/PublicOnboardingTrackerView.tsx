@@ -32,10 +32,18 @@ interface PublicOnboardingTrackerViewProps {
 export function PublicOnboardingTrackerView({
   trackingCode,
   onGoHome,
-  onOpenLiveMenu,
 }: PublicOnboardingTrackerViewProps) {
   const { tracker, loading, notFound } = usePublicOnboardingTracker(trackingCode);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const resolveNewTabHref = (canonicalUrl: string, relativePath: string): string => {
+    if (typeof window === 'undefined') return canonicalUrl;
+    const host = window.location.hostname.toLowerCase();
+    if (host === 'kasaqr.in' || host === 'www.kasaqr.in') {
+      return canonicalUrl;
+    }
+    return relativePath ? `${window.location.origin}${relativePath}` : canonicalUrl;
+  };
 
   useEffect(() => {
     const label = tracker?.restaurantName
@@ -190,115 +198,120 @@ export function PublicOnboardingTrackerView({
                 </div>
               )}
 
-              {/* Live Links Banner once URL is assigned */}
-              {(tracker.stage === 'live' || tracker.liveMenuUrl) && (
-                <div className="rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] p-5 space-y-3.5">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#166534] text-white flex items-center justify-center shrink-0">
-                      <Rocket className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h2 className="font-display text-lg sm:text-xl font-semibold text-[#14532D]">
-                        {tracker.stage === 'live'
-                          ? 'Your Outlet is Live on kasaqr.in!'
-                          : 'Your KasaQR Outlet URL is Reserved'}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-[#166534]">
-                        {tracker.stage === 'live'
-                          ? 'Guests can scan and order at 0% commission right now.'
-                          : 'Your storefront link is ready as we finalize your menu and QR pack.'}
-                      </p>
-                    </div>
-                  </div>
+              {/* Live Links Banner once Onboarding is 100% Complete */}
+              {(progress.percent === 100 || tracker.stage === 'live') && (() => {
+                const slugOrId = tracker.linkedRestaurantSlug || tracker.linkedRestaurantId;
+                const displayMenuUrl =
+                  tracker.liveMenuUrl ||
+                  (slugOrId ? `${LIVE_APP_URL}/${encodeURIComponent(slugOrId)}/menu` : '');
+                const displayLoginUrl =
+                  tracker.adminLoginUrl ||
+                  (slugOrId ? `${LIVE_APP_URL}/${encodeURIComponent(slugOrId)}/login` : '');
+                const openMenuHref = displayMenuUrl
+                  ? resolveNewTabHref(
+                      displayMenuUrl,
+                      slugOrId ? `/${encodeURIComponent(slugOrId)}/menu` : ''
+                    )
+                  : '';
+                const openLoginHref = displayLoginUrl
+                  ? resolveNewTabHref(
+                      displayLoginUrl,
+                      slugOrId ? `/${encodeURIComponent(slugOrId)}/login` : ''
+                    )
+                  : '';
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {tracker.liveMenuUrl && (
-                      <div className="bg-white rounded-xl border border-[#BBF7D0] p-3.5 space-y-2">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#166534] inline-flex items-center gap-1.5">
-                          <Store className="w-3.5 h-3.5" />
-                          Live QR Menu URL
+                return (
+                  <div className="rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] p-5 space-y-3.5">
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#166534] text-white flex items-center justify-center shrink-0">
+                        <Rocket className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="font-display text-lg sm:text-xl font-semibold text-[#14532D]">
+                          Your Outlet is Live on kasaqr.in!
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#166534]">
+                          Guests can scan and order at 0% commission right now.
                         </p>
-                        <p className="font-mono text-xs text-[#141413] break-all">
-                          {tracker.liveMenuUrl}
-                        </p>
-                        <div className="flex items-center gap-2 pt-1">
-                          {onOpenLiveMenu && (tracker.linkedRestaurantSlug || tracker.linkedRestaurantId) ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onOpenLiveMenu(
-                                  tracker.linkedRestaurantId || tracker.linkedRestaurantSlug
-                                )
-                              }
-                              className="min-h-[34px] px-3 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              Open Menu
-                              <ExternalLink className="w-3 h-3" />
-                            </button>
-                          ) : (
-                            <a
-                              href={tracker.liveMenuUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="min-h-[34px] px-3 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                            >
-                              Open Menu
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy('menu-url', tracker.liveMenuUrl)}
-                            className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {copiedKey === 'menu-url' ? (
-                              <Check className="w-3.5 h-3.5 text-[#166534]" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5 text-[#6B6B65]" />
-                            )}
-                            {copiedKey === 'menu-url' ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
+                      </div>
+                    </div>
+
+                    {(displayMenuUrl || displayLoginUrl) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {displayMenuUrl && (
+                          <div className="bg-white rounded-xl border border-[#BBF7D0] p-3.5 space-y-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#166534] inline-flex items-center gap-1.5">
+                              <Store className="w-3.5 h-3.5" />
+                              Live QR Menu URL
+                            </p>
+                            <p className="font-mono text-xs text-[#141413] break-all">
+                              {displayMenuUrl}
+                            </p>
+                            <div className="flex items-center gap-2 pt-1">
+                              <a
+                                href={openMenuHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[34px] px-3 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                              >
+                                Open Menu
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopy('menu-url', displayMenuUrl)}
+                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {copiedKey === 'menu-url' ? (
+                                  <Check className="w-3.5 h-3.5 text-[#166534]" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5 text-[#6B6B65]" />
+                                )}
+                                {copiedKey === 'menu-url' ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {displayLoginUrl && (
+                          <div className="bg-white rounded-xl border border-[#BBF7D0] p-3.5 space-y-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#166534] inline-flex items-center gap-1.5">
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              Admin &amp; Kitchen Login
+                            </p>
+                            <p className="font-mono text-xs text-[#141413] break-all">
+                              {displayLoginUrl}
+                            </p>
+                            <div className="flex items-center gap-2 pt-1">
+                              <a
+                                href={openLoginHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[34px] px-3 rounded-lg bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                              >
+                                Staff Login
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopy('login-url', displayLoginUrl)}
+                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {copiedKey === 'login-url' ? (
+                                  <Check className="w-3.5 h-3.5 text-[#166534]" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5 text-[#6B6B65]" />
+                                )}
+                                {copiedKey === 'login-url' ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
-
-                    {tracker.adminLoginUrl && (
-                      <div className="bg-white rounded-xl border border-[#BBF7D0] p-3.5 space-y-2">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#166534] inline-flex items-center gap-1.5">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Admin &amp; Kitchen Login
-                        </p>
-                        <p className="font-mono text-xs text-[#141413] break-all">
-                          {tracker.adminLoginUrl}
-                        </p>
-                        <div className="flex items-center gap-2 pt-1">
-                          <a
-                            href={tracker.adminLoginUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="min-h-[34px] px-3 rounded-lg bg-[#141413] hover:bg-[#2C2C2A] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                          >
-                            Staff Login
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy('login-url', tracker.adminLoginUrl)}
-                            className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-semibold text-[#141413] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {copiedKey === 'login-url' ? (
-                              <Check className="w-3.5 h-3.5 text-[#166534]" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5 text-[#6B6B65]" />
-                            )}
-                            {copiedKey === 'login-url' ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </section>
 
             {/* 5-Step Setup Timeline */}

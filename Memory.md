@@ -19,6 +19,20 @@
 
 ## 2. Chronological Memory Log (What We Have Done)
 
+### 2026-12-12 — KDS Live-Order Enter/Exit Transitions, New-Order Pulse & Dark-Surface White Logo
+- Updated `src/components/KasaQrLogo.tsx` to render the official transparent white KasaQR logo (`/assets/aistudio/KasaQR_white_logo_78394a91.png`) directly whenever `tone="dark"` is used (Homepage Espresso Footer, Super Admin Login, and dark KDS header bar), removing the old white rounded pill wrapper.
+- Added smooth CSS transition utility (`.kds-ticket-card`) and arrival pulse keyframes (`.kds-ticket-new-pulse`, `.kds-queue-kpi-pulse`, `.kds-live-dot-ring`) with `@media (prefers-reduced-motion: reduce)` guards in `src/index.css`.
+- Upgraded `src/components/KitchenDisplayView.tsx` with `AnimatePresence mode="popLayout"` + `motion.article` (`layout="position"`) enter/exit and reflow transitions across all 4 KDS columns, live new-order detection (auto-expiring 14s pulse highlight + `"NEW"` pulsing dot indicator without pulsing historical orders on mount/outlet switch), and a pulsing `1. Incoming Queue` KPI highlight on arrival.
+- Updated `design.md` and `Memory.md` with the new dark-surface logo asset and KDS motion tokens.
+
+### 2026-12-12 — Phase 1 Onboarding UX Refinements, Global 80% 2-Step Onboarding Overlay & Dietary Type
+- Built **`src/components/SuperAdminAddRestaurantOverlay.tsx`**: global **80% width left-to-right slide-over overlay** accessible from the top-right **"Add Restaurant"** CTA on **any** Super Admin page (without switching tabs) and removed the inline onboarding form from the `restaurants` tab in `SuperAdminView.tsx`.
+- Added **2-step onboarding flow** inside the overlay: **Step 1 · Onboard New Restaurant** (with **Kitchen Dietary Type**: `Pure Veg`, `Non-Veg`, or `Both`) automatically transitions to **Step 2 · Add Dish to the Menu** (manual single-dish entry + `MenuPamphletScanner` bulk import + live outlet menu list).
+- Upgraded `src/components/SuperAdminOnboardingPanel.tsx` with a structured **Lead Details & Admin Email Configuration** card (restaurant name, owner, mobile, location/city, service layout & tables, submitted email ID, and editable **`configuredAdminEmail`** saved to Firestore and auto-used when creating outlets), plus a `dietaryType` selector and prefilled trigger into the 80% overlay.
+- Updated `src/components/PublicOnboardingTrackerView.tsx` so the **"Your Outlet is Live on kasaqr.in!"** section appears once onboarding reaches **100%** (or `live`), with both primary CTAs (**Open Menu** and **Staff Login**) opening in a **new tab** (`target="_blank" rel="noopener noreferrer"`).
+- Added helper note below the Admin Email Address input in `src/components/HomePage.tsx` (`"We'll send all your onboarding details, admin login access, and live QR links to this email address."`).
+- Added `dietaryType` (`'veg' | 'non_veg' | 'both'`) to `Restaurant` and `configuredAdminEmail` to `OnboardingLead` across `src/types/order.ts`, `src/hooks/useLiveOrders.ts`, `src/hooks/useOnboarding.ts`, `firebase-blueprint.json`, and `firestore.rules` (ESLint verified & deployed via `DeployRules`).
+
 ### 2026-12-12 — Super Admin Business Plan Phase 1: Onboarding Pipeline, Dual Lead Capture & Live Tracker
 - Implemented **Dual Lead Capture** in `src/components/HomePage.tsx`: every "Get Started in 15 Minutes" submission runs the Google Apps Script webhook (for telecallers) AND an atomic Firestore write (`submitPublicOnboardingLead`) in parallel via `Promise.allSettled`, immediately showing the owner's live progress link (`https://kasaqr.in/onboarding/<trackingCode>`).
 - Added PII-isolated Firestore collections `/onboardingLeads/{leadId}` (Super Admin only read/update/delete; atomic public create) and `/onboardingTrackers/{trackingCode}` (zero-PII public `get` by unguessable code + own-outlet admin read) in `firebase-blueprint.json` and `firestore.rules`, linted cleanly with ESLint and deployed via `DeployRules`.
@@ -92,7 +106,7 @@
 | :--- | :--- | :--- |
 | `src/main.tsx` | **Active / Working** | React 19 mount, `ErrorBoundary`, and `chrome-extension://` `error`/`unhandledrejection` filters. |
 | `src/App.tsx` | **Active / Working** | Central SPA router & portal orchestrator connecting Homepage, Stories, Storefront Menu, Tracker, KDS, Restaurant Admin, and Super Admin. |
-| `src/index.css` | **Active / Working** | Tailwind v4 `@import`, `@theme` font tokens, focus ring, mobile 16px input guard, and `@media print` QR poster CSS. |
+| `src/index.css` | **Active / Working** | Tailwind v4 `@import`, `@theme` font tokens, focus ring, mobile 16px input guard, KDS live-order transitions & arrival pulse keyframes (`prefers-reduced-motion` safe), and `@media print` QR poster CSS. |
 | `src/firebase.ts` | **Active / Working** | Firebase Auth/Firestore init (`experimentalForceLongPolling: true`, `useFetchStreams: false`), `LIVE_APP_URL = 'https://kasaqr.in'`, legacy host auto-upgrader, and structured Firestore error helper. |
 | `src/types/order.ts` | **Active / Working** | TypeScript interfaces for `Restaurant`, `MenuItem`, `CartItem` (with `promoTag`/`promoBannerId`), `Order`, `DailySpecialBanner` (with `linkedDishIds`/`promoTag`), `StoryArticle`, and auth sessions. |
 | `src/hooks/useLiveOrders.ts` | **Active / Working** | Realtime Firestore listeners for outlets, orders, private settings, expenses, auth grants, throttled `/api/time` clock sync, atomic order placement, and admin mutations. |
@@ -118,7 +132,7 @@
 | File | Status | Responsibility |
 | :--- | :--- | :--- |
 | `HomePage.tsx` | **Active / Working** | `https://kasaqr.in` marketing landing page, partner showcase, FAQ, footer attribution (`@mahishika.digital` → `https://mahishika.com`), and dual-capture onboarding form (Google Apps Script webhook + Firestore `/onboardingLeads` + live tracker link). |
-| `KasaQrLogo.tsx` | **Active / Working** | Official KasaQR brand logo renderer (`light`/`dark` tones, `sm`/`md`/`lg` sizes). |
+| `KasaQrLogo.tsx` | **Active / Working** | Official KasaQR brand logo renderer (`light` dark-ink wordmark vs. `dark` transparent white wordmark `/assets/aistudio/KasaQR_white_logo_78394a91.png`, `sm`/`md`/`lg` sizes). |
 | `PublicOnboardingTrackerView.tsx` | **Active / Working** | Public PII-free live onboarding progress page at `https://kasaqr.in/onboarding/<trackingCode>` showing stage, % bar, team note, 5-step milestones, and live Menu/Login links. |
 | `CustomerMenuView.tsx` | **Active / Working** | Outlet storefront menu with top-right Daily Specials hero banner carousel, category filters, search, and cart bar. |
 | `OfferReviewModal.tsx` | **Active / Working** | Customer pop-up modal to review Daily Special / Combo / B1G1 offers and linked dishes before adding to cart / checkout. |
@@ -128,7 +142,7 @@
 | `OrderItemListInline.tsx` | **Active / Working** | Shared order line-item renderer displaying compact promo tags (`Offer`/`Combo`/`B1G1`) next to dish names. |
 | `DietIcon.tsx` | **Active / Working** | Indian Veg / Non-Veg dietary icon badge. |
 | `PublicKitchenShowcase.tsx` | **Active / Working** | Read-only public kitchen showcase for unauthenticated visitors. |
-| `KitchenDisplayView.tsx` | **Active / Working** | Authenticated 4-column Kitchen Display System (KDS) with 90s lock awareness, promo tags, sound alerts, and guest pings. |
+| `KitchenDisplayView.tsx` | **Active / Working** | Authenticated 4-column Kitchen Display System (KDS) with smooth enter/exit ticket animations, new-order arrival pulse highlights, 90s lock awareness, promo tags, sound alerts, and guest pings. |
 | `RestroAdminLoginView.tsx` | **Active / Working** | Outlet-scoped staff login screen (`/<slug>/login`). |
 | `RestroAdminView.tsx` | **Active / Working** | 7-tab Restaurant Admin dashboard + live Onboarding Go-Live progress banner for linked outlets. |
 | `DailySpecialsManager.tsx` | **Active / Working** | Daily Specials & Chef Recommendations CRUD with multi-dish picker (1–12 dishes), `promoTag`, and manual artwork upload. |
@@ -139,9 +153,10 @@
 | `SalesReportPanel.tsx` | **Active / Working** | Period sales analytics, promo item breakdowns, and CSV export. |
 | `QrPitchStudio.tsx` | **Active / Working** | Bulk Table QR (1–100) & Street/Takeaway standee generator with print-optimized layout and `Maintained by Mahishka Digal.` footer. |
 | `SuperAdminLoginView.tsx` | **Active / Working** | Restricted platform login (`/super-admin-login`). |
-| `SuperAdminView.tsx` | **Active / Working** | 8-tab Super Admin console (KPI strip hidden on `onboarding` and `stories` tabs). |
-| `SuperAdminOnboardingPanel.tsx` | **Active / Working** | Phase 1 Onboarding & Leads Hub: dual-captured leads CRM, manual lead creation, pipeline stages, 5-step Go-Live checklist, 1-click outlet creation, and Mark Live + WhatsApp Welcome kit. |
-| `SuperAdminRestaurantDrawer.tsx` | **Active / Working** | Create/Edit outlet drawer (slug, `https://kasaqr.in` custom URL, private emails, venue mode). |
+| `SuperAdminView.tsx` | **Active / Working** | 8-tab Super Admin console with global top-right **Add Restaurant** CTA opening the 80% left-to-right overlay from any tab (KPI strip hidden on `onboarding` and `stories` tabs). |
+| `SuperAdminAddRestaurantOverlay.tsx` | **Active / Working** | Global 80% left-to-right 2-step onboarding & edit overlay: Step 1 (Onboard New Restaurant with `Pure Veg` / `Non-Veg` / `Both` dietary type) → Step 2 (Add Dish to the Menu manually or via pamphlet scan). |
+| `SuperAdminOnboardingPanel.tsx` | **Active / Working** | Phase 1 Onboarding & Leads Hub: structured lead details + configurable `configuredAdminEmail`, dual-captured leads CRM, pipeline stages, 5-step Go-Live checklist, 1-click outlet creation with dietary type, and Mark Live + WhatsApp Welcome kit. |
+| `SuperAdminRestaurantDrawer.tsx` | **Active / Working** | 80% outlet details drawer showing financials, copyable `https://kasaqr.in` URLs, owner/chef leadership, dietary type, and authorized team logins. |
 | `SuperAdminRestaurantViews.tsx` | **Active / Working** | Outlet directory cards/rows with copyable `https://kasaqr.in/<slug>/menu` & login links. |
 | `SuperAdminDishCatalogPanel.tsx` | **Active / Working** | Cross-outlet dish publisher panel. |
 | `SuperAdminStoriesPanel.tsx` | **Active / Working** | Super Admin Stories CMS (manual cover upload, slug, SEO fields, `RichTextEditor`, Draft/Published workflow). |

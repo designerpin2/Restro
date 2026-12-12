@@ -50,6 +50,80 @@
   scrollbar-width: none;
 }
 
+/* ── Kitchen Display System (KDS) Live Order Transitions & Arrival Pulse ── */
+@keyframes kds-new-order-pulse {
+  0%,
+  100% {
+    border-color: rgba(245, 158, 11, 0.85);
+    box-shadow:
+      0 0 0 0 rgba(245, 158, 11, 0.34),
+      0 10px 24px -12px rgba(245, 158, 11, 0.28);
+  }
+  50% {
+    border-color: rgba(251, 191, 36, 1);
+    box-shadow:
+      0 0 0 6px rgba(245, 158, 11, 0),
+      0 14px 30px -10px rgba(245, 158, 11, 0.42);
+  }
+}
+
+@keyframes kds-queue-kpi-pulse {
+  0%,
+  100% {
+    border-color: rgba(245, 158, 11, 0.78);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.32);
+  }
+  50% {
+    border-color: rgba(251, 191, 36, 1);
+    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes kds-live-dot-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  75%,
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+.kds-ticket-card {
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease-out,
+    border-color 280ms ease-out,
+    background-color 280ms ease-out,
+    box-shadow 280ms ease-out;
+  will-change: transform, opacity;
+}
+
+.kds-ticket-new-pulse {
+  animation: kds-new-order-pulse 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.kds-queue-kpi-pulse {
+  animation: kds-queue-kpi-pulse 1.25s cubic-bezier(0.22, 1, 0.36, 1) 3;
+}
+
+.kds-live-dot-ring {
+  animation: kds-live-dot-ring 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kds-ticket-card {
+    transition: none;
+  }
+  .kds-ticket-new-pulse,
+  .kds-queue-kpi-pulse,
+  .kds-live-dot-ring {
+    animation: none;
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;

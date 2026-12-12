@@ -203,7 +203,7 @@ service cloud.firestore {
           'isActive', 'menu', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
+          'id', 'name', 'subtitle', 'venueMode', 'dietaryType', 'currencySymbol', 'taxRate',
           'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
           'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
           'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
@@ -214,6 +214,7 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
         data.subtitle is string && data.subtitle.size() <= 160 &&
         data.venueMode in ['hybrid', 'street_counter'] &&
+        (!('dietaryType' in data) || data.dietaryType in ['veg', 'non_veg', 'both']) &&
         data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 8 &&
         data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 0.28 &&
         data.estimatedPrepMinutes is number && data.estimatedPrepMinutes >= 1 && data.estimatedPrepMinutes <= 60 &&
@@ -469,9 +470,10 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'trackingCode', 'restaurantName', 'city', 'serviceLayout', 'tables',
-          'ownerName', 'phone', 'email', 'source', 'stage', 'assignedTo', 'followUpDate',
-          'internalNotes', 'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug',
-          'checklist', 'welcomeSentAt', 'wentLiveAt', 'createdAt', 'updatedAt'
+          'ownerName', 'phone', 'email', 'configuredAdminEmail', 'source', 'stage', 'assignedTo',
+          'followUpDate', 'internalNotes', 'publicNote', 'linkedRestaurantId',
+          'linkedRestaurantSlug', 'checklist', 'welcomeSentAt', 'wentLiveAt',
+          'createdAt', 'updatedAt'
         ]) &&
         data.id == leadId &&
         isValidTrackingCode(data.trackingCode) &&
@@ -482,6 +484,7 @@ service cloud.firestore {
         data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100 &&
         data.phone is string && data.phone.matches('^[6-9][0-9]{9}$') &&
         isValidOptionalEmail(data.email) &&
+        (!('configuredAdminEmail' in data) || isValidOptionalEmail(data.configuredAdminEmail)) &&
         data.source in ['homepage_form', 'telecaller', 'manual'] &&
         isValidOnboardingStage(data.stage) &&
         data.assignedTo is string && data.assignedTo.size() <= 80 &&
@@ -626,7 +629,7 @@ service cloud.firestore {
         (
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'subtitle', 'venueMode', 'taxRate', 'estimatedPrepMinutes',
+              'name', 'subtitle', 'venueMode', 'dietaryType', 'taxRate', 'estimatedPrepMinutes',
               'address', 'phoneNumbers', 'ownerName', 'ownerPhone', 'headOfChefName',
               'chefName', 'chefSpecialty', 'kitchenHygieneNote', 'acceptingOrders',
               'customCategories', 'menu', 'updatedAt'
@@ -635,7 +638,7 @@ service cloud.firestore {
           ) ||
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'subtitle', 'venueMode', 'currencySymbol', 'taxRate',
+              'name', 'subtitle', 'venueMode', 'dietaryType', 'currencySymbol', 'taxRate',
               'estimatedPrepMinutes', 'address', 'phoneNumbers', 'ownerName',
               'ownerPhone', 'headOfChefName', 'chefName', 'chefSpecialty',
               'kitchenHygieneNote', 'username', 'customUrl', 'isActive',
@@ -890,9 +893,9 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'restaurantName', 'city', 'serviceLayout', 'tables', 'ownerName', 'phone',
-          'email', 'source', 'stage', 'assignedTo', 'followUpDate', 'internalNotes',
-          'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug', 'checklist',
-          'welcomeSentAt', 'wentLiveAt', 'updatedAt'
+          'email', 'configuredAdminEmail', 'source', 'stage', 'assignedTo', 'followUpDate',
+          'internalNotes', 'publicNote', 'linkedRestaurantId', 'linkedRestaurantSlug',
+          'checklist', 'welcomeSentAt', 'wentLiveAt', 'updatedAt'
         ]) &&
         isSuperAdmin();
       allow delete: if isVerifiedUser() && isValidId(leadId) && isSuperAdmin();

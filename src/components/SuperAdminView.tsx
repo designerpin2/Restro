@@ -15,9 +15,6 @@ import {
   Check,
   ShieldCheck,
   Trash2,
-  Save,
-  X,
-  AtSign,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -33,8 +30,6 @@ import {
   getRestaurantPublicUrl,
   isBootstrappedSuperAdmin,
   LIVE_APP_URL,
-  sanitizeHttpUrl,
-  sanitizeUsername,
 } from '../firebase';
 import { formatMoney } from '../utils/format';
 import { getKitchenAcceptLockSeconds } from '../utils/orderTiming';
@@ -46,6 +41,10 @@ import { getRestaurantRouteSlug, type SuperAdminSubTab } from '../utils/routes';
 import { DailySpecialsManager } from './DailySpecialsManager';
 import { OrderItemListInline } from './OrderItemListInline';
 import { SalesReportPanel } from './SalesReportPanel';
+import {
+  SuperAdminAddRestaurantOverlay,
+  type RestaurantOverlayPrefill,
+} from './SuperAdminAddRestaurantOverlay';
 import { SuperAdminDishCatalogPanel } from './SuperAdminDishCatalogPanel';
 import { SuperAdminRestaurantDrawer } from './SuperAdminRestaurantDrawer';
 import { SuperAdminStoriesPanel } from './SuperAdminStoriesPanel';
@@ -64,7 +63,6 @@ import {
   type OrderStatus,
   type Restaurant,
   type StaffTitle,
-  type VenueMode,
 } from '../types/order';
 
 type SuperSubTab = SuperAdminSubTab;
@@ -156,29 +154,11 @@ export function SuperAdminView({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [restoringRestroId, setRestoringRestroId] = useState<string | null>(null);
 
-  // Add / Edit Restaurant state
-  const [showAddRestro, setShowAddRestro] = useState(false);
-  const [editingRestroId, setEditingRestroId] = useState<string | null>(null);
-  const [rName, setRName] = useState('');
-  const [rSubtitle, setRSubtitle] = useState('');
-  const [rAddress, setRAddress] = useState('');
-  const [rPhone, setRPhone] = useState('');
-  const [rOwnerName, setROwnerName] = useState('');
-  const [rOwnerPhone, setROwnerPhone] = useState('');
-  const [rHeadOfChef, setRHeadOfChef] = useState('');
-  const [rChefName, setRChefName] = useState('');
-  const [rChefSpecialty, setRChefSpecialty] = useState('');
-  const [rHygieneNote, setRHygieneNote] = useState('');
-  const [rRestaurantEmail, setRRestaurantEmail] = useState('');
-  const [rAdminEmail, setRAdminEmail] = useState('');
-  const [rUsername, setRUsername] = useState('');
-  const [rCustomUrl, setRCustomUrl] = useState('');
-  const [rMode, setRMode] = useState<VenueMode>('hybrid');
-  const [rPrep, setRPrep] = useState('10');
-  const [rIsActive, setRIsActive] = useState(true);
-  const [rBusy, setRBusy] = useState(false);
+  // Global 80% Left-to-Right Add / Edit Restaurant Overlay state
+  const [addOverlayOpen, setAddOverlayOpen] = useState(false);
+  const [editingRestro, setEditingRestro] = useState<Restaurant | null>(null);
+  const [overlayPrefill, setOverlayPrefill] = useState<RestaurantOverlayPrefill | null>(null);
   const [rNotice, setRNotice] = useState<string | null>(null);
-  const [rError, setRError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Admin email grants manager state
@@ -260,53 +240,16 @@ export function SuperAdminView({
     });
   }, [orders, filterRestaurantId, filterStatus]);
 
-  const resetRestaurantForm = () => {
-    setEditingRestroId(null);
-    setRName('');
-    setRSubtitle('');
-    setRAddress('');
-    setRPhone('');
-    setROwnerName('');
-    setROwnerPhone('');
-    setRHeadOfChef('');
-    setRChefName('');
-    setRChefSpecialty('');
-    setRHygieneNote('');
-    setRRestaurantEmail('');
-    setRAdminEmail('');
-    setRUsername('');
-    setRCustomUrl('');
-    setRMode('hybrid');
-    setRPrep('10');
-    setRIsActive(true);
-    setRError(null);
+  const showTempNotice = (message: string) => {
+    setRNotice(message);
+    window.setTimeout(() => setRNotice(null), 5000);
   };
 
   const openEditRestaurant = (restro: Restaurant) => {
-    setEditingRestroId(restro.id);
-    setRName(restro.name);
-    setRSubtitle(restro.subtitle);
-    setRAddress(restro.address);
-    setRPhone(restro.phoneNumbers[0] ?? '');
-    setROwnerName(restro.ownerName);
-    setROwnerPhone(restro.ownerPhone);
-    setRHeadOfChef(restro.headOfChefName ?? '');
-    setRChefName(restro.chefName);
-    setRChefSpecialty(restro.chefSpecialty);
-    setRHygieneNote(restro.kitchenHygieneNote);
-    setRRestaurantEmail(restro.restaurantEmail ?? '');
-    setRAdminEmail(restro.adminEmail ?? '');
-    setRUsername(restro.username ?? '');
-    setRCustomUrl(
-      sanitizeHttpUrl(restro.customUrl) ||
-        getRestaurantPublicUrl(undefined, restro.id, restro.username)
-    );
-    setRMode(restro.venueMode);
-    setRPrep(String(restro.estimatedPrepMinutes));
-    setRIsActive(restro.isActive !== false);
-    setRError(null);
-    setShowAddRestro(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setDetailRestroId(null);
+    setOverlayPrefill(null);
+    setEditingRestro(restro);
+    setAddOverlayOpen(true);
   };
 
   const handleCopyText = async (key: string, text: string) => {
@@ -316,93 +259,6 @@ export function SuperAdminView({
       window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       // Ignore clipboard permission errors
-    }
-  };
-
-  const previewCleanUsername = sanitizeUsername(rUsername);
-  const previewStorefrontUrl = getRestaurantPublicUrl(
-    rCustomUrl.trim() || LIVE_APP_URL,
-    editingRestroId || 'new-outlet',
-    previewCleanUsername || undefined
-  );
-  const previewLoginUrl = getRestaurantLoginUrl(
-    rCustomUrl.trim() || LIVE_APP_URL,
-    editingRestroId || 'new-outlet',
-    previewCleanUsername || undefined
-  );
-
-  const handleSaveRestaurant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rName.trim()) return;
-    setRBusy(true);
-    setRNotice(null);
-    setRError(null);
-    try {
-      const cleanedUsername = rUsername.trim();
-      const computedCustomUrl = cleanedUsername
-        ? getRestaurantPublicUrl(
-            rCustomUrl.trim() || LIVE_APP_URL,
-            editingRestroId || 'outlet',
-            sanitizeUsername(cleanedUsername) || undefined
-          )
-        : rCustomUrl.trim();
-
-      if (editingRestroId) {
-        const updated = await onUpdateRestaurant(editingRestroId, {
-          name: rName.trim(),
-          subtitle: rSubtitle.trim() || 'Freshly prepared Indian kitchen · Live QR Ordering',
-          venueMode: rMode,
-          estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
-          address: rAddress.trim() || 'New Delhi, India',
-          phoneNumbers: rPhone.trim() ? [rPhone.trim()] : [],
-          ownerName: rOwnerName.trim() || 'Outlet Owner',
-          ownerPhone: rOwnerPhone.trim() || rPhone.trim() || '—',
-          headOfChefName: rHeadOfChef.trim() || undefined,
-          chefName: rChefName.trim() || 'Head Kitchen Chef',
-          chefSpecialty: rChefSpecialty.trim() || 'Fresh Indian Tawa Kitchen',
-          kitchenHygieneNote: rHygieneNote.trim() || 'Open Hygienic Kitchen · Prepared Fresh on Order',
-          restaurantEmail: rRestaurantEmail.trim(),
-          adminEmail: rAdminEmail.trim(),
-          username: cleanedUsername,
-          customUrl: computedCustomUrl,
-          isActive: rIsActive,
-        });
-        setShowAddRestro(false);
-        resetRestaurantForm();
-        setRNotice(
-          `Saved changes for "${updated.name}" (username URL, emails & kitchen profile synced live).`
-        );
-      } else {
-        const created = await onCreateRestaurant({
-          name: rName.trim(),
-          subtitle: rSubtitle.trim() || undefined,
-          address: rAddress.trim() || undefined,
-          phone: rPhone.trim() || undefined,
-          ownerName: rOwnerName.trim() || undefined,
-          ownerPhone: rOwnerPhone.trim() || rPhone.trim() || undefined,
-          headOfChefName: rHeadOfChef.trim() || undefined,
-          chefName: rChefName.trim() || undefined,
-          chefSpecialty: rChefSpecialty.trim() || undefined,
-          kitchenHygieneNote: rHygieneNote.trim() || undefined,
-          restaurantEmail: rRestaurantEmail.trim() || undefined,
-          adminEmail: rAdminEmail.trim() || undefined,
-          username: cleanedUsername || undefined,
-          customUrl: computedCustomUrl || undefined,
-          venueMode: rMode,
-          estimatedPrepMinutes: Math.max(2, Math.round(Number(rPrep) || 10)),
-        });
-        setShowAddRestro(false);
-        resetRestaurantForm();
-        setTargetRestroId(created.id);
-        setRNotice(
-          `Onboarded "${created.name}" live${created.username ? ` at /${created.username}` : ''}${created.adminEmail ? ` with admin login ${created.adminEmail}` : ''}.`
-        );
-      }
-      window.setTimeout(() => setRNotice(null), 5000);
-    } catch (err) {
-      setRError(err instanceof Error ? err.message : 'Unable to save restaurant changes.');
-    } finally {
-      setRBusy(false);
     }
   };
 
@@ -460,9 +316,9 @@ export function SuperAdminView({
       if (detailRestroId === target.id) {
         setDetailRestroId(null);
       }
-      if (editingRestroId === target.id) {
-        setShowAddRestro(false);
-        resetRestaurantForm();
+      if (editingRestro?.id === target.id) {
+        setAddOverlayOpen(false);
+        setEditingRestro(null);
       }
       setRNotice(
         `"${target.name}" has been scheduled for deletion. It will remain faded for ${RESTAURANT_DELETE_GRACE_DAYS} days so you can restore it anytime before its data permanently vanishes.`
@@ -482,7 +338,7 @@ export function SuperAdminView({
       setRNotice(`Restored "${restro.name}" back to active live status.`);
       window.setTimeout(() => setRNotice(null), 5000);
     } catch (err) {
-      setRError(err instanceof Error ? err.message : 'Unable to restore restaurant.');
+      setDeleteError(err instanceof Error ? err.message : 'Unable to restore restaurant.');
     } finally {
       setRestoringRestroId(null);
     }
@@ -574,15 +430,11 @@ export function SuperAdminView({
 
   const activeNavItem = navItems.find((item) => item.id === subTab) ?? navItems[0];
 
-  const handleTriggerAddRestaurant = () => {
-    setSubTab('restaurants');
+  const handleTriggerAddRestaurant = (prefill?: RestaurantOverlayPrefill) => {
     setDetailRestroId(null);
-    if (showAddRestro && !editingRestroId) {
-      setShowAddRestro(false);
-    } else {
-      resetRestaurantForm();
-      setShowAddRestro(true);
-    }
+    setEditingRestro(null);
+    setOverlayPrefill(prefill ?? null);
+    setAddOverlayOpen(true);
   };
 
   return (
@@ -599,7 +451,7 @@ export function SuperAdminView({
         </button>
         <button
           type="button"
-          onClick={handleTriggerAddRestaurant}
+          onClick={() => handleTriggerAddRestaurant()}
           className="min-h-[38px] px-3.5 rounded-lg bg-[#166534] hover:bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -844,7 +696,7 @@ export function SuperAdminView({
 
           <button
             type="button"
-            onClick={handleTriggerAddRestaurant}
+            onClick={() => handleTriggerAddRestaurant()}
             className="hidden lg:inline-flex min-h-[42px] px-4 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-xs sm:text-sm font-semibold items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -906,305 +758,9 @@ export function SuperAdminView({
           </div>
         )}
 
-      {/* ── SUB-TAB 1: ALL RESTAURANTS & FULL SUPER ADMIN EDITOR ────────── */}
+      {/* ── SUB-TAB 1: ALL RESTAURANTS DIRECTORY ────────── */}
       {subTab === 'restaurants' && (
         <div className="space-y-6">
-          {showAddRestro && (
-            <form
-              onSubmit={handleSaveRestaurant}
-              className="bg-white rounded-2xl border border-[#166534]/40 p-5 sm:p-6 space-y-5"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-[#141413]">
-                    {editingRestroId ? `Edit Restaurant · ${rName}` : 'Onboard New Restaurant'}
-                  </h2>
-                  <p className="text-xs text-[#6B6B65] mt-0.5">
-                    Configure restaurant profile, contact email, Restaurant Admin login email, and
-                    custom storefront URL.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddRestro(false);
-                    resetRestaurantForm();
-                  }}
-                  className="min-h-[34px] px-2.5 rounded-lg border border-[#E5E5E0] text-xs font-medium text-[#575752] hover:text-[#141413] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  Cancel
-                </button>
-              </div>
-
-              {rError && (
-                <div
-                  role="alert"
-                  className="p-3.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#B91C1C]"
-                >
-                  {rError}
-                </div>
-              )}
-
-              {/* Primary Access, Username URL & Emails Section */}
-              <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#E5E5E0] space-y-3">
-                <p className="text-xs font-semibold text-[#141413] flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-[#166534]" />
-                  Username URL, Emails &amp; Restaurant Portal Link
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Restaurant Username (URL Handle)
-                    </label>
-                    <div className="relative">
-                      <AtSign className="w-3.5 h-3.5 text-[#6B6B65] absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={rUsername}
-                        onChange={(e) =>
-                          setRUsername(
-                            e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40)
-                          )
-                        }
-                        placeholder="e.g. swad41nangloi"
-                        className="w-full min-h-[42px] pl-8 pr-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
-                      />
-                    </div>
-                    <p className="mt-1 text-[11px] text-[#6B6B65]">
-                      Menu <span className="font-mono">/{previewCleanUsername || 'username'}/menu</span> · Admin login{' '}
-                      <span className="font-mono text-[#166534]">/{previewCleanUsername || 'username'}/login</span>
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Base Domain / Storefront URL
-                    </label>
-                    <input
-                      type="text"
-                      value={rCustomUrl}
-                      onChange={(e) => setRCustomUrl(e.target.value)}
-                      placeholder="https://kasaqr.in"
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white font-mono text-xs"
-                    />
-                    <p className="mt-1 text-[11px] text-[#166534] font-mono break-all">
-                      Menu: {previewStorefrontUrl}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#575752] font-mono break-all">
-                      Login: {previewLoginUrl}
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Restaurant Contact Email
-                    </label>
-                    <input
-                      type="email"
-                      value={rRestaurantEmail}
-                      onChange={(e) => setRRestaurantEmail(e.target.value)}
-                      placeholder="contact@restaurant.com"
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Primary Restaurant Admin Email
-                    </label>
-                    <input
-                      type="email"
-                      value={rAdminEmail}
-                      onChange={(e) => setRAdminEmail(e.target.value)}
-                      placeholder="owner@restaurant.com"
-                      className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-sm"
-                    />
-                    <p className="mt-1 text-[11px] text-[#6B6B65]">
-                      Add more chefs/staff anytime in Admin Emails or the Restro Admin Team tab.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Restaurant Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={rName}
-                    onChange={(e) => setRName(e.target.value)}
-                    placeholder="e.g. Sharma Ji Chai & Paratha"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Tagline / Cuisine
-                  </label>
-                  <input
-                    type="text"
-                    value={rSubtitle}
-                    onChange={(e) => setRSubtitle(e.target.value)}
-                    placeholder="e.g. Pure Veg North Indian Kitchen"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Service Format
-                  </label>
-                  <select
-                    value={rMode}
-                    onChange={(e) => setRMode(e.target.value as VenueMode)}
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  >
-                    <option value="hybrid">Cafe &amp; Tables (Dine-In + Takeaway)</option>
-                    <option value="street_counter">Street Counter Only (No Seating Queue)</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Address / Location
-                  </label>
-                  <input
-                    type="text"
-                    value={rAddress}
-                    onChange={(e) => setRAddress(e.target.value)}
-                    placeholder="e.g. Sector 18 Market, Noida"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Outlet Phone
-                    </label>
-                    <input
-                      type="tel"
-                      value={rPhone}
-                      onChange={(e) => setRPhone(e.target.value)}
-                      placeholder="98110XXXXX"
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#575752] mb-1">
-                      Avg Prep (m)
-                    </label>
-                    <input
-                      type="number"
-                      min={2}
-                      max={45}
-                      value={rPrep}
-                      onChange={(e) => setRPrep(e.target.value)}
-                      className="w-full min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Owner Name
-                  </label>
-                  <input
-                    type="text"
-                    value={rOwnerName}
-                    onChange={(e) => setROwnerName(e.target.value)}
-                    placeholder="e.g. Rajesh Verma"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Owner Phone
-                  </label>
-                  <input
-                    type="tel"
-                    value={rOwnerPhone}
-                    onChange={(e) => setROwnerPhone(e.target.value)}
-                    placeholder="+91 98110 XXXXX"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Head of Chef
-                  </label>
-                  <input
-                    type="text"
-                    value={rHeadOfChef}
-                    onChange={(e) => setRHeadOfChef(e.target.value)}
-                    placeholder="e.g. Master Chef Harish"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Head Chef on Duty
-                  </label>
-                  <input
-                    type="text"
-                    value={rChefName}
-                    onChange={(e) => setRChefName(e.target.value)}
-                    placeholder="e.g. Chef Arvind Kumar"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Chef Specialty
-                  </label>
-                  <input
-                    type="text"
-                    value={rChefSpecialty}
-                    onChange={(e) => setRChefSpecialty(e.target.value)}
-                    placeholder="e.g. Desi Ghee Tawa & Rolls"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#575752] mb-1">
-                    Kitchen Standard Note
-                  </label>
-                  <input
-                    type="text"
-                    value={rHygieneNote}
-                    onChange={(e) => setRHygieneNote(e.target.value)}
-                    placeholder="e.g. Open Hygienic Live Kitchen"
-                    className="w-full min-h-[42px] px-3.5 rounded-xl border border-[#E5E5E0] bg-[#FAF9F7] text-sm"
-                  />
-                </div>
-              </div>
-
-              {editingRestroId && (
-                <label className="flex items-center gap-2.5 text-xs font-medium text-[#141413] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rIsActive}
-                    onChange={(e) => setRIsActive(e.target.checked)}
-                    className="w-4 h-4 accent-[#166534]"
-                  />
-                  Restaurant is active &amp; visible to public QR customers
-                </label>
-              )}
-
-              <button
-                type="submit"
-                disabled={rBusy}
-                className="min-h-[44px] px-6 rounded-xl bg-[#166534] hover:bg-[#14532D] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-              >
-                {editingRestroId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                {rBusy
-                  ? editingRestroId
-                    ? 'Saving Changes...'
-                    : 'Creating Restaurant...'
-                  : editingRestroId
-                    ? 'Save Restaurant Changes'
-                    : 'Create & Activate Restaurant'}
-              </button>
-            </form>
-          )}
-
           {/* Restaurant Directory — List View, Grid View & Tile View + 3-Day Soft-Delete */}
           <SuperAdminRestaurantViews
             restaurants={restaurants}
@@ -1894,6 +1450,7 @@ export function SuperAdminView({
           onOpenRestaurantMenu={onOpenRestaurantMenu}
           onOpenRestaurantAdmin={onOpenRestaurantAdmin}
           onOpenOnboardingTracker={(code) => onOpenOnboardingTracker?.(code)}
+          onOpenAddRestaurantWithPrefill={(prefill) => handleTriggerAddRestaurant(prefill)}
         />
       )}
 
@@ -1905,6 +1462,27 @@ export function SuperAdminView({
         />
       )}
       </div>
+
+      {/* Global 80% Left-to-Right Add / Edit Restaurant & Add Dishes Overlay */}
+      <SuperAdminAddRestaurantOverlay
+        open={addOverlayOpen}
+        editingRestaurant={editingRestro}
+        prefill={overlayPrefill}
+        restaurants={restaurants}
+        onClose={() => {
+          setAddOverlayOpen(false);
+          setEditingRestro(null);
+          setOverlayPrefill(null);
+        }}
+        onCreateRestaurant={onCreateRestaurant}
+        onUpdateRestaurant={onUpdateRestaurant}
+        onUploadDishImage={onUploadDishImage}
+        onAddDish={onAddDish}
+        onAddBulkDishes={onAddBulkDishes}
+        onRestaurantSavedNotice={showTempNotice}
+        onRestaurantCreated={(created) => setTargetRestroId(created.id)}
+        onOpenRestaurantMenu={onOpenRestaurantMenu}
+      />
 
       {/* 80% Overlaid Restaurant Details Drawer */}
       <SuperAdminRestaurantDrawer

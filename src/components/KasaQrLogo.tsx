@@ -10,6 +10,9 @@ const SIZE_HEIGHT: Record<NonNullable<KasaQrLogoProps['size']>, string> = {
   lg: 'h-8 sm:h-9',
 };
 
+const LIGHT_SURFACE_LOGO = '/assets/aistudio/kasaqr_logo_8fbe0a15.png';
+const DARK_SURFACE_LOGO = '/assets/aistudio/KasaQR_white_logo_78394a91.png';
+
 export function KasaQrLogo({
   tone = 'light',
   size = 'md',
@@ -20,12 +23,10 @@ export function KasaQrLogo({
 
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap shrink-0 select-none ${
-        isDark ? 'rounded-lg bg-white/95 px-2.5 py-1 shadow-xs' : ''
-      } ${className}`}
+      className={`inline-flex items-center whitespace-nowrap shrink-0 select-none ${className}`}
     >
       <img
-        src="/assets/aistudio/kasaqr_logo_8fbe0a15.png"
+        src={isDark ? DARK_SURFACE_LOGO : LIGHT_SURFACE_LOGO}
         alt="KasaQR"
         className={`${heightClass} w-auto object-contain block`}
       />

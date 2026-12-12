@@ -60,9 +60,10 @@ This document defines the application flows, system architecture, repository fol
      1. `POST` (`mode: 'no-cors'`, `Content-Type: 'text/plain'`) to the Google Apps Script webhook URL for the telecaller/operations spreadsheet.
      2. `submitPublicOnboardingLead()` atomic `writeBatch` creating `/onboardingLeads/{leadId}` (private CRM record) and `/onboardingTrackers/{trackingCode}` (PII-free live progress tracker).
    - Renders confirmation summary with copyable text AND the restaurant's unique live tracking link (`https://kasaqr.in/onboarding/<trackingCode>`).
-4. **Super Admin Onboarding Execution (`/super-admin/onboarding`)**:
-   - Super Admin reviews incoming leads, updates telecaller notes/stages, checks off the 5-step Go-Live checklist, converts a lead into a live outlet on `https://kasaqr.in/<slug>/menu` in 1 click, and taps **Mark Live + Send Welcome on WhatsApp** (`https://wa.me/91...`).
-   - Every stage/checklist/public-note change atomically syncs `/onboardingTrackers/{trackingCode}` so the owner sees live updates at `https://kasaqr.in/onboarding/<trackingCode>` and inside `RestroAdminView`.
+4. **Super Admin Onboarding Execution (`/super-admin/onboarding` & Global 80% Add Restaurant Overlay)**:
+   - Super Admin reviews full lead details (restaurant, owner, phone, location, layout/tables, submitted email, and editable `configuredAdminEmail`), updates telecaller notes/stages, checks off the 5-step Go-Live checklist, converts a lead into a live outlet (with `Pure Veg` / `Non-Veg` / `Both` dietary type) on `https://kasaqr.in/<slug>/menu`, and taps **Mark Live + Send Welcome on WhatsApp** (`https://wa.me/91...`).
+   - Clicking the top-right **Add Restaurant** CTA from any Super Admin page opens `SuperAdminAddRestaurantOverlay` (80% width, left-to-right slide-over) with a 2-step onboarding wizard (**Step 1: Onboard New Restaurant** → **Step 2: Add Dish to the Menu**).
+   - Every stage/checklist/public-note change atomically syncs `/onboardingTrackers/{trackingCode}` so the owner sees live updates at `https://kasaqr.in/onboarding/<trackingCode>` (revealing the **Your Outlet is Live** section at 100% with new-tab **Open Menu** and **Staff Login** links) and inside `RestroAdminView`.
 5. Visitor can browse `/stories` → `/stories/<slug>` (`StoriesIndexView` → `StoryDetailView`) or inspect any live partner outlet menu.
 
 ### 2.2 Guest QR Ordering & Offer Review Flow (`https://kasaqr.in/<slug>/menu`)

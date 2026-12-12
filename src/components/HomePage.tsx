@@ -1901,6 +1901,10 @@ export function HomePage({
                       placeholder="owner@yourrestaurant.com"
                       className="w-full min-h-[44px] px-3.5 rounded-xl border border-[#E7CFB3] bg-white text-sm text-[#181512] focus:border-[#EA580C] focus:outline-none"
                     />
+                    <p className="mt-1 text-[11px] text-[#6B5F55]">
+                      We&apos;ll send all your onboarding details, admin login access, and live QR
+                      links to this email address.
+                    </p>
                   </div>
 
                   {formError && (

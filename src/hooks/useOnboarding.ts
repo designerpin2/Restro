@@ -64,6 +64,8 @@ function parseLeadDoc(id: string, data: Record<string, unknown>): OnboardingLead
     ownerName: String(data.ownerName ?? ''),
     phone: String(data.phone ?? ''),
     email: String(data.email ?? ''),
+    configuredAdminEmail:
+      typeof data.configuredAdminEmail === 'string' ? data.configuredAdminEmail : '',
     source: (data.source as OnboardingLeadSource) || 'homepage_form',
     stage: (data.stage as OnboardingStage) || 'new_lead',
     assignedTo: String(data.assignedTo ?? ''),
@@ -197,6 +199,7 @@ export interface CreateManualLeadInput {
   ownerName: string;
   phone: string;
   email: string;
+  configuredAdminEmail?: string;
   source?: OnboardingLeadSource;
   assignedTo?: string;
   followUpDate?: string;
@@ -212,6 +215,7 @@ export interface UpdateOnboardingLeadInput {
   ownerName?: string;
   phone?: string;
   email?: string;
+  configuredAdminEmail?: string;
   source?: OnboardingLeadSource;
   stage?: OnboardingStage;
   assignedTo?: string;
@@ -279,6 +283,7 @@ export function useSuperAdminOnboarding(enabled: boolean) {
     const serviceLayout = input.serviceLayout.trim().slice(0, 48) || 'Cafe & Tables';
     const tables = input.tables.trim().slice(0, 24);
     const email = input.email.trim().toLowerCase().slice(0, 160);
+    const configuredAdminEmail = (input.configuredAdminEmail ?? email).trim().toLowerCase().slice(0, 160);
     const source: OnboardingLeadSource = input.source ?? 'telecaller';
     const assignedTo = (input.assignedTo ?? '').trim().slice(0, 80);
     const followUpDate = (input.followUpDate ?? '').trim().slice(0, 32);
@@ -302,6 +307,7 @@ export function useSuperAdminOnboarding(enabled: boolean) {
       ownerName,
       phone: cleanPhone,
       email,
+      configuredAdminEmail,
       source,
       stage: 'new_lead',
       assignedTo,
@@ -350,6 +356,7 @@ export function useSuperAdminOnboarding(enabled: boolean) {
       ownerName,
       phone: cleanPhone,
       email,
+      configuredAdminEmail,
       source,
       stage: 'new_lead',
       assignedTo,
@@ -397,6 +404,14 @@ export function useSuperAdminOnboarding(enabled: boolean) {
       const nextTables = (patch.tables ?? currentLead.tables).trim().slice(0, 24);
       const nextOwnerName = (patch.ownerName ?? currentLead.ownerName).trim().slice(0, 100);
       const nextEmail = (patch.email ?? currentLead.email).trim().toLowerCase().slice(0, 160);
+      const nextConfiguredAdminEmail = (
+        patch.configuredAdminEmail !== undefined
+          ? patch.configuredAdminEmail
+          : currentLead.configuredAdminEmail ?? ''
+      )
+        .trim()
+        .toLowerCase()
+        .slice(0, 160);
       const nextSource = patch.source ?? currentLead.source;
       const nextAssignedTo = (patch.assignedTo ?? currentLead.assignedTo).trim().slice(0, 80);
       const nextFollowUpDate = (patch.followUpDate ?? currentLead.followUpDate).trim().slice(0, 32);
@@ -444,6 +459,7 @@ export function useSuperAdminOnboarding(enabled: boolean) {
         ownerName: nextOwnerName,
         phone: nextPhone,
         email: nextEmail,
+        configuredAdminEmail: nextConfiguredAdminEmail,
         source: nextSource,
         stage: nextStage,
         assignedTo: nextAssignedTo,

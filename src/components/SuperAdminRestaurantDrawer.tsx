@@ -503,6 +503,16 @@ export function SuperAdminRestaurantDrawer({
                   </dd>
                 </div>
                 <div>
+                  <dt className="text-[#6B6B65]">Kitchen Dietary Type</dt>
+                  <dd className="mt-0.5 font-medium text-[#141413]">
+                    {restaurant.dietaryType === 'veg'
+                      ? 'Pure Veg'
+                      : restaurant.dietaryType === 'non_veg'
+                        ? 'Non-Veg'
+                        : 'Both (Veg & Non-Veg)'}
+                  </dd>
+                </div>
+                <div>
                   <dt className="text-[#6B6B65]">Kitchen Hygiene Note</dt>
                   <dd className="mt-0.5 font-medium text-[#141413]">
                     {restaurant.kitchenHygieneNote || '—'}

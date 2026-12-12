@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   BellOff,
@@ -340,6 +341,7 @@ export function KitchenDisplayView({
     prevPlacedIdsRef.current = nextMap;
   }, [orders]);
 
+  const scopeKey = showAllOutlets && canSwitchOutlets ? '__all__' : activeRestaurant.id;
   const scopedOrders = useMemo(
     () =>
       showAllOutlets && canSwitchOutlets
@@ -347,6 +349,97 @@ export function KitchenDisplayView({
         : orders.filter((o) => o.restaurantId === activeRestaurant.id),
     [orders, showAllOutlets, canSwitchOutlets, activeRestaurant.id]
   );
+
+  // Track newly arriving incoming tickets so active live orders pulse smoothly on arrival
+  // without pulsing historical tickets when opening KDS or switching outlets.
+  const NEW_ORDER_PULSE_MS = 14_000;
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const seenScopeKeyRef = useRef<string>('');
+  const queuePulseTimerRef = useRef<number | null>(null);
+  const [newArrivalExpiryMap, setNewArrivalExpiryMap] = useState<Record<string, number>>({});
+  const [incomingQueuePulsing, setIncomingQueuePulsing] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (queuePulseTimerRef.current !== null) {
+        window.clearTimeout(queuePulseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    const adjustedNow = now + serverClockOffsetMs;
+
+    const triggerQueuePulse = () => {
+      if (queuePulseTimerRef.current !== null) {
+        window.clearTimeout(queuePulseTimerRef.current);
+      }
+      setIncomingQueuePulsing(true);
+      queuePulseTimerRef.current = window.setTimeout(() => {
+        setIncomingQueuePulsing(false);
+        queuePulseTimerRef.current = null;
+      }, 3800);
+    };
+
+    if (seenScopeKeyRef.current !== scopeKey || seenOrderIdsRef.current === null) {
+      seenScopeKeyRef.current = scopeKey;
+      seenOrderIdsRef.current = new Set(scopedOrders.map((o) => o.id));
+
+      // If a brand-new placed order arrived within the last 12 seconds right before mounting KDS, pulse it too
+      const initialFresh: Record<string, number> = {};
+      for (const order of scopedOrders) {
+        if (order.status !== 'placed') continue;
+        const createdMs = new Date(order.createdAt).getTime();
+        if (!Number.isFinite(createdMs)) continue;
+        const ageMs = adjustedNow - createdMs;
+        if (ageMs >= -5000 && ageMs < 12_000) {
+          initialFresh[order.id] = now + Math.max(4000, 12_000 - Math.max(0, ageMs));
+        }
+      }
+      setNewArrivalExpiryMap(initialFresh);
+      if (Object.keys(initialFresh).length > 0) {
+        triggerQueuePulse();
+      } else {
+        setIncomingQueuePulsing(false);
+      }
+      return;
+    }
+
+    const freshPlacedIds: string[] = [];
+    for (const order of scopedOrders) {
+      if (!seenOrderIdsRef.current.has(order.id)) {
+        seenOrderIdsRef.current.add(order.id);
+        if (order.status === 'placed') {
+          freshPlacedIds.push(order.id);
+        }
+      }
+    }
+
+    const activePlacedIds = new Set(
+      scopedOrders.filter((o) => o.status === 'placed').map((o) => o.id)
+    );
+
+    if (freshPlacedIds.length > 0) {
+      triggerQueuePulse();
+    }
+
+    setNewArrivalExpiryMap((prev) => {
+      let changed = freshPlacedIds.length > 0;
+      const next: Record<string, number> = {};
+      for (const [id, expiry] of Object.entries(prev)) {
+        if (expiry > now && activePlacedIds.has(id)) {
+          next[id] = expiry;
+        } else {
+          changed = true;
+        }
+      }
+      for (const id of freshPlacedIds) {
+        next[id] = now + NEW_ORDER_PULSE_MS;
+      }
+      return changed ? next : prev;
+    });
+  }, [scopedOrders, scopeKey, serverClockOffsetMs]);
 
   // Order-wise FIFO sorting for active columns; Completed column tracks today's count
   // while keeping the latest 4 cards pinned and auto-hiding older cards after 2 minutes.
@@ -693,23 +786,44 @@ export function KitchenDisplayView({
     )}`;
     const smsHref = `sms:${cleanPhone}?body=${encodeURIComponent(readyText)}`;
     const isCompleted = order.status === 'completed';
+    const isNewlyArrived =
+      order.status === 'placed' && (newArrivalExpiryMap[order.id] ?? 0) > nowMs;
 
     return (
-      <article
+      <motion.article
         key={order.id}
-        className={`rounded-2xl border p-4 space-y-3.5 text-[#F3F3EF] ${
+        layout="position"
+        initial={{ opacity: 0, y: -14, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 10, scale: 0.95 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className={`kds-ticket-card rounded-2xl border p-4 space-y-3.5 text-[#F3F3EF] ${
           isCompleted
             ? 'bg-[#171917] border-[#262926] opacity-90'
-            : 'bg-[#1B1D1B] border-[#2D302D]'
+            : isNewlyArrived
+              ? 'bg-[#211E17] border-[#F59E0B] kds-ticket-new-pulse'
+              : 'bg-[#1B1D1B] border-[#2D302D]'
         }`}
       >
         {/* Ticket Header */}
         <div className="flex items-start justify-between gap-2.5 pb-3 border-b border-[#2A2D2A]">
           <div className="min-w-0">
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="font-mono tabular-nums text-xl font-semibold text-white tracking-tight">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono tabular-nums text-xl font-semibold text-white tracking-tight leading-none">
                 #{order.tokenNumber}
               </span>
+              {isNewlyArrived && (
+                <span
+                  aria-label="New order arrived"
+                  className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-[#FBBF24]"
+                >
+                  <span className="relative inline-flex h-2 w-2">
+                    <span className="kds-live-dot-ring absolute inset-0 rounded-full bg-[#FBBF24]" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#F59E0B]" />
+                  </span>
+                  NEW
+                </span>
+              )}
               <span className="text-[11px] font-semibold text-[#A6D5B4]">
                 {formatFulfillmentShort(order)}
               </span>
@@ -933,9 +1047,13 @@ export function KitchenDisplayView({
             <span className="uppercase font-mono">{order.paymentMethod}</span>
           </div>
         )}
-      </article>
+      </motion.article>
     );
   };
+
+  const hasFreshIncomingOrders = placedOrders.some(
+    (o) => (newArrivalExpiryMap[o.id] ?? 0) > nowMs
+  );
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#121312] text-[#F3F3EF] pb-24 lg:pb-12">
@@ -1165,8 +1283,25 @@ export function KitchenDisplayView({
           <>
             {/* 4-Column Summary Metrics Bar */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="rounded-xl bg-[#1B1D1B] border border-[#2D302D] px-3.5 sm:px-4 py-3 sm:py-3.5">
-                <p className="text-[11px] sm:text-xs text-[#9B9F99]">1. Incoming Queue</p>
+              <div
+                className={`rounded-xl border px-3.5 sm:px-4 py-3 sm:py-3.5 transition-[border-color,background-color,box-shadow] duration-300 ${
+                  incomingQueuePulsing
+                    ? 'bg-[#211E17] border-[#F59E0B] kds-queue-kpi-pulse'
+                    : 'bg-[#1B1D1B] border-[#2D302D]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] sm:text-xs text-[#9B9F99]">1. Incoming Queue</p>
+                  {hasFreshIncomingOrders && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#FBBF24]">
+                      <span className="relative inline-flex h-2 w-2">
+                        <span className="kds-live-dot-ring absolute inset-0 rounded-full bg-[#FBBF24]" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-[#F59E0B]" />
+                      </span>
+                      Live
+                    </span>
+                  )}
+                </div>
                 <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-white">
                   {placedOrders.length}
                 </p>
@@ -1220,31 +1355,43 @@ export function KitchenDisplayView({
             </div>
 
             {/* Ticket Status Feedback / Error Banner */}
-            {ticketError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-[#450A0A] border border-[#7F1D1D] px-4 py-3 text-xs text-[#FCA5A5] flex items-center justify-between gap-3"
-              >
-                <span>{ticketError}</span>
-                <button
-                  type="button"
-                  onClick={() => setTicketError(null)}
-                  aria-label="Dismiss error"
-                  className="text-[#FCA5A5] hover:text-white shrink-0 cursor-pointer"
+            <AnimatePresence initial={false}>
+              {ticketError && (
+                <motion.div
+                  key="kds-ticket-error"
+                  role="alert"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="rounded-xl bg-[#450A0A] border border-[#7F1D1D] px-4 py-3 text-xs text-[#FCA5A5] flex items-center justify-between gap-3"
                 >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
+                  <span>{ticketError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTicketError(null)}
+                    aria-label="Dismiss error"
+                    className="text-[#FCA5A5] hover:text-white shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </motion.div>
+              )}
 
-            {ticketNotice && (
-              <div
-                role="status"
-                className="rounded-xl bg-[#14532D]/40 border border-[#166534] px-4 py-2.5 text-xs font-medium text-[#BBF7D0]"
-              >
-                {ticketNotice}
-              </div>
-            )}
+              {ticketNotice && (
+                <motion.div
+                  key="kds-ticket-notice"
+                  role="status"
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="rounded-xl bg-[#14532D]/40 border border-[#166534] px-4 py-2.5 text-xs font-medium text-[#BBF7D0]"
+                >
+                  {ticketNotice}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* 4-Column Kitchen Board */}
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-start">
@@ -1258,13 +1405,24 @@ export function KitchenDisplayView({
                     {placedOrders.length}
                   </span>
                 </div>
-                {placedOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
-                    No new tickets waiting right now.
-                  </div>
-                ) : (
-                  placedOrders.map(renderTicket)
-                )}
+                <div className="space-y-4">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {placedOrders.length === 0 ? (
+                      <motion.div
+                        key="empty-placed"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]"
+                      >
+                        No new tickets waiting right now.
+                      </motion.div>
+                    ) : (
+                      placedOrders.map(renderTicket)
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
               {/* Column 2: Preparing */}
@@ -1277,13 +1435,24 @@ export function KitchenDisplayView({
                     {preparingOrders.length}
                   </span>
                 </div>
-                {preparingOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
-                    No orders currently on the tawa.
-                  </div>
-                ) : (
-                  preparingOrders.map(renderTicket)
-                )}
+                <div className="space-y-4">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {preparingOrders.length === 0 ? (
+                      <motion.div
+                        key="empty-preparing"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]"
+                      >
+                        No orders currently on the tawa.
+                      </motion.div>
+                    ) : (
+                      preparingOrders.map(renderTicket)
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
               {/* Column 3: Ready to Pick */}
@@ -1296,13 +1465,24 @@ export function KitchenDisplayView({
                     {readyOrders.length}
                   </span>
                 </div>
-                {readyOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
-                    Ready orders appear here as soon as the chef completes them.
-                  </div>
-                ) : (
-                  readyOrders.map(renderTicket)
-                )}
+                <div className="space-y-4">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {readyOrders.length === 0 ? (
+                      <motion.div
+                        key="empty-ready"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]"
+                      >
+                        Ready orders appear here as soon as the chef completes them.
+                      </motion.div>
+                    ) : (
+                      readyOrders.map(renderTicket)
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
               {/* Column 4: Order Complete (Completed Order) */}
@@ -1315,19 +1495,30 @@ export function KitchenDisplayView({
                     {completedTodayOrders.length} today
                   </span>
                 </div>
-                {completedTodayOrders.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]">
-                    Handed-over orders appear here for quick kitchen reference.
-                  </div>
-                ) : (
-                  <>
-                    {visibleCompletedOrders.map(renderTicket)}
+                <div className="space-y-4">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {completedTodayOrders.length === 0 ? (
+                      <motion.div
+                        key="empty-completed"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="rounded-2xl border border-dashed border-[#2D302D] p-7 text-center text-xs text-[#838781]"
+                      >
+                        Handed-over orders appear here for quick kitchen reference.
+                      </motion.div>
+                    ) : (
+                      visibleCompletedOrders.map(renderTicket)
+                    )}
+                  </AnimatePresence>
+                  {completedTodayOrders.length > 0 && (
                     <p className="text-[11px] text-[#838781] leading-relaxed px-1">
                       Showing the latest 4 completed orders (extra cards auto-hide after 2 mins).
                       Full records stay in Restro Admin &rarr; Order History.
                     </p>
-                  </>
-                )}
+                  )}
+                </div>
               </div>
             </div>
           </>
